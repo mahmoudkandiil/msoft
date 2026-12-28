@@ -9,12 +9,32 @@ public sealed class CountryTaxProfile
     public string CurrencyCode { get; set; } = "SAR";
     public string CurrencySymbolAr { get; set; } = "ر.س";
     public string CurrencySymbolEn { get; set; } = "SAR";
+    public int CurrencyDecimals { get; set; } = 2;
     public string TaxNameAr { get; set; } = "ضريبة القيمة المضافة";
     public string TaxNameEn { get; set; } = "VAT";
     public decimal TaxRate { get; set; } = 15m;
     public bool TaxInclusiveDefault { get; set; } = true;
     public bool EnableZatcaPhase1Qr { get; set; } = false;
     public bool IsCustom { get; set; } = false;
+
+    // Country Legal Invoicing Compliance Rules
+    public string InvoiceTemplateStyle { get; set; } = "standard_vat"; // zatca_p1 | egypt_eta | uae_fta | gcc_vat | tax_free | maghreb_tva | us_sales_tax | eu_vat | india_gst | standard_vat
+    public string InvoiceLanguageDefault { get; set; } = "bilingual";  // bilingual | ar | en
+    public string InvoiceTitleAr { get; set; } = "فاتورة ضريبية مبسطة";
+    public string InvoiceTitleEn { get; set; } = "Simplified Tax Invoice";
+    public string B2bInvoiceTitleAr { get; set; } = "فاتورة ضريبية";
+    public string B2bInvoiceTitleEn { get; set; } = "Tax Invoice";
+    public string TaxIdLabelAr { get; set; } = "الرقم الضريبي";
+    public string TaxIdLabelEn { get; set; } = "Tax ID / VAT No.";
+    public string TaxIdHint { get; set; } = "";
+    public string RegistryLabelAr { get; set; } = "السجل التجاري";
+    public string RegistryLabelEn { get; set; } = "Commercial Reg.";
+    public string TaxAuthorityAr { get; set; } = "";
+    public string TaxAuthorityEn { get; set; } = "";
+    public string LegalNoticeAr { get; set; } = "";
+    public string LegalNoticeEn { get; set; } = "";
+    public bool ShowTaxBreakdownTable { get; set; } = true;
+    public bool SplitGstCgstSgst { get; set; } = false;
 }
 
 public sealed class AppSettings
@@ -24,6 +44,7 @@ public sealed class AppSettings
     public string BusinessNameEn { get; set; } = "msoft Restaurant & Cafe";
     public string VatNumber { get; set; } = "310245896300003";
     public string CrNumber { get; set; } = "1010456789";
+    public string ActivityCode { get; set; } = "5610"; // Official tax activity code (e.g. Egypt ETA / ISIC)
     public string AddressAr { get; set; } = "الرياض، المملكة العربية السعودية";
     public string AddressEn { get; set; } = "Riyadh, Saudi Arabia";
     public string Phone { get; set; } = "0500000000";
@@ -33,12 +54,32 @@ public sealed class AppSettings
     public string CurrencyCode { get; set; } = "SAR";
     public string CurrencySymbolAr { get; set; } = "ر.س";
     public string CurrencySymbolEn { get; set; } = "SAR";
+    public int CurrencyDecimals { get; set; } = 2;
     public string TaxNameAr { get; set; } = "ضريبة القيمة المضافة";
     public string TaxNameEn { get; set; } = "VAT";
     public bool TaxEnabled { get; set; } = true;
     public decimal TaxRate { get; set; } = 15m;
     public bool TaxInclusive { get; set; } = true; // true = شامل الضريبة | false = غير شامل الضريبة
     public bool EnableZatcaPhase1Qr { get; set; } = true; // Phase 1 TLV QR ONLY (Phase 2 removed)
+
+    // Active Country Legal Invoicing Profile (auto-populated when choosing country)
+    public string InvoiceTemplateStyle { get; set; } = "zatca_p1";
+    public string InvoiceLanguage { get; set; } = "bilingual"; // bilingual | ar | en
+    public string InvoiceTitleAr { get; set; } = "فاتورة ضريبية مبسطة";
+    public string InvoiceTitleEn { get; set; } = "Simplified Tax Invoice";
+    public string B2bInvoiceTitleAr { get; set; } = "فاتورة ضريبية";
+    public string B2bInvoiceTitleEn { get; set; } = "Tax Invoice";
+    public string TaxIdLabelAr { get; set; } = "الرقم الضريبي";
+    public string TaxIdLabelEn { get; set; } = "VAT Number";
+    public string TaxIdHint { get; set; } = "15 digits (3xxxxxxxxxxxxx3)";
+    public string RegistryLabelAr { get; set; } = "السجل التجاري";
+    public string RegistryLabelEn { get; set; } = "CR Number";
+    public string TaxAuthorityAr { get; set; } = "هيئة الزكاة والضريبة والجمارك (ZATCA — المرحلة الأولى)";
+    public string TaxAuthorityEn { get; set; } = "ZATCA (Phase 1 Simplified QR)";
+    public string LegalNoticeAr { get; set; } = "فاتورة ضريبية مبسطة متوافقة مع متطلبات المرحلة الأولى — الأسعار شاملة ضريبة القيمة المضافة 15%";
+    public string LegalNoticeEn { get; set; } = "Simplified Tax Invoice compliant with Phase 1 QR — Prices include 15% VAT";
+    public bool ShowTaxBreakdownTable { get; set; } = true;
+    public bool SplitGstCgstSgst { get; set; } = false;
 
     // Printing & POS
     public string ReceiptPrinterName { get; set; } = "";
@@ -214,6 +255,26 @@ public sealed class Order
     public string BuyerCompanyName { get; set; } = "";
     public string BuyerVatNumber { get; set; } = "";
     public string ZatcaPhase1QrTlv { get; set; } = "";
+
+    // Country Legal Invoicing Snapshot (immutable per invoice)
+    public string CountryCode { get; set; } = "SA";
+    public string CurrencySymbolAr { get; set; } = "ر.س";
+    public string CurrencySymbolEn { get; set; } = "SAR";
+    public int CurrencyDecimals { get; set; } = 2;
+    public string InvoiceTemplateStyle { get; set; } = "zatca_p1";
+    public string InvoiceLanguage { get; set; } = "bilingual";
+    public string InvoiceTitleAr { get; set; } = "";
+    public string InvoiceTitleEn { get; set; } = "";
+    public string TaxIdLabelAr { get; set; } = "";
+    public string TaxIdLabelEn { get; set; } = "";
+    public string TaxNameAr { get; set; } = "";
+    public string TaxNameEn { get; set; } = "";
+    public string TaxAuthorityAr { get; set; } = "";
+    public string TaxAuthorityEn { get; set; } = "";
+    public string LegalNoticeAr { get; set; } = "";
+    public string LegalNoticeEn { get; set; } = "";
+    public bool ShowTaxBreakdownTable { get; set; } = true;
+    public bool SplitGstCgstSgst { get; set; } = false;
 
     public string Notes { get; set; } = "";
     public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");

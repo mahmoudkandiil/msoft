@@ -118,6 +118,24 @@ public static class OrderService
             IsB2bInvoice = req.IsB2bInvoice,
             BuyerCompanyName = req.BuyerCompanyName ?? "",
             BuyerVatNumber = req.BuyerVatNumber ?? "",
+            CountryCode = s.Settings.CountryCode,
+            CurrencySymbolAr = s.Settings.CurrencySymbolAr,
+            CurrencySymbolEn = s.Settings.CurrencySymbolEn,
+            CurrencyDecimals = s.Settings.CurrencyDecimals,
+            InvoiceTemplateStyle = s.Settings.InvoiceTemplateStyle,
+            InvoiceLanguage = s.Settings.InvoiceLanguage,
+            InvoiceTitleAr = req.IsB2bInvoice ? s.Settings.B2bInvoiceTitleAr : s.Settings.InvoiceTitleAr,
+            InvoiceTitleEn = req.IsB2bInvoice ? s.Settings.B2bInvoiceTitleEn : s.Settings.InvoiceTitleEn,
+            TaxIdLabelAr = s.Settings.TaxIdLabelAr,
+            TaxIdLabelEn = s.Settings.TaxIdLabelEn,
+            TaxNameAr = s.Settings.TaxNameAr,
+            TaxNameEn = s.Settings.TaxNameEn,
+            TaxAuthorityAr = s.Settings.TaxAuthorityAr,
+            TaxAuthorityEn = s.Settings.TaxAuthorityEn,
+            LegalNoticeAr = s.Settings.LegalNoticeAr,
+            LegalNoticeEn = s.Settings.LegalNoticeEn,
+            ShowTaxBreakdownTable = s.Settings.ShowTaxBreakdownTable,
+            SplitGstCgstSgst = s.Settings.SplitGstCgstSgst,
             Notes = req.Notes ?? "",
             CreatedAt = DateTime.UtcNow.ToString("O"),
             Items = orderItems,
@@ -189,6 +207,8 @@ public static class OrderService
             order.IsB2bInvoice = true;
             order.BuyerCompanyName = req.BuyerCompanyName ?? "";
             order.BuyerVatNumber = req.BuyerVatNumber ?? "";
+            order.InvoiceTitleAr = s.Settings.B2bInvoiceTitleAr;
+            order.InvoiceTitleEn = s.Settings.B2bInvoiceTitleEn;
         }
 
         order.ShiftId = openShift.Id;

@@ -402,8 +402,12 @@ html, body {
 }
 .pos-pay-actions {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+}
+.pos-pay-actions .btn {
+  padding: 10px 12px;
+  font-size: 0.9rem;
 }
 
 /* ==================== COMMON UI COMPONENTS ==================== */
@@ -590,8 +594,15 @@ table.data-table th {
   border: 1px dashed #999;
   border-radius: 10px;
   padding: 16px;
-  font-family: 'Courier New', monospace;
-  font-size: 0.86rem;
+  font-family: 'Segoe UI', 'Cairo', system-ui, sans-serif;
+  font-size: 0.85rem;
+}
+.inv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
 }
 
 .country-grid {

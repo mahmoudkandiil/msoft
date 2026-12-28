@@ -191,8 +191,46 @@ public sealed class MsoftStore
 
     private static void EnsureDefaults(DataSnapshot s)
     {
+        var defaults = CountryCatalog.CreateDefaultCountries();
         if (s.Countries.Count == 0)
-            s.Countries = CountryCatalog.CreateDefaultCountries();
+        {
+            s.Countries = defaults;
+        }
+        else
+        {
+            // Backfill legal invoicing metadata on existing snapshots upgraded from v1.0.0
+            foreach (var c in s.Countries)
+            {
+                var def = defaults.FirstOrDefault(d => d.Code.Equals(c.Code, StringComparison.OrdinalIgnoreCase));
+                if (def is not null && string.IsNullOrWhiteSpace(c.TaxAuthorityAr))
+                {
+                    c.CurrencyDecimals = def.CurrencyDecimals;
+                    c.InvoiceTemplateStyle = def.InvoiceTemplateStyle;
+                    c.InvoiceLanguageDefault = def.InvoiceLanguageDefault;
+                    c.InvoiceTitleAr = def.InvoiceTitleAr;
+                    c.InvoiceTitleEn = def.InvoiceTitleEn;
+                    c.B2bInvoiceTitleAr = def.B2bInvoiceTitleAr;
+                    c.B2bInvoiceTitleEn = def.B2bInvoiceTitleEn;
+                    c.TaxIdLabelAr = def.TaxIdLabelAr;
+                    c.TaxIdLabelEn = def.TaxIdLabelEn;
+                    c.TaxIdHint = def.TaxIdHint;
+                    c.RegistryLabelAr = def.RegistryLabelAr;
+                    c.RegistryLabelEn = def.RegistryLabelEn;
+                    c.TaxAuthorityAr = def.TaxAuthorityAr;
+                    c.TaxAuthorityEn = def.TaxAuthorityEn;
+                    c.LegalNoticeAr = def.LegalNoticeAr;
+                    c.LegalNoticeEn = def.LegalNoticeEn;
+                    c.ShowTaxBreakdownTable = def.ShowTaxBreakdownTable;
+                    c.SplitGstCgstSgst = def.SplitGstCgstSgst;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(s.Settings.TaxAuthorityAr))
+        {
+            var active = s.Countries.FirstOrDefault(c => c.Code.Equals(s.Settings.CountryCode, StringComparison.OrdinalIgnoreCase)) ?? s.Countries[0];
+            CountryCatalog.ApplyProfileToSettings(s.Settings, active, s.Settings.TaxRate, s.Settings.TaxEnabled, s.Settings.TaxInclusive);
+        }
 
         if (string.IsNullOrWhiteSpace(s.Settings.AppBrand))
             s.Settings.AppBrand = "msoft";

@@ -235,6 +235,63 @@ try
     Assert(store2.Read(s => s.Orders.Count) == store.Read(s => s.Orders.Count),
         "Backup JSON export and restore preserves exact transactional state");
 
+    // 14. Country-Specific Legal Invoicing Rules (EG ETA, AE FTA TRN, KW Tax-Free 3-dec, IN CGST/SGST, US Sales Tax, SA Phase 1 QR)
+    var egProfile = countries.First(c => c.Code == "EG");
+    var aeProfile = countries.First(c => c.Code == "AE");
+    var kwProfile = countries.First(c => c.Code == "KW");
+    var inProfile = countries.First(c => c.Code == "IN");
+    var saProfile = countries.First(c => c.Code == "SA");
+
+    Assert(countries.All(c => !string.IsNullOrWhiteSpace(c.InvoiceTitleAr) && !string.IsNullOrWhiteSpace(c.TaxIdLabelAr) && !string.IsNullOrWhiteSpace(c.TaxAuthorityAr)),
+        "All 42 countries include full legal invoice titles, official Tax ID labels, and tax authority notices");
+
+    store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, egProfile));
+    var egOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        PayNow = true, PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1));
+    Assert(egOrder.Order.InvoiceTemplateStyle == "egypt_eta"
+        && egOrder.Order.CountryCode == "EG"
+        && egOrder.Order.CurrencySymbolAr == "ج.م"
+        && egOrder.Order.TaxRate == 14m
+        && !egOrder.Order.TaxInclusive
+        && string.IsNullOrEmpty(egOrder.Order.ZatcaPhase1QrTlv),
+        "Selecting Egypt switches entire invoice to Egyptian ETA law (EGP, 14% exclusive, RIN, no ZATCA QR)");
+
+    store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, aeProfile));
+    var aeOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        PayNow = true, PaymentMethod = "card",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1));
+    Assert(aeOrder.Order.InvoiceTemplateStyle == "uae_fta"
+        && aeOrder.Order.TaxIdLabelEn == "TRN"
+        && aeOrder.Order.CurrencySymbolAr == "د.إ"
+        && aeOrder.Order.TaxRate == 5m
+        && aeOrder.Order.TaxInclusive,
+        "Selecting UAE switches entire invoice to UAE FTA law (AED, 5% inclusive, TRN, bilingual)");
+
+    store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, kwProfile));
+    var kwOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        PayNow = true, PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1));
+    Assert(kwOrder.Order.InvoiceTemplateStyle == "tax_free"
+        && !kwOrder.Order.TaxEnabled
+        && kwOrder.Order.TaxAmount == 0m
+        && kwOrder.Order.CurrencyDecimals == 3,
+        "Selecting Kuwait switches entire invoice to Tax-Free Sales Receipt with 3-decimal KWD");
+
+    store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, inProfile));
+    Assert(store.Read(s => s.Settings.SplitGstCgstSgst && s.Settings.TaxIdLabelEn == "GSTIN"),
+        "Selecting India switches invoice to GSTIN with automatic CGST+SGST split");
+
+    store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, saProfile));
+    Assert(store.Read(s => s.Settings.InvoiceTemplateStyle == "zatca_p1" && s.Settings.EnableZatcaPhase1Qr),
+        "Switching back to Saudi Arabia restores ZATCA Phase 1 QR Simplified Tax Invoice");
+
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;
 }

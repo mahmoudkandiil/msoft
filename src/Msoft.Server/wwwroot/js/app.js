@@ -1,4 +1,4 @@
-// msoft (.NET 10) Frontend Core — API Client (Server/Client Mode), Auth, State, Router & Public QR/Queue
+// msoft (.NET 10) Frontend Core — 100% Bilingual AR/EN, Server/Client Mode, Auth, State, Router & Country Legal Invoices
 (function () {
   const state = {
     token: localStorage.getItem('msoft_token') || '',
@@ -29,6 +29,14 @@
     lastOrderResult: null,
   };
 
+  function t(key) {
+    return window.MsoftI18n ? window.MsoftI18n.t(key, state.lang) : key;
+  }
+
+  function pick(arVal, enVal) {
+    return window.MsoftI18n ? window.MsoftI18n.pick(arVal, enVal, state.lang) : (arVal || enVal || '');
+  }
+
   function getApiBase() {
     return state.serverUrl ? state.serverUrl : '';
   }
@@ -48,7 +56,7 @@
       state.user = null;
       localStorage.removeItem('msoft_token');
       render();
-      throw new Error('انتهت الجلسة — يرجى تسجيل الدخول مجدداً');
+      throw new Error(state.lang === 'en' ? 'Session expired — please sign in again' : 'انتهت الجلسة — يرجى تسجيل الدخول مجدداً');
     }
 
     const ct = res.headers.get('content-type') || '';
@@ -78,12 +86,13 @@
       .replace(/'/g, '&#39;');
   }
 
-  function fmt(num) {
+  function fmt(num, customDecimals = null) {
     const v = Number(num || 0);
+    const dec = customDecimals !== null ? customDecimals : (state.settings?.currencyDecimals ?? 2);
     const sym = state.settings
       ? (state.lang === 'ar' ? state.settings.currencySymbolAr : state.settings.currencySymbolEn)
-      : 'ر.س';
-    return `${v.toFixed(2)} ${sym}`;
+      : (state.lang === 'ar' ? 'ر.س' : 'SAR');
+    return `${v.toFixed(dec)} ${sym}`;
   }
 
   function calcTaxPreview(enteredAmount) {
@@ -130,6 +139,9 @@
     document.documentElement.setAttribute('data-theme', state.theme);
     document.documentElement.lang = state.lang;
     document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+    document.title = state.lang === 'en'
+      ? 'msoft — Restaurant POS & Accounting ERP (.NET 10)'
+      : 'msoft — نظام إدارة ومحاسبة المطاعم (.NET 10)';
   }
 
   async function refreshCoreData() {
@@ -157,18 +169,11 @@
   async function init() {
     applyThemeAndLang();
 
-    // Check public display modes (?qr=T1 or ?display=queue)
     const params = new URLSearchParams(window.location.search);
-    if (params.get('qr')) {
-      return renderPublicQrMenu(params.get('qr'));
-    }
-    if (params.get('display') === 'queue') {
-      return renderPublicQueueScreen();
-    }
+    if (params.get('qr')) return renderPublicQrMenu(params.get('qr'));
+    if (params.get('display') === 'queue') return renderPublicQueueScreen();
 
-    try {
-      state.network = await api('/api/network-info');
-    } catch { }
+    try { state.network = await api('/api/network-info'); } catch { }
 
     if (state.token) {
       try {
@@ -192,11 +197,11 @@
       state.pinBuffer = '';
       localStorage.setItem('msoft_token', res.token);
       await refreshCoreData();
-      toast(`مرحباً ${res.user.nameAr} — msoft`, 'success');
+      toast(state.lang === 'en' ? `Welcome ${res.user.nameEn || res.user.nameAr} — msoft` : `مرحباً ${res.user.nameAr} — msoft`, 'success');
       render();
     } catch (err) {
       state.pinBuffer = '';
-      toast(err.message || 'رمز PIN غير صحيح', 'error');
+      toast(err.message || (state.lang === 'en' ? 'Invalid PIN' : 'رمز PIN غير صحيح'), 'error');
       render();
     }
   }
@@ -215,37 +220,39 @@
     root.innerHTML = `
       <div class="login-shell">
         <div class="login-card">
+          <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
+            <button class="btn btn-sm" id="btn-login-lang">${state.lang === 'ar' ? 'English' : 'عربي'}</button>
+          </div>
           <img src="assets/logo.png" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">msoft</div>
-          <div class="brand-sub">نظام إدارة ومحاسبة المطاعم — .NET 10 & SQL Server</div>
-          ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">وضع الجهاز الفرعي (Client): ${esc(state.serverUrl)}</div>` : ''}
+          <div class="brand-sub">${esc(t('appSubtitle'))}</div>
+          ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
           <div class="pin-dots">${dots}</div>
-          <input id="pin-text-input" class="input" type="password" inputmode="numeric" placeholder="أدخل رمز PIN (المدير الافتراضي: 1234)" value="${esc(state.pinBuffer)}" style="text-align:center;font-size:1.1rem;letter-spacing:0.25em" />
+          <input id="pin-text-input" class="input" type="password" inputmode="numeric" placeholder="${esc(t('pinPlaceholder'))}" value="${esc(state.pinBuffer)}" style="text-align:center;font-size:1.05rem;letter-spacing:0.25em" />
           <div class="pin-pad">
             ${['1','2','3','4','5','6','7','8','9'].map(n => `<button class="pin-key" data-pin="${n}">${n}</button>`).join('')}
-            <button class="pin-key" id="pin-clear">مسح</button>
+            <button class="pin-key" id="pin-clear">${esc(t('clear'))}</button>
             <button class="pin-key" data-pin="0">0</button>
-            <button class="pin-key primary" id="pin-submit">دخول</button>
+            <button class="pin-key primary" id="pin-submit">${esc(t('login'))}</button>
           </div>
           <div class="client-box">
-            <div style="font-size:0.8rem;font-weight:700;color:var(--text-muted);margin-bottom:6px">
-              اتصال سيرفر / كلاينت (اختياري لأجهزة الكاشير الفرعية)
-            </div>
+            <div style="font-size:0.8rem;font-weight:700;color:var(--text-muted);margin-bottom:6px">${esc(t('clientBoxTitle'))}</div>
             <div style="display:flex;gap:6px">
-              <input id="client-url-input" class="input" placeholder="مثال: http://192.168.1.10:5050 (فارغ = السيرفر المحلي)" value="${esc(state.serverUrl)}" />
-              <button class="btn btn-sm" id="btn-save-client-url">ربط</button>
+              <input id="client-url-input" class="input" dir="ltr" placeholder="${esc(t('clientUrlPlaceholder'))}" value="${esc(state.serverUrl)}" />
+              <button class="btn btn-sm" id="btn-save-client-url">${esc(t('connect'))}</button>
             </div>
           </div>
         </div>
       </div>`;
 
+    document.getElementById('btn-login-lang').onclick = () => {
+      state.lang = state.lang === 'ar' ? 'en' : 'ar';
+      localStorage.setItem('msoft_lang', state.lang);
+      render();
+    };
     const pinInput = document.getElementById('pin-text-input');
-    pinInput.addEventListener('input', (e) => {
-      state.pinBuffer = e.target.value;
-    });
-    pinInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') loginWithPin(state.pinBuffer);
-    });
+    pinInput.addEventListener('input', (e) => { state.pinBuffer = e.target.value; });
+    pinInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') loginWithPin(state.pinBuffer); });
     root.querySelectorAll('[data-pin]').forEach(btn => {
       btn.onclick = () => {
         if (state.pinBuffer.length < 8) {
@@ -262,18 +269,18 @@
       if (val) {
         try {
           const r = await fetch(`${val}/api/health`);
-          if (!r.ok) throw new Error('تعذر الوصول للسيرفر');
+          if (!r.ok) throw new Error('Server unreachable');
           localStorage.setItem('msoft_server_url', val);
           state.serverUrl = val;
-          toast(`تم الاتصال بسيرفر msoft: ${val}`, 'success');
+          toast(`Connected to msoft server: ${val}`, 'success');
         } catch (err) {
-          toast(`فشل الاتصال بـ ${val}: ${err.message}`, 'error');
+          toast(`${err.message}`, 'error');
           return;
         }
       } else {
         localStorage.removeItem('msoft_server_url');
         state.serverUrl = '';
-        toast('تم التبديل للسيرفر المحلي', 'success');
+        toast(state.lang === 'en' ? 'Switched to local server' : 'تم التبديل للسيرفر المحلي', 'success');
       }
       renderLogin();
     };
@@ -285,41 +292,41 @@
 
     const s = state.settings || {};
     const taxBadge = !s.taxEnabled || Number(s.taxRate) <= 0
-      ? 'بدون ضريبة 0%'
-      : `${s.taxRate}% • ${s.taxInclusive ? 'شامل الضريبة' : 'غير شامل الضريبة'}`;
+      ? t('taxFreeShort')
+      : `${s.taxRate}% • ${s.taxInclusive ? t('inclusiveShort') : t('exclusiveShort')}`;
     const modeLabel = state.serverUrl
       ? `Client → ${state.serverUrl}`
-      : (s.deploymentMode === 'client' ? 'وضع الكلاينت' : `Server • ${state.network?.primaryServerUrl || ':5050'}`);
+      : (s.deploymentMode === 'client' ? t('clientModeBadge') : `Server • ${state.network?.primaryServerUrl || ':5050'}`);
 
     const navGroups = [
       {
-        title: 'نقطة البيع والعمليات',
+        title: t('navPosGroup'),
         items: [
-          { id: 'pos', label: 'نقطة البيع (POS)', icon: '🧾' },
-          { id: 'tables', label: 'الطاولات المفتوحة', icon: '🍽️' },
-          { id: 'kds', label: 'شاشة المطبخ (KDS)', icon: '🔥' },
-          { id: 'orders', label: 'سجل الفواتير', icon: '📑' },
-          { id: 'shifts', label: 'الورديات وتقرير Z', icon: '⏱️' },
+          { id: 'pos', label: t('navPos'), icon: '🧾' },
+          { id: 'tables', label: t('navTables'), icon: '🍽️' },
+          { id: 'kds', label: t('navKds'), icon: '🔥' },
+          { id: 'orders', label: t('navOrders'), icon: '📑' },
+          { id: 'shifts', label: t('navShifts'), icon: '⏱️' },
         ]
       },
       {
-        title: 'الإدارة والمخزون',
+        title: t('navOpsGroup'),
         items: [
-          { id: 'dashboard', label: 'لوحة القيادة', icon: '📊' },
-          { id: 'menu', label: 'قائمة الأصناف والمنيو', icon: '🍔' },
-          { id: 'inventory', label: 'المخزون والوصفات', icon: '📦' },
-          { id: 'purchases', label: 'المشتريات والموردون', icon: '🚚' },
-          { id: 'expenses', label: 'المصروفات', icon: '💸' },
-          { id: 'customers', label: 'العملاء والمحافظ', icon: '👥' },
+          { id: 'dashboard', label: t('navDashboard'), icon: '📊' },
+          { id: 'menu', label: t('navMenu'), icon: '🍔' },
+          { id: 'inventory', label: t('navInventory'), icon: '📦' },
+          { id: 'purchases', label: t('navPurchases'), icon: '🚚' },
+          { id: 'expenses', label: t('navExpenses'), icon: '💸' },
+          { id: 'customers', label: t('navCustomers'), icon: '👥' },
         ]
       },
       {
-        title: 'المحاسبة والفروع والنظام',
+        title: t('navFinGroup'),
         items: [
-          { id: 'accounting', label: 'المحاسبة والتقارير المالية', icon: '⚖️' },
-          { id: 'branches', label: 'الفروع والمطبخ المركزي', icon: '🏢' },
-          { id: 'hr', label: 'الرواتب وتقييمات الضيوف', icon: '⭐' },
-          { id: 'settings', label: 'الإعدادات والدول والسيرفر', icon: '⚙️' },
+          { id: 'accounting', label: t('navAccounting'), icon: '⚖️' },
+          { id: 'branches', label: t('navBranches'), icon: '🏢' },
+          { id: 'hr', label: t('navHr'), icon: '⭐' },
+          { id: 'settings', label: t('navSettings'), icon: '⚙️' },
         ]
       }
     ];
@@ -332,24 +339,24 @@
             <img src="assets/logo.png" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">msoft</div>
-              <div class="sidebar-ver">.NET 10 • SQL Server ERP</div>
+              <div class="sidebar-ver">${esc(t('sidebarVer'))}</div>
             </div>
           </div>
           <nav class="sidebar-nav">
             ${navGroups.map(g => `
-              <div class="nav-section">${g.title}</div>
+              <div class="nav-section">${esc(g.title)}</div>
               ${g.items.map(it => `
                 <button class="nav-item ${state.view === it.id ? 'active' : ''}" data-view="${it.id}">
-                  <span>${it.icon}</span><span>${it.label}</span>
+                  <span>${it.icon}</span><span>${esc(it.label)}</span>
                 </button>`).join('')}
             `).join('')}
           </nav>
           <div class="sidebar-footer">
             <div>
-              <div style="font-weight:700;font-size:0.86rem">${esc(state.user.nameAr)}</div>
+              <div style="font-weight:700;font-size:0.86rem">${esc(pick(state.user.nameAr, state.user.nameEn))}</div>
               <div style="font-size:0.74rem;color:var(--sidebar-muted)">${esc(state.user.role)}</div>
             </div>
-            <button class="btn btn-sm" id="btn-logout">خروج</button>
+            <button class="btn btn-sm" id="btn-logout">${esc(t('logout'))}</button>
           </div>
         </aside>
 
@@ -357,15 +364,17 @@
           <header class="topbar">
             <div class="topbar-group">
               <span class="badge ${state.currentShift ? 'badge-success' : 'badge-danger'}" id="topbar-shift-badge" style="cursor:pointer">
-                ${state.currentShift ? `🟢 وردية مفتوحة: ${esc(state.currentShift.shiftNo)}` : '🔴 لا توجد وردية مفتوحة — افتح وردية'}
+                ${state.currentShift ? `🟢 ${esc(t('shiftOpenBadge'))}: ${esc(state.currentShift.shiftNo)}` : `🔴 ${esc(t('noShiftBadge'))}`}
               </span>
-              <span class="badge badge-primary">${esc(s.countryCode || 'SA')} • ${esc(taxBadge)}</span>
+              <span class="badge badge-primary" id="topbar-country-badge" style="cursor:pointer">
+                ${esc(s.countryCode || 'SA')} • ${esc(taxBadge)}
+              </span>
               <span class="badge badge-accent">${esc(modeLabel)}</span>
             </div>
             <div class="topbar-group">
-              <a class="btn btn-sm" href="?display=queue" target="_blank">📺 شاشة الانتظار</a>
-              <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? '☀️ نهاري' : '🌙 ليلي'}</button>
-              <button class="btn btn-sm" id="btn-toggle-lang">${state.lang === 'ar' ? 'EN' : 'عربي'}</button>
+              <a class="btn btn-sm" href="?display=queue" target="_blank">📺 ${esc(t('queueScreen'))}</a>
+              <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? `☀️ ${esc(t('lightMode'))}` : `🌙 ${esc(t('darkMode'))}`}</button>
+              <button class="btn btn-sm btn-primary" id="btn-toggle-lang">${state.lang === 'ar' ? 'EN' : 'عربي'}</button>
             </div>
           </header>
 
@@ -374,10 +383,7 @@
       </div>`;
 
     root.querySelectorAll('[data-view]').forEach(btn => {
-      btn.onclick = () => {
-        state.view = btn.dataset.view;
-        render();
-      };
+      btn.onclick = () => { state.view = btn.dataset.view; render(); };
     });
     document.getElementById('btn-logout').onclick = logout;
     document.getElementById('btn-toggle-theme').onclick = () => {
@@ -390,17 +396,15 @@
       localStorage.setItem('msoft_lang', state.lang);
       render();
     };
-    document.getElementById('topbar-shift-badge').onclick = () => {
-      state.view = 'shifts';
-      render();
-    };
+    document.getElementById('topbar-shift-badge').onclick = () => { state.view = 'shifts'; render(); };
+    document.getElementById('topbar-country-badge').onclick = () => { state.view = 'settings'; render(); };
 
     const host = document.getElementById('view-host');
     const views = window.MsoftViews || {};
     if (views[state.view]) {
       views[state.view](host);
     } else {
-      host.innerHTML = `<div class="card">جاري التحميل...</div>`;
+      host.innerHTML = `<div class="card">...</div>`;
     }
   }
 
@@ -412,39 +416,38 @@
       const cart = [];
       const draw = () => {
         const total = cart.reduce((acc, x) => acc + x.price * x.qty, 0);
+        const sym = state.lang === 'en' ? (data.currencySymbolEn || data.currencySymbolAr) : data.currencySymbolAr;
         root.innerHTML = `
           <div style="max-width:640px;margin:0 auto;padding:18px">
             <div class="card" style="margin-bottom:14px;text-align:center">
-              <div class="brand-title">${esc(data.businessNameAr || 'msoft')}</div>
-              <div class="badge badge-primary" style="margin-top:6px">طلب ذاتي عبر QR — طاولة ${esc(tableCode)}</div>
+              <div class="brand-title">${esc(pick(data.businessNameAr, data.businessNameEn) || 'msoft')}</div>
+              <div class="badge badge-primary" style="margin-top:6px">QR Menu — ${esc(tableCode)}</div>
             </div>
             <div class="grid-2" style="margin-bottom:16px">
               ${data.items.map(it => `
                 <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center">
                   <div>
-                    <div style="font-weight:700">${esc(it.nameAr)}</div>
-                    <div style="color:var(--primary);font-weight:800">${it.price.toFixed(2)} ${esc(data.currencySymbolAr)}</div>
+                    <div style="font-weight:700">${esc(pick(it.nameAr, it.nameEn))}</div>
+                    <div style="color:var(--primary);font-weight:800">${it.price.toFixed(2)} ${esc(sym)}</div>
                   </div>
-                  <button class="btn btn-primary btn-sm" data-add="${it.id}">+ إضافة</button>
+                  <button class="btn btn-primary btn-sm" data-add="${it.id}">+</button>
                 </div>`).join('')}
             </div>
             <div class="card" style="margin-bottom:14px">
-              <div style="font-weight:800;margin-bottom:8px">سلة طلبك (${cart.reduce((a,b)=>a+b.qty,0)} صنف) — ${total.toFixed(2)} ${esc(data.currencySymbolAr)}</div>
-              <button class="btn btn-success btn-lg" style="width:100%" id="btn-qr-send" ${cart.length === 0 ? 'disabled' : ''}>إرسال الطلب للمطبخ الآن</button>
+              <div style="font-weight:800;margin-bottom:8px">${esc(t('cartTitle'))} (${cart.reduce((a,b)=>a+b.qty,0)}) — ${total.toFixed(2)} ${esc(sym)}</div>
+              <button class="btn btn-success btn-lg" style="width:100%" id="btn-qr-send" ${cart.length === 0 ? 'disabled' : ''}>${state.lang === 'en' ? 'Send Order to Kitchen' : 'إرسال الطلب للمطبخ الآن'}</button>
             </div>
             <div class="card">
-              <div style="font-weight:800;margin-bottom:8px">⭐ قيّم تجربتك معنا</div>
-              <div style="display:flex;gap:8px;margin-bottom:8px">
-                <select id="qr-rating" class="select">
-                  <option value="5">⭐⭐⭐⭐⭐ ممتاز (5)</option>
-                  <option value="4">⭐⭐⭐⭐ جيد جداً (4)</option>
-                  <option value="3">⭐⭐⭐ جيد (3)</option>
-                  <option value="2">⭐⭐ يحتاج تحسين (2)</option>
-                  <option value="1">⭐ ضعيف (1)</option>
-                </select>
-              </div>
-              <input id="qr-comment" class="input" placeholder="ملاحظتك السريعة..." style="margin-bottom:8px" />
-              <button class="btn btn-primary" id="btn-qr-fb" style="width:100%">إرسال التقييم</button>
+              <div style="font-weight:800;margin-bottom:8px">⭐ ${state.lang === 'en' ? 'Rate Your Experience' : 'قيّم تجربتك معنا'}</div>
+              <select id="qr-rating" class="select" style="margin-bottom:8px">
+                <option value="5">⭐⭐⭐⭐⭐ (5)</option>
+                <option value="4">⭐⭐⭐⭐ (4)</option>
+                <option value="3">⭐⭐⭐ (3)</option>
+                <option value="2">⭐⭐ (2)</option>
+                <option value="1">⭐ (1)</option>
+              </select>
+              <input id="qr-comment" class="input" placeholder="..." style="margin-bottom:8px" />
+              <button class="btn btn-primary" id="btn-qr-fb" style="width:100%">${state.lang === 'en' ? 'Submit Feedback' : 'إرسال التقييم'}</button>
             </div>
           </div>`;
         root.querySelectorAll('[data-add]').forEach(b => {
@@ -457,29 +460,20 @@
         });
         document.getElementById('btn-qr-send').onclick = async () => {
           try {
-            await api('/api/public/qr-order', {
-              method: 'POST',
-              body: { tableCode, items: cart.map(c => ({ menuItemId: c.id, quantity: c.qty })) }
-            });
-            cart.length = 0;
-            toast('تم إرسال طلبك للمطبخ بنجاح!', 'success');
-            draw();
+            await api('/api/public/qr-order', { method: 'POST', body: { tableCode, items: cart.map(c => ({ menuItemId: c.id, quantity: c.qty })) } });
+            cart.length = 0; toast('Order sent to kitchen!', 'success'); draw();
           } catch (e) { toast(e.message, 'error'); }
         };
         document.getElementById('btn-qr-fb').onclick = async () => {
           try {
-            await api('/api/public/feedback', {
-              method: 'POST',
-              body: { tableName: tableCode, rating: Number(document.getElementById('qr-rating').value), comment: document.getElementById('qr-comment').value }
-            });
-            toast('شكراً لتقييمك!', 'success');
-            document.getElementById('qr-comment').value = '';
+            await api('/api/public/feedback', { method: 'POST', body: { tableName: tableCode, rating: Number(document.getElementById('qr-rating').value), comment: document.getElementById('qr-comment').value } });
+            toast('Thank you!', 'success'); document.getElementById('qr-comment').value = '';
           } catch (e) { toast(e.message, 'error'); }
         };
       };
       draw();
     } catch (e) {
-      root.innerHTML = `<div class="card" style="margin:24px">تعذر تحميل المنيو: ${esc(e.message)}</div>`;
+      root.innerHTML = `<div class="card" style="margin:24px">${esc(e.message)}</div>`;
     }
   }
 
@@ -492,19 +486,19 @@
         root.innerHTML = `
           <div style="min-height:100vh;padding:24px;background:#11100f;color:#fff">
             <div style="text-align:center;margin-bottom:24px">
-              <h1 style="color:#ea580c;font-size:2.2rem">${esc(q.businessNameAr || 'msoft')} — شاشة استلام الطلبات</h1>
+              <h1 style="color:#ea580c;font-size:2.2rem">${esc(q.businessNameAr || 'msoft')} — ${esc(t('queueScreen'))}</h1>
             </div>
             <div class="grid-2">
               <div class="card" style="background:#1c1917;border-color:#2f2b27">
-                <h2 style="color:#f59e0b;margin-bottom:14px">⏳ قيد التحضير</h2>
+                <h2 style="color:#f59e0b;margin-bottom:14px">⏳ ${state.lang === 'en' ? 'Preparing' : 'قيد التحضير'}</h2>
                 <div style="display:flex;flex-wrap:wrap;gap:12px">
-                  ${q.preparing.length ? q.preparing.map(o => `<div class="badge badge-warning" style="font-size:1.3rem;padding:12px 18px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">لا توجد طلبات قيد التحضير</div>'}
+                  ${q.preparing.length ? q.preparing.map(o => `<div class="badge badge-warning" style="font-size:1.3rem;padding:12px 18px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">—</div>'}
                 </div>
               </div>
               <div class="card" style="background:#1c1917;border-color:#2f2b27">
-                <h2 style="color:#22c55e;margin-bottom:14px">✅ جاهز للاستلام</h2>
+                <h2 style="color:#22c55e;margin-bottom:14px">✅ ${state.lang === 'en' ? 'Ready for Pickup' : 'جاهز للاستلام'}</h2>
                 <div style="display:flex;flex-wrap:wrap;gap:12px">
-                  ${q.ready.length ? q.ready.map(o => `<div class="badge badge-success" style="font-size:1.5rem;padding:14px 22px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">لا توجد طلبات جاهزة حالياً</div>'}
+                  ${q.ready.length ? q.ready.map(o => `<div class="badge badge-success" style="font-size:1.5rem;padding:14px 22px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">—</div>'}
                 </div>
               </div>
             </div>
@@ -519,68 +513,40 @@
     const order = orderResult.order || orderResult;
     const tickets = orderResult.kitchenTickets || [];
     const s = state.settings || {};
-    const taxLabel = !order.taxEnabled
-      ? 'بدون ضريبة (0%)'
-      : `${s.taxNameAr || 'الضريبة'} (${order.taxRate}% • ${order.taxInclusive ? 'شامل' : 'غير شامل'})`;
+
+    const invoiceHtml = window.MsoftInvoice.renderCountryInvoiceHtml(order, s);
 
     const html = `
-      <div class="receipt-paper" id="msoft-printable-receipt">
-        <div style="text-align:center;font-weight:800;font-size:1.1rem">${esc(s.businessNameAr || 'msoft')}</div>
-        <div style="text-align:center;font-size:0.78rem">${esc(s.addressAr || '')} | ${esc(s.phone || '')}</div>
-        ${s.vatNumber ? `<div style="text-align:center;font-size:0.76rem">الرقم الضريبي: ${esc(s.vatNumber)}</div>` : ''}
-        <hr style="margin:8px 0" />
-        <div>رقم الفاتورة: <b>${esc(order.orderNo)}</b></div>
-        <div>النوع: ${esc(order.orderType)} ${order.tableCode ? `| طاولة: ${esc(order.tableCode)}` : ''}</div>
-        <div>الحالة: <b>${esc(order.status)}</b> | الدفع: ${esc(order.paymentMethod)}</div>
-        ${order.isB2bInvoice ? `<div>فاتورة شركات (B2B): ${esc(order.buyerCompanyName)} | ضريبي: ${esc(order.buyerVatNumber)}</div>` : ''}
-        <hr style="margin:8px 0" />
-        ${(order.items || []).map(i => `
-          <div style="display:flex;justify-content:space-between">
-            <span>${i.quantity} × ${esc(i.itemNameAr)}</span>
-            <span>${fmt(i.lineTotal)}</span>
-          </div>`).join('')}
-        <hr style="margin:8px 0" />
-        <div style="display:flex;justify-content:space-between"><span>صافي قبل الضريبة:</span><span>${fmt(order.subtotal)}</span></div>
-        ${order.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between"><span>الخصم:</span><span>-${fmt(order.discountAmount)}</span></div>` : ''}
-        ${order.deliveryFee > 0 ? `<div style="display:flex;justify-content:space-between"><span>التوصيل:</span><span>${fmt(order.deliveryFee)}</span></div>` : ''}
-        <div style="display:flex;justify-content:space-between"><span>${esc(taxLabel)}:</span><span>${fmt(order.taxAmount)}</span></div>
-        <div style="display:flex;justify-content:space-between;font-weight:800;font-size:1.05rem;margin-top:4px">
-          <span>الإجمالي النهائي:</span><span>${fmt(order.totalAmount)}</span>
-        </div>
-        ${order.changeGiven > 0 ? `<div style="display:flex;justify-content:space-between"><span>المتبقي للعميل:</span><span>${fmt(order.changeGiven)}</span></div>` : ''}
-        ${order.zatcaPhase1QrTlv ? `
-          <div style="margin-top:10px;padding:8px;border:1px solid #ccc;text-align:center;font-size:0.72rem;word-break:break-all">
-            <b>ZATCA Phase 1 QR (TLV)</b><br/>${esc(order.zatcaPhase1QrTlv)}
-          </div>` : ''}
-        <div style="text-align:center;margin-top:8px;font-size:0.78rem">${esc(s.receiptFooterAr || 'شكراً لزيارتكم — msoft')}</div>
-      </div>
+      <div id="msoft-printable-receipt">${invoiceHtml}</div>
 
       ${tickets.length ? `
         <div style="margin-top:12px">
-          <div style="font-weight:800;margin-bottom:6px">🖨️ بونات المطبخ الموزعة على الطابعات الفرعية (${tickets.length}):</div>
+          <div style="font-weight:800;margin-bottom:6px">🖨️ ${state.lang === 'en' ? `Kitchen Sub-Printer Tickets (${tickets.length})` : `بونات المطبخ الموزعة على الطابعات الفرعية (${tickets.length})`}:</div>
           <div class="grid-2">
             ${tickets.map(tk => `
               <div class="receipt-paper" style="font-size:0.8rem">
                 <div style="font-weight:800;text-align:center">${esc(tk.stationHeaderAr || tk.stationNameAr)}</div>
-                <div style="text-align:center;font-size:0.72rem">${esc(tk.paperWidth)} • نسخ: ${tk.copies}</div>
+                <div style="text-align:center;font-size:0.72rem">${esc(tk.paperWidth)} • ${state.lang === 'en' ? 'Copies' : 'نسخ'}: ${tk.copies}</div>
                 <hr style="margin:6px 0"/>
-                ${tk.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(i.itemNameAr)}</div>`).join('')}
+                ${tk.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}</div>`).join('')}
               </div>`).join('')}
           </div>
         </div>` : ''}
 
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-        <button class="btn" onclick="window.print()">🖨️ طباعة</button>
-        <button class="btn btn-primary" id="btn-receipt-done">إغلاق وفاتورة جديدة</button>
+        <button class="btn" onclick="window.print()">${esc(t('print'))}</button>
+        <button class="btn btn-primary" id="btn-receipt-done">${esc(t('closeNewInvoice'))}</button>
       </div>`;
 
-    openModal(`فاتورة ${order.orderNo}`, html, tickets.length > 0);
+    openModal(`${order.orderNo} (${order.countryCode || s.countryCode || 'SA'})`, html, tickets.length > 0);
     const doneBtn = document.getElementById('btn-receipt-done');
     if (doneBtn) doneBtn.onclick = closeModal;
   }
 
   window.MsoftApp = {
     state,
+    t,
+    pick,
     api,
     toast,
     esc,

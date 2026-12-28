@@ -47,7 +47,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.0.0-win-x64.zip -Force
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.1.0-win-x64.zip -Force
 
       - name: Build Windows Installer (NSIS)
         shell: pwsh
@@ -64,22 +64,20 @@ jobs:
         with:
           name: msoft-windows-release
           path: |
-            release/Msoft-Setup-1.0.0.exe
-            release/Msoft-1.0.0-win-x64.zip
+            release/Msoft-Setup-1.1.0.exe
+            release/Msoft-1.1.0-win-x64.zip
 
       - name: Publish GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
-          name: "msoft v1.0.0 — .NET 10 & SQL Server Edition"
+          name: "msoft v1.1.0 — .NET 10, SQL Server, 100% AR/EN & 42-Country Legal Invoicing"
           body: |
-            ## msoft v1.0.0 (.NET 10 + SQL Server / LocalDB)
-            - إعادة بناء كاملة على **C# .NET 10** مع دعم **SQL Server / LocalDB** (`MsoftDb`)
-            - حل جذري لمشكلة اختفاء زر الدفع بعد الفاتورة الثالثة (شريط دفع مثبّت دائماً)
-            - **42 دولة عربية وعالمية** مع إظهار وتعديل وإضافة الضريبة + **شامل الضريبة / غير شامل الضريبة / بدون ضريبة**
-            - إلغاء المرحلة الثانية من الفوترة الإلكترونية بالكامل والإبقاء على **المرحلة الأولى QR فقط**
-            - دعم **وضع السيرفر والكلاينت (Server / Client)** للعمل على عدة أجهزة عبر الشبكة المحلية
-            - عدد غير محدود من **الطابعات الفرعية التجارية** وأقسام المطبخ
+            ## msoft v1.1.0 (.NET 10 + SQL Server / LocalDB)
+            - **واجهة وفواتير ثنائية اللغة 100% (عربي RTL + إنجليزي LTR)** مع خيار لغة طباعة الفاتورة (ثنائي اللغة / عربي فقط / إنجليزي فقط)
+            - **قوالب وقوانين فواتير رسمية تلقائية لـ 42 دولة عربية وعالمية**: بمجرد اختيار مصر (مصلحة الضرائب ETA + رقم التسجيل الضريبي + كود النشاط + 14% غير شامل) أو الإمارات (FTA + TRN + 5%) أو السعودية (ZATCA المرحلة الأولى QR فقط) أو الكويت وقطر (فاتورة مبيعات بدون ضريبة + 3 خانات عشرية) أو الهند (تقسيم تلقائي CGST+SGST) أو أمريكا وبريطانيا وأوروبا، يتحول البرنامج والفاتورة تلقائياً لقانون الدولة!
+            - معاينة فورية لشكل الفاتورة القانونية داخل الإعدادات عند النقر على أي دولة
+            - دعم كامل لـ **SQL Server / LocalDB (`MsoftDb`)** ووضع **السيرفر والكلاينت (Server / Client)** والطابعات الفرعية غير المحدودة
           files: |
-            release/Msoft-Setup-1.0.0.exe
-            release/Msoft-1.0.0-win-x64.zip
+            release/Msoft-Setup-1.1.0.exe
+            release/Msoft-1.1.0-win-x64.zip

@@ -182,7 +182,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.0.0",
+        version = "1.1.0",
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
         sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled,
@@ -379,16 +379,12 @@ app.MapPost("/api/countries/{code}/apply", (string code, ApplyCountryReq? req) =
         var c = s.Countries.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException($"الدولة {code} غير موجودة");
 
-        s.Settings.CountryCode = c.Code;
-        s.Settings.CurrencyCode = c.CurrencyCode;
-        s.Settings.CurrencySymbolAr = c.CurrencySymbolAr;
-        s.Settings.CurrencySymbolEn = c.CurrencySymbolEn;
-        s.Settings.TaxNameAr = c.TaxNameAr;
-        s.Settings.TaxNameEn = c.TaxNameEn;
-        s.Settings.TaxRate = req?.OverrideTaxRate ?? c.TaxRate;
-        s.Settings.TaxEnabled = req?.OverrideTaxEnabled ?? (s.Settings.TaxRate > 0m);
-        s.Settings.TaxInclusive = req?.OverrideTaxInclusive ?? c.TaxInclusiveDefault;
-        s.Settings.EnableZatcaPhase1Qr = c.EnableZatcaPhase1Qr;
+        CountryCatalog.ApplyProfileToSettings(
+            s.Settings,
+            c,
+            req?.OverrideTaxRate,
+            req?.OverrideTaxEnabled,
+            req?.OverrideTaxInclusive);
         return s.Settings;
     });
     return Results.Ok(settings);

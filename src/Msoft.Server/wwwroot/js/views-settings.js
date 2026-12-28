@@ -1,11 +1,63 @@
-// msoft (.NET 10) Settings: 42 Arab & World Countries + Tax Engine (Inclusive/Exclusive/Tax-Free),
-// Unlimited Custom Sub-Printers, Server/Client LAN Mode, SQL Server/LocalDB, Users & Backup
+// msoft (.NET 10) Settings: 42 Arab & World Countries + Live Legal Invoice Compliance Engine,
+// Full Arabic/English UI, Unlimited Custom Sub-Printers, Server/Client LAN Mode & SQL Server/LocalDB
 (function () {
-  const { state, api, toast, esc, openModal, closeModal, refreshCoreData, render } = window.MsoftApp;
+  const { state, t, pick, api, toast, esc, openModal, closeModal, refreshCoreData, render } = window.MsoftApp;
 
   let settingsTab = 'countries';
   let countryRegionFilter = 'all';
   let countrySearch = '';
+
+  function buildSampleInvoiceForSettings(s) {
+    const rate = Number(s.taxRate || 0);
+    const itemsTotal = 100;
+    let net = itemsTotal, tax = 0, total = itemsTotal;
+    if (s.taxEnabled && rate > 0) {
+      if (s.taxInclusive) {
+        net = Math.round((itemsTotal / (1 + rate / 100)) * 100) / 100;
+        tax = Math.round((itemsTotal - net) * 100) / 100;
+        total = itemsTotal;
+      } else {
+        tax = Math.round((itemsTotal * (rate / 100)) * 100) / 100;
+        total = Math.round((itemsTotal + tax) * 100) / 100;
+      }
+    }
+    return {
+      orderNo: `MS-${(s.countryCode || 'SA')}-0001`,
+      orderType: 'takeaway',
+      paymentMethod: 'cash',
+      status: 'paid',
+      createdAt: new Date().toISOString(),
+      subtotal: net,
+      taxEnabled: s.taxEnabled,
+      taxInclusive: s.taxInclusive,
+      taxRate: s.taxEnabled ? rate : 0,
+      taxAmount: tax,
+      totalAmount: total,
+      countryCode: s.countryCode,
+      currencySymbolAr: s.currencySymbolAr,
+      currencySymbolEn: s.currencySymbolEn,
+      currencyDecimals: s.currencyDecimals ?? 2,
+      invoiceTemplateStyle: s.invoiceTemplateStyle,
+      invoiceLanguage: s.invoiceLanguage || 'bilingual',
+      invoiceTitleAr: s.invoiceTitleAr,
+      invoiceTitleEn: s.invoiceTitleEn,
+      taxIdLabelAr: s.taxIdLabelAr,
+      taxIdLabelEn: s.taxIdLabelEn,
+      taxNameAr: s.taxNameAr,
+      taxNameEn: s.taxNameEn,
+      taxAuthorityAr: s.taxAuthorityAr,
+      taxAuthorityEn: s.taxAuthorityEn,
+      legalNoticeAr: s.legalNoticeAr,
+      legalNoticeEn: s.legalNoticeEn,
+      showTaxBreakdownTable: s.showTaxBreakdownTable,
+      splitGstCgstSgst: s.splitGstCgstSgst,
+      zatcaPhase1QrTlv: s.enableZatcaPhase1Qr ? 'AQVtc29mdAIPMzEwMjQ1ODk2MzAwMDAzAxQyMDI2LTEyLTI4VDIyOjAwOjAwWgQGTA0wLjAwBQUxMy4wNA==' : '',
+      items: [
+        { itemNameAr: 'مشاوي مشكلة فاخر', itemNameEn: 'Mixed Grill Platter', quantity: 1, lineTotal: 65 },
+        { itemNameAr: 'شاورما عربي دجاج', itemNameEn: 'Arabic Chicken Shawarma', quantity: 1, lineTotal: 35 }
+      ]
+    };
+  }
 
   window.MsoftViews.settings = async function (host) {
     await refreshCoreData();
@@ -16,17 +68,17 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">⚙️ إعدادات نظام msoft (.NET 10)</div>
-          <span class="badge badge-success">المرحلة الثانية ZATCA ملغاة • المرحلة الأولى QR فقط</span>
+          <div class="card-title">${esc(t('settingsTitle'))}</div>
+          <span class="badge badge-success">${esc(t('zatcaRemovedBadge'))}</span>
         </div>
 
         <div class="tabs">
           ${[
-            ['countries', `🌍 الدول والضرائب (${state.countries.length})`],
-            ['printers', `🖨️ الطابعات الفرعية (${state.printers.length})`],
-            ['network', '🌐 السيرفر والكلاينت و SQL Server'],
-            ['business', '🏪 بيانات المنشأة والمستخدمين']
-          ].map(([k, lbl]) => `<button class="tab-btn ${settingsTab === k ? 'active' : ''}" data-stab="${k}">${lbl}</button>`).join('')}
+            ['countries', `${t('stabCountries')} (${state.countries.length})`],
+            ['printers', `${t('stabPrinters')} (${state.printers.length})`],
+            ['network', t('stabNetwork')],
+            ['business', t('stabBusiness')]
+          ].map(([k, lbl]) => `<button class="tab-btn ${settingsTab === k ? 'active' : ''}" data-stab="${k}">${esc(lbl)}</button>`).join('')}
         </div>
 
         <div id="settings-body"></div>
@@ -38,7 +90,7 @@
 
     const body = document.getElementById('settings-body');
 
-    // ==================== TAB 1: 42 COUNTRIES & TAX ENGINE ====================
+    // ==================== TAB 1: 42 COUNTRIES & LIVE COUNTRY LEGAL INVOICE COMPLIANCE ====================
     if (settingsTab === 'countries') {
       const filteredCountries = state.countries.filter(c => {
         if (countryRegionFilter !== 'all' && c.region !== countryRegionFilter) return false;
@@ -50,68 +102,78 @@
       });
 
       const activeCountry = state.countries.find(c => c.code === s.countryCode);
+      const sampleOrder = buildSampleInvoiceForSettings(s);
+      const liveInvoicePreview = window.MsoftInvoice.renderCountryInvoiceHtml(sampleOrder, s);
 
       body.innerHTML = `
-        <div class="grid-2" style="margin-bottom:18px">
+        <div class="grid-2" style="margin-bottom:18px;align-items:start">
+          <!-- LEFT: ACTIVE COUNTRY LEGAL TAX & INVOICE CONTROLS -->
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">🧾 إعداد الضريبة الفعّال حالياً (${esc(activeCountry?.nameAr || s.countryCode)})</div>
+            <div style="font-weight:800;margin-bottom:8px">${esc(t('activeTaxCardTitle'))}: <span style="color:var(--primary)">${esc(pick(activeCountry?.nameAr, activeCountry?.nameEn) || s.countryCode)}</span></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+              <span class="badge badge-primary">${esc(t('invoiceFormatBadge'))}: ${esc(s.invoiceTemplateStyle)}</span>
+              <span class="badge badge-accent">${esc(pick(s.taxAuthorityAr, s.taxAuthorityEn))}</span>
+            </div>
             <div class="grid-2">
               <div class="field">
-                <label>نسبة الضريبة (%)</label>
+                <label>${esc(t('taxRateLabel'))}</label>
                 <input id="tax-rate-input" class="input" type="number" step="0.05" min="0" max="100" value="${s.taxRate}" />
               </div>
               <div class="field">
-                <label>اسم الضريبة</label>
-                <input id="tax-name-input" class="input" value="${esc(s.taxNameAr)}" />
+                <label>${esc(t('taxNameLabel'))}</label>
+                <input id="tax-name-input" class="input" value="${esc(pick(s.taxNameAr, s.taxNameEn))}" />
               </div>
             </div>
             <div class="field">
-              <label>طريقة احتساب الضريبة</label>
+              <label>${esc(t('taxModeLabel'))}</label>
               <div style="display:flex;flex-wrap:wrap;gap:8px">
-                <button type="button" class="btn btn-sm ${s.taxEnabled && s.taxInclusive ? 'btn-primary' : ''}" id="btn-mode-inclusive" style="flex:1 1 130px;white-space:normal">✅ شامل الضريبة</button>
-                <button type="button" class="btn btn-sm ${s.taxEnabled && !s.taxInclusive ? 'btn-primary' : ''}" id="btn-mode-exclusive" style="flex:1 1 130px;white-space:normal">➕ غير شامل الضريبة</button>
-                <button type="button" class="btn btn-sm ${!s.taxEnabled ? 'btn-primary' : ''}" id="btn-mode-taxfree" style="flex:1 1 130px;white-space:normal">⭕ بدون ضريبة (0%)</button>
+                <button type="button" class="btn btn-sm ${s.taxEnabled && s.taxInclusive ? 'btn-primary' : ''}" id="btn-mode-inclusive" style="flex:1 1 120px;white-space:normal">✅ ${esc(t('inclusiveShort'))}</button>
+                <button type="button" class="btn btn-sm ${s.taxEnabled && !s.taxInclusive ? 'btn-primary' : ''}" id="btn-mode-exclusive" style="flex:1 1 120px;white-space:normal">➕ ${esc(t('exclusiveShort'))}</button>
+                <button type="button" class="btn btn-sm ${!s.taxEnabled ? 'btn-primary' : ''}" id="btn-mode-taxfree" style="flex:1 1 120px;white-space:normal">⭕ ${esc(t('taxFreeShort'))}</button>
               </div>
             </div>
-            <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:700;font-size:0.88rem">
+            <div class="field">
+              <label>${esc(t('invoiceLangLabel'))}</label>
+              <select id="inv-lang-select" class="select">
+                <option value="bilingual" ${s.invoiceLanguage === 'bilingual' ? 'selected' : ''}>${esc(t('langBilingual'))}</option>
+                <option value="ar" ${s.invoiceLanguage === 'ar' ? 'selected' : ''}>${esc(t('langArOnly'))}</option>
+                <option value="en" ${s.invoiceLanguage === 'en' ? 'selected' : ''}>${esc(t('langEnOnly'))}</option>
+              </select>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:700;font-size:0.86rem">
               <input type="checkbox" id="chk-zatca-p1" ${s.enableZatcaPhase1Qr ? 'checked' : ''} />
-              تفعيل رمز QR الضريبي (ZATCA المرحلة الأولى فقط — تم إلغاء المرحلة الثانية)
+              ${state.lang === 'en' ? 'Enable ZATCA Phase 1 QR (Saudi Arabia only — Phase 2 removed)' : 'تفعيل رمز QR الضريبي (ZATCA المرحلة الأولى للسعودية فقط — تم إلغاء المرحلة الثانية)'}
             </label>
-            <button class="btn btn-success" id="btn-save-tax-settings" style="width:100%">💾 حفظ إعدادات الضريبة النشطة</button>
+            <button class="btn btn-success" id="btn-save-tax-settings" style="width:100%">${esc(t('saveTaxBtn'))}</button>
           </div>
 
+          <!-- RIGHT: LIVE LEGAL INVOICE PREVIEW FOR SELECTED COUNTRY -->
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">➕ إضافة دولة جديدة أو تعديل ضريبة أي دولة</div>
-            <div class="grid-2">
-              <div class="field"><label>رمز الدولة (مثل XX)</label><input id="nc-code" class="input" placeholder="CY" maxlength="5" /></div>
-              <div class="field"><label>المنطقة</label><select id="nc-region" class="select"><option value="Arab">العالم العربي</option><option value="World">دول العالم</option></select></div>
-              <div class="field"><label>اسم الدولة (عربي)</label><input id="nc-ar" class="input" placeholder="قبرص" /></div>
-              <div class="field"><label>اسم الدولة (إنجليزي)</label><input id="nc-en" class="input" placeholder="Cyprus" /></div>
-              <div class="field"><label>رمز العملة</label><input id="nc-curr" class="input" placeholder="EUR" /></div>
-              <div class="field"><label>نسبة الضريبة %</label><input id="nc-rate" class="input" type="number" step="0.05" value="19" /></div>
-            </div>
-            <button class="btn btn-primary" id="btn-add-country" style="width:100%">➕ إضافة الدولة للقائمة</button>
+            <div style="font-weight:800;margin-bottom:8px">${esc(t('livePreviewTitle'))}</div>
+            <div id="live-country-invoice-preview">${liveInvoicePreview}</div>
           </div>
         </div>
 
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
-          <input id="country-search-input" class="input" style="max-width:280px" placeholder="🔍 ابحث عن دولة أو عملة..." value="${esc(countrySearch)}" />
-          <button class="btn btn-sm ${countryRegionFilter === 'all' ? 'btn-primary' : ''}" data-reg="all">الكل (${state.countries.length})</button>
-          <button class="btn btn-sm ${countryRegionFilter === 'Arab' ? 'btn-primary' : ''}" data-reg="Arab">الدول العربية (${state.countries.filter(c => c.region === 'Arab').length})</button>
-          <button class="btn btn-sm ${countryRegionFilter === 'World' ? 'btn-primary' : ''}" data-reg="World">أهم دول العالم (${state.countries.filter(c => c.region === 'World').length})</button>
+          <input id="country-search-input" class="input" style="max-width:280px" placeholder="${esc(t('searchCountryPlaceholder'))}" value="${esc(countrySearch)}" />
+          <button class="btn btn-sm ${countryRegionFilter === 'all' ? 'btn-primary' : ''}" data-reg="all">${esc(t('all'))} (${state.countries.length})</button>
+          <button class="btn btn-sm ${countryRegionFilter === 'Arab' ? 'btn-primary' : ''}" data-reg="Arab">${esc(t('arabCountries'))} (${state.countries.filter(c => c.region === 'Arab').length})</button>
+          <button class="btn btn-sm ${countryRegionFilter === 'World' ? 'btn-primary' : ''}" data-reg="World">${esc(t('worldCountries'))} (${state.countries.filter(c => c.region === 'World').length})</button>
+          <button class="btn btn-sm btn-accent" id="btn-open-add-country">${esc(t('addCountryBtn'))}</button>
         </div>
 
         <div class="country-grid">
           ${filteredCountries.map(c => `
             <div class="country-card ${c.code === s.countryCode ? 'active' : ''}" data-apply-country="${esc(c.code)}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-                <strong>${esc(c.nameAr)}</strong>
+                <strong>${esc(pick(c.nameAr, c.nameEn))}</strong>
                 <span class="badge badge-primary">${esc(c.code)}</span>
               </div>
-              <div style="font-size:0.8rem;color:var(--text-muted)">${esc(c.nameEn)} • ${esc(c.currencySymbolAr)} (${esc(c.currencyCode)})</div>
+              <div style="font-size:0.78rem;color:var(--text-muted)">${esc(pick(c.taxAuthorityAr, c.taxAuthorityEn) || c.nameEn)}</div>
+              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px">${esc(c.currencySymbolAr)} (${esc(c.currencyCode)}) • ${esc(pick(c.taxIdLabelAr, c.taxIdLabelEn))}</div>
               <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
-                <span class="badge ${c.taxRate > 0 ? 'badge-warning' : 'badge-success'}">${c.taxRate}% • ${c.taxInclusiveDefault ? 'شامل' : 'غير شامل'}</span>
-                <button type="button" class="btn btn-sm" data-edit-country="${esc(c.code)}">تعديل</button>
+                <span class="badge ${c.taxRate > 0 ? 'badge-warning' : 'badge-success'}">${c.taxRate}% • ${c.taxRate <= 0 ? esc(t('taxFreeShort')) : (c.taxInclusiveDefault ? esc(t('inclusiveShort')) : esc(t('exclusiveShort')))}</span>
+                <button type="button" class="btn btn-sm" data-edit-country="${esc(c.code)}">${esc(t('edit'))}</button>
               </div>
             </div>`).join('')}
         </div>`;
@@ -134,41 +196,50 @@
         try {
           const payload = Object.assign({}, s, {
             taxRate: Number(document.getElementById('tax-rate-input').value || 0),
-            taxNameAr: document.getElementById('tax-name-input').value.trim() || s.taxNameAr,
+            taxNameAr: state.lang === 'ar' ? (document.getElementById('tax-name-input').value.trim() || s.taxNameAr) : s.taxNameAr,
+            taxNameEn: state.lang === 'en' ? (document.getElementById('tax-name-input').value.trim() || s.taxNameEn) : s.taxNameEn,
             taxEnabled: nextTaxEnabled,
             taxInclusive: nextTaxInclusive,
+            invoiceLanguage: document.getElementById('inv-lang-select').value,
             enableZatcaPhase1Qr: document.getElementById('chk-zatca-p1').checked,
           });
           await api('/api/settings', { method: 'PUT', body: payload });
           await refreshCoreData();
-          toast('تم حفظ إعدادات الضريبة بنجاح!', 'success');
+          toast(state.lang === 'en' ? 'Tax & invoice settings saved!' : 'تم حفظ إعدادات الضريبة والفاتورة بنجاح!', 'success');
           render();
         } catch (e) { toast(e.message, 'error'); }
       };
 
-      document.getElementById('btn-add-country').onclick = async () => {
-        try {
-          const code = document.getElementById('nc-code').value.trim().toUpperCase();
-          const curr = document.getElementById('nc-curr').value.trim().toUpperCase() || 'USD';
-          await api('/api/countries', {
-            method: 'POST',
-            body: {
-              code,
-              region: document.getElementById('nc-region').value,
-              nameAr: document.getElementById('nc-ar').value.trim(),
-              nameEn: document.getElementById('nc-en').value.trim() || code,
-              currencyCode: curr,
-              currencySymbolAr: curr,
-              currencySymbolEn: curr,
-              taxNameAr: 'ضريبة القيمة المضافة',
-              taxNameEn: 'VAT',
-              taxRate: Number(document.getElementById('nc-rate').value || 0),
-              taxInclusiveDefault: true
-            }
-          });
-          toast(`تمت إضافة الدولة ${code}`, 'success');
-          render();
-        } catch (e) { toast(e.message, 'error'); }
+      document.getElementById('btn-open-add-country').onclick = () => {
+        openModal(t('addCountryTitle'), `
+          <div class="grid-2">
+            <div class="field"><label>Code</label><input id="nc-code" class="input" placeholder="CY" maxlength="5" /></div>
+            <div class="field"><label>Region</label><select id="nc-region" class="select"><option value="Arab">Arab</option><option value="World">World</option></select></div>
+            <div class="field"><label>Arabic Name</label><input id="nc-ar" class="input" placeholder="قبرص" /></div>
+            <div class="field"><label>English Name</label><input id="nc-en" class="input" placeholder="Cyprus" /></div>
+            <div class="field"><label>Currency Code</label><input id="nc-curr" class="input" placeholder="EUR" /></div>
+            <div class="field"><label>Tax Rate %</label><input id="nc-rate" class="input" type="number" step="0.05" value="19" /></div>
+          </div>
+          <button class="btn btn-primary" id="btn-add-country-go" style="width:100%">${esc(t('addCountryBtn'))}</button>`);
+        document.getElementById('btn-add-country-go').onclick = async () => {
+          try {
+            const code = document.getElementById('nc-code').value.trim().toUpperCase();
+            const curr = document.getElementById('nc-curr').value.trim().toUpperCase() || 'USD';
+            await api('/api/countries', {
+              method: 'POST',
+              body: {
+                code, region: document.getElementById('nc-region').value,
+                nameAr: document.getElementById('nc-ar').value.trim(),
+                nameEn: document.getElementById('nc-en').value.trim() || code,
+                currencyCode: curr, currencySymbolAr: curr, currencySymbolEn: curr,
+                taxNameAr: 'ضريبة القيمة المضافة', taxNameEn: 'VAT',
+                taxRate: Number(document.getElementById('nc-rate').value || 0),
+                taxInclusiveDefault: true
+              }
+            });
+            closeModal(); toast(`Added ${code}`, 'success'); render();
+          } catch (e) { toast(e.message, 'error'); }
+        };
       };
 
       body.querySelectorAll('[data-apply-country]').forEach(card => {
@@ -178,7 +249,9 @@
             const code = card.dataset.applyCountry;
             const updated = await api(`/api/countries/${encodeURIComponent(code)}/apply`, { method: 'POST', body: {} });
             state.settings = updated;
-            toast(`تم تفعيل دولة ${code} — الضريبة: ${updated.taxRate}% (${updated.taxInclusive ? 'شامل' : 'غير شامل'})`, 'success');
+            toast(state.lang === 'en'
+              ? `Switched entire system & invoices to ${code} (${updated.taxAuthorityEn || updated.invoiceTemplateStyle})`
+              : `تم تحويل البرنامج والفواتير تلقائياً إلى نظام ${code} (${updated.taxAuthorityAr || updated.invoiceTitleAr})`, 'success');
             render();
           } catch (err) { toast(err.message, 'error'); }
         };
@@ -189,13 +262,13 @@
           e.stopPropagation();
           const c = state.countries.find(x => x.code === btn.dataset.editCountry);
           if (!c) return;
-          openModal(`تعديل ضريبة ${c.nameAr}`, `
-            <div class="field"><label>نسبة الضريبة (%)</label><input id="ec-rate" class="input" type="number" step="0.05" value="${c.taxRate}" /></div>
-            <div class="field"><label>اسم الضريبة</label><input id="ec-tname" class="input" value="${esc(c.taxNameAr)}" /></div>
+          openModal(`${t('edit')} — ${pick(c.nameAr, c.nameEn)}`, `
+            <div class="field"><label>${esc(t('taxRateLabel'))}</label><input id="ec-rate" class="input" type="number" step="0.05" value="${c.taxRate}" /></div>
+            <div class="field"><label>${esc(t('taxNameLabel'))}</label><input id="ec-tname" class="input" value="${esc(c.taxNameAr)}" /></div>
             <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-              <input type="checkbox" id="ec-inc" ${c.taxInclusiveDefault ? 'checked' : ''} /> الافتراضي شامل الضريبة
+              <input type="checkbox" id="ec-inc" ${c.taxInclusiveDefault ? 'checked' : ''} /> ${esc(t('inclusiveShort'))}
             </label>
-            <button class="btn btn-primary" id="ec-save" style="width:100%">حفظ التعديل</button>`);
+            <button class="btn btn-primary" id="ec-save" style="width:100%">${esc(t('save'))}</button>`);
           document.getElementById('ec-save').onclick = async () => {
             try {
               await api(`/api/countries/${encodeURIComponent(c.code)}`, {
@@ -206,7 +279,7 @@
                   taxInclusiveDefault: document.getElementById('ec-inc').checked
                 })
               });
-              closeModal(); toast('تم تحديث ضريبة الدولة', 'success'); render();
+              closeModal(); toast('✓', 'success'); render();
             } catch (err) { toast(err.message, 'error'); }
           };
         };
@@ -218,39 +291,39 @@
       body.innerHTML = `
         <div class="grid-2">
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">➕ إضافة طابعة فرعية / قسم جديد (عدد غير محدود)</div>
-            <div class="field"><label>اسم القسم / الطابعة (مثل: قسم الشاورما / المشويات / البار)</label><input id="pr-name" class="input" placeholder="قسم الشاورما" /></div>
-            <div class="field"><label>عنوان بون المطبخ</label><input id="pr-head" class="input" placeholder="طلب قسم الشاورما" /></div>
+            <div style="font-weight:800;margin-bottom:10px">➕ ${state.lang === 'en' ? 'Add Unlimited Kitchen Sub-Printer / Station' : 'إضافة طابعة فرعية / قسم جديد (عدد غير محدود)'}</div>
+            <div class="field"><label>${state.lang === 'en' ? 'Station / Printer Name' : 'اسم القسم / الطابعة (مثل: قسم الشاورما / المشويات / البار)'}</label><input id="pr-name" class="input" placeholder="قسم الشاورما / Shawarma" /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'Kitchen Ticket Header' : 'عنوان بون المطبخ'}</label><input id="pr-head" class="input" placeholder="طلب قسم الشاورما" /></div>
             <div class="grid-3">
-              <div class="field"><label>مقاس الورق</label><select id="pr-width" class="select"><option value="80mm">80mm</option><option value="58mm">58mm</option></select></div>
-              <div class="field"><label>عدد النسخ</label><input id="pr-copies" class="input" type="number" min="1" max="5" value="1" /></div>
-              <div class="field"><label>اسم طابعة ويندوز</label><input id="pr-dev" class="input" placeholder="اختياري" /></div>
+              <div class="field"><label>${state.lang === 'en' ? 'Paper Width' : 'مقاس الورق'}</label><select id="pr-width" class="select"><option value="80mm">80mm</option><option value="58mm">58mm</option></select></div>
+              <div class="field"><label>${state.lang === 'en' ? 'Copies' : 'عدد النسخ'}</label><input id="pr-copies" class="input" type="number" min="1" max="5" value="1" /></div>
+              <div class="field"><label>${state.lang === 'en' ? 'Windows Printer' : 'اسم طابعة ويندوز'}</label><input id="pr-dev" class="input" placeholder="Optional" /></div>
             </div>
-            <button class="btn btn-primary" id="btn-add-printer" style="width:100%">➕ إضافة الطابعة الفرعية</button>
+            <button class="btn btn-primary" id="btn-add-printer" style="width:100%">➕ ${state.lang === 'en' ? 'Add Sub-Printer' : 'إضافة الطابعة الفرعية'}</button>
           </div>
 
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">📋 الطابعات الفرعية المفعّلة حالياً (${state.printers.length})</div>
+            <div style="font-weight:800;margin-bottom:10px">📋 ${state.lang === 'en' ? `Active Sub-Printers (${state.printers.length})` : `الطابعات الفرعية المفعّلة حالياً (${state.printers.length})`}</div>
             ${state.printers.map(p => `
               <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;background:var(--surface)">
                 <div>
-                  <b>🖨️ ${esc(p.nameAr)}</b>
-                  <div style="font-size:0.78rem;color:var(--text-muted)">${esc(p.headerTitleAr)} • ${esc(p.paperWidth)} • نسخ: ${p.copies}</div>
+                  <b>🖨️ ${esc(pick(p.nameAr, p.nameEn))}</b>
+                  <div style="font-size:0.78rem;color:var(--text-muted)">${esc(p.headerTitleAr)} • ${esc(p.paperWidth)} • x${p.copies}</div>
                 </div>
-                <button class="btn btn-danger btn-sm" data-del-pr="${p.id}">حذف</button>
+                <button class="btn btn-danger btn-sm" data-del-pr="${p.id}">${esc(t('delete'))}</button>
               </div>`).join('')}
           </div>
         </div>
 
         <div class="card" style="margin-top:16px">
-          <div style="font-weight:800;margin-bottom:10px">🔗 توجيه تصنيفات المنيو للطابعات الفرعية</div>
+          <div style="font-weight:800;margin-bottom:10px">🔗 ${state.lang === 'en' ? 'Route Menu Categories to Sub-Printers' : 'توجيه تصنيفات المنيو للطابعات الفرعية'}</div>
           <div class="grid-2">
             ${state.categories.map(cat => `
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:10px">
-                <b>${esc(cat.nameAr)}</b>
+                <b>${esc(pick(cat.nameAr, cat.nameEn))}</b>
                 <select class="select" style="max-width:240px" data-assign-cat="${cat.id}">
-                  <option value="">المطبخ الرئيسي</option>
-                  ${state.printers.map(p => `<option value="${p.id}" ${cat.kitchenPrinterId === p.id ? 'selected' : ''}>🖨️ ${esc(p.nameAr)}</option>`).join('')}
+                  <option value="">${state.lang === 'en' ? 'Main Kitchen' : 'المطبخ الرئيسي'}</option>
+                  ${state.printers.map(p => `<option value="${p.id}" ${cat.kitchenPrinterId === p.id ? 'selected' : ''}>🖨️ ${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}
                 </select>
               </div>`).join('')}
           </div>
@@ -262,34 +335,24 @@
             method: 'POST',
             body: {
               nameAr: document.getElementById('pr-name').value.trim(),
+              nameEn: document.getElementById('pr-name').value.trim(),
               headerTitleAr: document.getElementById('pr-head').value.trim(),
               paperWidth: document.getElementById('pr-width').value,
               copies: Number(document.getElementById('pr-copies').value || 1),
               deviceName: document.getElementById('pr-dev').value.trim(),
-              autoPrint: true,
-              isActive: true
+              autoPrint: true, isActive: true
             }
           });
-          toast('تمت إضافة الطابعة الفرعية بنجاح!', 'success');
-          render();
+          toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
-
       body.querySelectorAll('[data-del-pr]').forEach(b => {
-        b.onclick = async () => {
-          await api(`/api/kitchen-printers/${b.dataset.delPr}`, { method: 'DELETE' });
-          toast('تم حذف الطابعة الفرعية', 'success');
-          render();
-        };
+        b.onclick = async () => { await api(`/api/kitchen-printers/${b.dataset.delPr}`, { method: 'DELETE' }); toast('✓', 'success'); render(); };
       });
-
       body.querySelectorAll('[data-assign-cat]').forEach(sel => {
         sel.onchange = async () => {
-          await api('/api/kitchen-printers/assign', {
-            method: 'POST',
-            body: { categoryId: Number(sel.dataset.assignCat), kitchenPrinterId: sel.value ? Number(sel.value) : null }
-          });
-          toast('تم تحديث توجيه التصنيف للطابعة', 'success');
+          await api('/api/kitchen-printers/assign', { method: 'POST', body: { categoryId: Number(sel.dataset.assignCat), kitchenPrinterId: sel.value ? Number(sel.value) : null } });
+          toast('✓', 'success');
         };
       });
     }
@@ -299,133 +362,122 @@
       body.innerHTML = `
         <div class="grid-2">
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">🌐 وضع السيرفر والكلاينت (ربط عدة أجهزة على الشبكة)</div>
+            <div style="font-weight:800;margin-bottom:10px">🌐 ${state.lang === 'en' ? 'Server / Client LAN Multi-Terminal Mode' : 'وضع السيرفر والكلاينت (ربط عدة أجهزة على الشبكة)'}</div>
             <div class="field">
-              <label>وضع تشغيل هذا الجهاز</label>
+              <label>${state.lang === 'en' ? 'Device Deployment Mode' : 'وضع تشغيل هذا الجهاز'}</label>
               <select id="net-mode" class="select">
-                <option value="server" ${s.deploymentMode === 'server' ? 'selected' : ''}>🖥️ سيرفر رئيسي (Server Mode — يستقبل اتصال الكاشير والأجهزة الفرعية)</option>
-                <option value="client" ${s.deploymentMode === 'client' ? 'selected' : ''}>💻 جهاز فرعي (Client Mode — يتصل بسيرفر msoft الرئيسي)</option>
+                <option value="server" ${s.deploymentMode === 'server' ? 'selected' : ''}>🖥️ ${esc(t('serverModeBadge'))}</option>
+                <option value="client" ${s.deploymentMode === 'client' ? 'selected' : ''}>💻 ${esc(t('clientModeBadge'))}</option>
               </select>
             </div>
             <div style="padding:10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);margin-bottom:10px">
-              <div style="font-size:0.82rem;color:var(--text-muted)">عنوان هذا السيرفر على الشبكة المحلية (أدخله في الأجهزة الفرعية / الكاشير / التابلت):</div>
+              <div style="font-size:0.82rem;color:var(--text-muted)">${esc(t('lanUrl'))}:</div>
               <div style="font-weight:800;font-size:1.05rem;color:var(--primary);margin-top:4px;direction:ltr;text-align:end">
                 ${(net.serverUrls || ['http://127.0.0.1:5050']).map(u => `<div>${esc(u)}</div>`).join('')}
               </div>
             </div>
             <div class="field">
-              <label>رابط السيرفر الرئيسي (في وضع الجهاز الفرعي Client)</label>
+              <label>${state.lang === 'en' ? 'Main Server URL (for Client Mode)' : 'رابط السيرفر الرئيسي (في وضع الجهاز الفرعي Client)'}</label>
               <input id="net-remote-url" class="input" dir="ltr" placeholder="http://192.168.1.10:5050" value="${esc(state.serverUrl || s.remoteServerUrl || '')}" />
             </div>
             <div style="display:flex;gap:8px">
-              <button class="btn" id="btn-test-remote">🔍 اختبار اتصال السيرفر</button>
-              <button class="btn btn-primary" id="btn-save-net">💾 حفظ وضع الشبكة</button>
+              <button class="btn" id="btn-test-remote">🔍 ${state.lang === 'en' ? 'Test Server' : 'اختبار اتصال السيرفر'}</button>
+              <button class="btn btn-primary" id="btn-save-net">💾 ${esc(t('save'))}</button>
             </div>
           </div>
 
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">🗄️ قاعدة البيانات SQL Server / LocalDB & النسخ الاحتياطي</div>
+            <div style="font-weight:800;margin-bottom:10px">🗄️ SQL Server / LocalDB & Backup</div>
             <div style="margin-bottom:10px">
-              <span class="badge ${net.databaseProvider === 'SqlServer' ? 'badge-success' : 'badge-accent'}">المزوّد النشط: ${esc(net.databaseProvider || 'LocalFile')}</span>
-              <span class="badge">${net.sqlServerDriverCompiled ? 'SqlClient مدمج ✅' : 'وضع محلي مدمج (النسخة التنفيذية لويندوز تدعم SqlClient مباشرة)'}</span>
+              <span class="badge ${net.databaseProvider === 'SqlServer' ? 'badge-success' : 'badge-accent'}">${esc(t('activeDb'))}: ${esc(net.databaseProvider || 'LocalFile')}</span>
+              <span class="badge">${net.sqlServerDriverCompiled ? 'Microsoft.Data.SqlClient ✅' : 'LocalFile Fallback'}</span>
             </div>
             <div class="field">
-              <label>مزوّد قاعدة البيانات المفضّل</label>
+              <label>${state.lang === 'en' ? 'Database Provider' : 'مزوّد قاعدة البيانات المفضّل'}</label>
               <select id="db-provider" class="select">
                 <option value="SqlServer" ${s.databaseProvider === 'SqlServer' ? 'selected' : ''}>SQL Server / LocalDB (MsoftDb)</option>
-                <option value="LocalFile" ${s.databaseProvider === 'LocalFile' ? 'selected' : ''}>ملف محلي مدمج سريع</option>
+                <option value="LocalFile" ${s.databaseProvider === 'LocalFile' ? 'selected' : ''}>Local File Store</option>
               </select>
             </div>
             <div class="field">
-              <label>سلسلة اتصال SQL Server / LocalDB</label>
+              <label>SQL Server / LocalDB Connection String</label>
               <input id="db-cs" class="input" dir="ltr" value="${esc(s.sqlServerConnectionString || '')}" />
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-              <button class="btn" id="btn-test-sql">🧪 اختبار اتصال SQL Server</button>
-              <button class="btn btn-success" id="btn-save-db">💾 حفظ إعدادات قاعدة البيانات</button>
+              <button class="btn" id="btn-test-sql">🧪 ${state.lang === 'en' ? 'Test SQL Server' : 'اختبار اتصال SQL Server'}</button>
+              <button class="btn btn-success" id="btn-save-db">💾 ${esc(t('save'))}</button>
             </div>
             <hr style="margin:12px 0;border:none;border-top:1px solid var(--border)" />
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <a class="btn btn-primary" href="/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ تنزيل نسخة احتياطية كاملة (JSON)</a>
-            </div>
+            <a class="btn btn-primary" href="/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ ${state.lang === 'en' ? 'Download Full Backup (JSON)' : 'تنزيل نسخة احتياطية كاملة (JSON)'}</a>
           </div>
         </div>`;
 
       document.getElementById('btn-test-remote').onclick = async () => {
         const u = document.getElementById('net-remote-url').value.trim().replace(/\/+$/, '');
-        if (!u) return toast('أدخل رابط السيرفر أولاً', 'error');
+        if (!u) return toast('Enter URL', 'error');
         try {
           const r = await fetch(`${u}/api/health`);
           const j = await r.json();
-          if (!r.ok || !j.ok) throw new Error('استجابة غير صالحة');
-          toast(`اتصال ناجح بسيرفر ${j.app} (${j.runtime})`, 'success');
-        } catch (e) { toast(`فشل الاتصال: ${e.message}`, 'error'); }
+          if (!r.ok || !j.ok) throw new Error('Invalid response');
+          toast(`OK: ${j.app} (${j.runtime})`, 'success');
+        } catch (e) { toast(e.message, 'error'); }
       };
-
       document.getElementById('btn-save-net').onclick = async () => {
         try {
           const mode = document.getElementById('net-mode').value;
           const remote = document.getElementById('net-remote-url').value.trim().replace(/\/+$/, '');
           await api('/api/settings', { method: 'PUT', body: Object.assign({}, s, { deploymentMode: mode, remoteServerUrl: remote }) });
-          if (mode === 'client' && remote) {
-            localStorage.setItem('msoft_server_url', remote);
-            state.serverUrl = remote;
-          } else {
-            localStorage.removeItem('msoft_server_url');
-            state.serverUrl = '';
-          }
-          toast('تم حفظ وضع السيرفر/الكلاينت بنجاح', 'success');
-          render();
+          if (mode === 'client' && remote) { localStorage.setItem('msoft_server_url', remote); state.serverUrl = remote; }
+          else { localStorage.removeItem('msoft_server_url'); state.serverUrl = ''; }
+          toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
-
       document.getElementById('btn-test-sql').onclick = async () => {
         try {
           const res = await api('/api/database/test-sqlserver', { method: 'POST', body: { connectionString: document.getElementById('db-cs').value } });
           toast(res.message, res.ok ? 'success' : 'info');
         } catch (e) { toast(e.message, 'error'); }
       };
-
       document.getElementById('btn-save-db').onclick = async () => {
         try {
-          await api('/api/settings', {
-            method: 'PUT',
-            body: Object.assign({}, s, {
-              databaseProvider: document.getElementById('db-provider').value,
-              sqlServerConnectionString: document.getElementById('db-cs').value
-            })
-          });
-          toast('تم حفظ إعدادات قاعدة البيانات', 'success');
-          render();
+          await api('/api/settings', { method: 'PUT', body: Object.assign({}, s, { databaseProvider: document.getElementById('db-provider').value, sqlServerConnectionString: document.getElementById('db-cs').value }) });
+          toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
     }
 
-    // ==================== TAB 4: BUSINESS PROFILE & USERS ====================
+    // ==================== TAB 4: BUSINESS PROFILE (DYNAMIC COUNTRY TAX ID LABELS) & USERS ====================
     if (settingsTab === 'business') {
+      const taxIdLbl = pick(s.taxIdLabelAr || 'الرقم الضريبي', s.taxIdLabelEn || 'Tax ID');
+      const regLbl = pick(s.registryLabelAr || 'السجل التجاري', s.registryLabelEn || 'Commercial Reg.');
       body.innerHTML = `
         <div class="grid-2">
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">🏪 بيانات المنشأة</div>
-            <div class="field"><label>اسم المطعم / المحل (عربي)</label><input id="bs-ar" class="input" value="${esc(s.businessNameAr)}" /></div>
-            <div class="field"><label>اسم المطعم / المحل (إنجليزي)</label><input id="bs-en" class="input" value="${esc(s.businessNameEn)}" /></div>
+            <div style="font-weight:800;margin-bottom:10px">🏪 ${state.lang === 'en' ? `Business Profile (${s.countryCode})` : `بيانات المنشأة (${s.countryCode})`}</div>
+            <div class="field"><label>${state.lang === 'en' ? 'Business Name (Arabic)' : 'اسم المطعم / المحل (عربي)'}</label><input id="bs-ar" class="input" value="${esc(s.businessNameAr)}" /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'Business Name (English)' : 'اسم المطعم / المحل (إنجليزي)'}</label><input id="bs-en" class="input" value="${esc(s.businessNameEn)}" /></div>
             <div class="grid-2">
-              <div class="field"><label>الرقم الضريبي</label><input id="bs-vat" class="input" value="${esc(s.vatNumber)}" /></div>
-              <div class="field"><label>رقم الجوال</label><input id="bs-phone" class="input" value="${esc(s.phone)}" /></div>
+              <div class="field"><label>${esc(taxIdLbl)}</label><input id="bs-vat" class="input" placeholder="${esc(s.taxIdHint || '')}" value="${esc(s.vatNumber)}" /></div>
+              <div class="field"><label>${esc(regLbl)}</label><input id="bs-cr" class="input" value="${esc(s.crNumber)}" /></div>
             </div>
-            <div class="field"><label>العنوان</label><input id="bs-addr" class="input" value="${esc(s.addressAr)}" /></div>
-            <button class="btn btn-primary" id="btn-save-biz" style="width:100%">💾 حفظ بيانات المنشأة</button>
+            <div class="grid-2">
+              <div class="field"><label>${state.lang === 'en' ? 'Phone' : 'رقم الجوال'}</label><input id="bs-phone" class="input" value="${esc(s.phone)}" /></div>
+              <div class="field"><label>${state.lang === 'en' ? 'Tax Activity Code (ETA/ISIC)' : 'كود النشاط الضريبي (مصر ETA)'}</label><input id="bs-act" class="input" value="${esc(s.activityCode || '5610')}" /></div>
+            </div>
+            <div class="field"><label>${state.lang === 'en' ? 'Address (Arabic)' : 'العنوان (عربي)'}</label><input id="bs-addr" class="input" value="${esc(s.addressAr)}" /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'Address (English)' : 'العنوان (إنجليزي)'}</label><input id="bs-addr-en" class="input" value="${esc(s.addressEn)}" /></div>
+            <button class="btn btn-primary" id="btn-save-biz" style="width:100%">💾 ${esc(t('save'))}</button>
           </div>
 
           <div class="card" style="background:var(--surface-alt)">
             <div class="card-header">
-              <div style="font-weight:800">🔐 المستخدمون والصلاحيات (PIN مشفّر PBKDF2)</div>
-              <button class="btn btn-primary btn-sm" id="btn-add-user">+ مستخدم</button>
+              <div style="font-weight:800">🔐 ${state.lang === 'en' ? 'Users & RBAC (PBKDF2 PIN)' : 'المستخدمون والصلاحيات (PIN مشفّر PBKDF2)'}</div>
+              <button class="btn btn-primary btn-sm" id="btn-add-user">+ User</button>
             </div>
             <div class="table-wrap"><table class="data-table">
-              <thead><tr><th>الاسم</th><th>الصلاحية</th><th>الراتب</th></tr></thead>
+              <thead><tr><th>${state.lang === 'en' ? 'Name' : 'الاسم'}</th><th>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</th><th>${state.lang === 'en' ? 'Salary' : 'الراتب'}</th></tr></thead>
               <tbody>
-                ${users.map(u => `<tr><td><b>${esc(u.nameAr)}</b></td><td><span class="badge">${esc(u.role)}</span></td><td>${u.monthlySalary}</td></tr>`).join('')}
+                ${users.map(u => `<tr><td><b>${esc(pick(u.nameAr, u.nameEn))}</b></td><td><span class="badge">${esc(u.role)}</span></td><td>${u.monthlySalary}</td></tr>`).join('')}
               </tbody>
             </table></div>
           </div>
@@ -439,28 +491,30 @@
               businessNameAr: document.getElementById('bs-ar').value,
               businessNameEn: document.getElementById('bs-en').value,
               vatNumber: document.getElementById('bs-vat').value,
+              crNumber: document.getElementById('bs-cr').value,
+              activityCode: document.getElementById('bs-act').value,
               phone: document.getElementById('bs-phone').value,
               addressAr: document.getElementById('bs-addr').value,
+              addressEn: document.getElementById('bs-addr-en').value,
             })
           });
-          toast('تم حفظ بيانات المنشأة', 'success');
-          render();
+          toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
 
       document.getElementById('btn-add-user').onclick = () => {
-        openModal('إضافة مستخدم جديد', `
-          <div class="field"><label>الاسم</label><input id="nu-name" class="input" /></div>
+        openModal(state.lang === 'en' ? 'Add User' : 'إضافة مستخدم جديد', `
+          <div class="field"><label>Name</label><input id="nu-name" class="input" /></div>
           <div class="grid-2">
-            <div class="field"><label>الدور</label><select id="nu-role" class="select"><option value="cashier">كاشير</option><option value="accountant">محاسب</option><option value="admin">مدير</option><option value="chef">شيف</option></select></div>
-            <div class="field"><label>رمز PIN</label><input id="nu-pin" class="input" type="password" placeholder="4 أرقام" /></div>
+            <div class="field"><label>Role</label><select id="nu-role" class="select"><option value="cashier">cashier</option><option value="accountant">accountant</option><option value="admin">admin</option><option value="chef">chef</option></select></div>
+            <div class="field"><label>PIN</label><input id="nu-pin" class="input" type="password" placeholder="4 digits" /></div>
           </div>
-          <div class="field"><label>الراتب الشهري</label><input id="nu-sal" class="input" type="number" value="4000" /></div>
-          <button class="btn btn-primary" id="nu-save" style="width:100%">حفظ المستخدم</button>`);
+          <div class="field"><label>Monthly Salary</label><input id="nu-sal" class="input" type="number" value="4000" /></div>
+          <button class="btn btn-primary" id="nu-save" style="width:100%">${esc(t('save'))}</button>`);
         document.getElementById('nu-save').onclick = async () => {
           try {
-            await api('/api/users', { method: 'POST', body: { nameAr: document.getElementById('nu-name').value, role: document.getElementById('nu-role').value, pin: document.getElementById('nu-pin').value, monthlySalary: Number(document.getElementById('nu-sal').value || 0) } });
-            closeModal(); toast('تمت إضافة المستخدم', 'success'); render();
+            await api('/api/users', { method: 'POST', body: { nameAr: document.getElementById('nu-name').value, nameEn: document.getElementById('nu-name').value, role: document.getElementById('nu-role').value, pin: document.getElementById('nu-pin').value, monthlySalary: Number(document.getElementById('nu-sal').value || 0) } });
+            closeModal(); toast('✓', 'success'); render();
           } catch (e) { toast(e.message, 'error'); }
         };
       };

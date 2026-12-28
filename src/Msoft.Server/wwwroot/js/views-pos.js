@@ -1,6 +1,6 @@
-// msoft (.NET 10) POS, Dining Tables, KDS & Orders History Views
+// msoft (.NET 10) POS, Dining Tables, KDS & Orders History Views (100% Bilingual AR/EN + Country Legal Labels)
 (function () {
-  const { state, api, toast, esc, fmt, calcTaxPreview, openModal, closeModal, refreshCoreData, render, showReceiptModal } = window.MsoftApp;
+  const { state, t, pick, api, toast, esc, fmt, calcTaxPreview, openModal, closeModal, refreshCoreData, render, showReceiptModal } = window.MsoftApp;
 
   function computeCartTotals() {
     const itemsGross = Math.round(state.posCart.reduce((acc, c) => acc + c.price * c.qty, 0) * 100) / 100;
@@ -14,7 +14,7 @@
   function addToCart(item) {
     const ex = state.posCart.find(c => c.id === item.id);
     if (ex) ex.qty += 1;
-    else state.posCart.push({ id: item.id, nameAr: item.nameAr, price: Number(item.price), qty: 1 });
+    else state.posCart.push({ id: item.id, nameAr: item.nameAr, nameEn: item.nameEn || item.nameAr, price: Number(item.price), qty: 1 });
     render();
   }
 
@@ -34,18 +34,18 @@
   }
 
   function openQuickShiftModal() {
-    openModal('فتح وردية كاشير جديدة', `
+    openModal(t('openShiftBtn'), `
       <div class="field">
-        <label>العهدة النقدية الافتتاحية بالصندوق</label>
+        <label>${state.lang === 'en' ? 'Opening Cash Float' : 'العهدة النقدية الافتتاحية بالصندوق'}</label>
         <input id="quick-open-cash" class="input" type="number" step="0.01" value="500" />
       </div>
       <div class="field">
-        <label>ملاحظات</label>
-        <input id="quick-open-notes" class="input" placeholder="وردية صباحية / مسائية" />
+        <label>${state.lang === 'en' ? 'Notes' : 'ملاحظات'}</label>
+        <input id="quick-open-notes" class="input" placeholder="${state.lang === 'en' ? 'Morning / Evening Shift' : 'وردية صباحية / مسائية'}" />
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
-        <button class="btn" id="btn-cancel-shift">إلغاء</button>
-        <button class="btn btn-success" id="btn-confirm-open-shift">فتح الوردية الآن</button>
+        <button class="btn" id="btn-cancel-shift">${esc(t('cancel'))}</button>
+        <button class="btn btn-success" id="btn-confirm-open-shift">${esc(t('openShiftBtn'))}</button>
       </div>`);
     document.getElementById('btn-cancel-shift').onclick = closeModal;
     document.getElementById('btn-confirm-open-shift').onclick = async () => {
@@ -55,7 +55,7 @@
         await api('/api/shifts/open', { method: 'POST', body: { openingCash, notes } });
         await refreshCoreData();
         closeModal();
-        toast('تم فتح الوردية بنجاح!', 'success');
+        toast(state.lang === 'en' ? 'Shift opened successfully!' : 'تم فتح الوردية بنجاح!', 'success');
         render();
       } catch (e) { toast(e.message, 'error'); }
     };
@@ -63,39 +63,42 @@
 
   function openPaymentModal(existingOpenOrder = null) {
     if (!existingOpenOrder && state.posCart.length === 0) {
-      toast('أضف صنفاً واحداً على الأقل للسلة أولاً', 'error');
+      toast(state.lang === 'en' ? 'Add at least one item to cart first' : 'أضف صنفاً واحداً على الأقل للسلة أولاً', 'error');
       return;
     }
     if (!state.currentShift) {
-      toast('يجب فتح وردية أولاً قبل الدفع', 'error');
+      toast(state.lang === 'en' ? 'Please open a shift first' : 'يجب فتح وردية أولاً قبل الدفع', 'error');
       openQuickShiftModal();
       return;
     }
 
+    const s = state.settings || {};
     const totals = existingOpenOrder
       ? { total: Number(existingOpenOrder.totalAmount), subtotal: Number(existingOpenOrder.subtotal), tax: Number(existingOpenOrder.taxAmount) }
       : computeCartTotals();
+
+    const taxIdLabel = pick(s.taxIdLabelAr || 'الرقم الضريبي للعميل', s.taxIdLabelEn || 'Buyer Tax ID');
 
     let method = 'cash';
     const renderModalBody = () => {
       const html = `
         <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:12px;background:var(--primary-soft);margin-bottom:14px">
-          <span style="font-weight:700">المبلغ المطلوب سداده</span>
+          <span style="font-weight:700">${esc(t('amountDue'))} (${esc(s.countryCode || 'SA')})</span>
           <span style="font-size:1.5rem;font-weight:800;color:var(--primary)">${fmt(totals.total)}</span>
         </div>
 
         <div class="field">
-          <label>طريقة الدفع</label>
+          <label>${esc(t('paymentMethod'))}</label>
           <div class="grid-3" id="pm-grid">
             ${[
-              ['cash', '💵 نقدي'],
-              ['card', '💳 شبكة / بطاقة'],
-              ['split', '🔀 مقسّم (نقد+شبكة)'],
-              ['delivery', '🛵 تطبيق توصيل'],
-              ['wallet', '👛 محفظة عميل'],
-              ['credit', '📝 آجل للعميل']
+              ['cash', t('pmCash')],
+              ['card', t('pmCard')],
+              ['split', t('pmSplit')],
+              ['delivery', t('pmDelivery')],
+              ['wallet', t('pmWallet')],
+              ['credit', t('pmCredit')]
             ].map(([k, lbl]) => `
-              <button type="button" class="btn ${method === k ? 'btn-primary' : ''}" data-pm="${k}">${lbl}</button>
+              <button type="button" class="btn ${method === k ? 'btn-primary' : ''}" data-pm="${k}">${esc(lbl)}</button>
             `).join('')}
           </div>
         </div>
@@ -103,7 +106,7 @@
         <div id="pm-fields" style="margin-top:10px">
           ${method === 'cash' ? `
             <div class="field">
-              <label>المبلغ المستلم من العميل</label>
+              <label>${esc(t('cashReceived'))}</label>
               <input id="pay-cash-in" class="input" type="number" step="0.01" value="${totals.total.toFixed(2)}" />
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
@@ -111,32 +114,32 @@
             </div>` : ''}
           ${method === 'split' ? `
             <div class="grid-2">
-              <div class="field"><label>الجزء النقدي</label><input id="pay-split-cash" class="input" type="number" step="0.01" value="${(totals.total / 2).toFixed(2)}" /></div>
-              <div class="field"><label>الجزء بالبطاقة</label><input id="pay-split-card" class="input" type="number" step="0.01" value="${(totals.total - totals.total / 2).toFixed(2)}" /></div>
+              <div class="field"><label>${esc(t('cashPart'))}</label><input id="pay-split-cash" class="input" type="number" step="0.01" value="${(totals.total / 2).toFixed(2)}" /></div>
+              <div class="field"><label>${esc(t('cardPart'))}</label><input id="pay-split-card" class="input" type="number" step="0.01" value="${(totals.total - totals.total / 2).toFixed(2)}" /></div>
             </div>` : ''}
           ${(method === 'wallet' || method === 'credit') ? `
             <div class="field">
-              <label>اختر العميل</label>
+              <label>${esc(t('selectCustomer'))}</label>
               <select id="pay-customer-id" class="select">
-                ${state.customers.map(c => `<option value="${c.id}" ${state.posCustomerId === c.id ? 'selected' : ''}>${esc(c.name)} (محفظة: ${fmt(c.walletBalance)})</option>`).join('')}
+                ${state.customers.map(c => `<option value="${c.id}" ${state.posCustomerId === c.id ? 'selected' : ''}>${esc(c.name)} (${fmt(c.walletBalance)})</option>`).join('')}
               </select>
             </div>` : ''}
         </div>
 
         <details style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px">
-          <summary style="cursor:pointer;font-weight:700">🏢 فاتورة ضريبية للشركات (B2B — اختياري)</summary>
+          <summary style="cursor:pointer;font-weight:700">${esc(t('b2bSection'))} — ${esc(pick(s.b2bInvoiceTitleAr, s.b2bInvoiceTitleEn))}</summary>
           <div class="grid-2" style="margin-top:10px">
-            <div class="field"><label>اسم الشركة / العميل</label><input id="pay-b2b-name" class="input" placeholder="شركة ..." /></div>
-            <div class="field"><label>الرقم الضريبي للعميل</label><input id="pay-b2b-vat" class="input" placeholder="310..." /></div>
+            <div class="field"><label>${esc(t('buyerCompany'))}</label><input id="pay-b2b-name" class="input" placeholder="..." /></div>
+            <div class="field"><label>${esc(taxIdLabel)}</label><input id="pay-b2b-vat" class="input" placeholder="${esc(s.taxIdHint || '')}" /></div>
           </div>
         </details>
 
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-          <button type="button" class="btn" id="btn-pay-cancel">إلغاء</button>
-          <button type="button" class="btn btn-success btn-lg" id="btn-pay-confirm">✅ تأكيد الدفع وإصدار الفاتورة</button>
+          <button type="button" class="btn" id="btn-pay-cancel">${esc(t('cancel'))}</button>
+          <button type="button" class="btn btn-success btn-lg" id="btn-pay-confirm">${esc(t('confirmPayBtn'))}</button>
         </div>`;
 
-      openModal(existingOpenOrder ? `تحصيل فاتورة طاولة ${existingOpenOrder.tableCode || existingOpenOrder.orderNo}` : 'تأكيد الدفع وإصدار الفاتورة', html);
+      openModal(existingOpenOrder ? `${t('settleNow')} — ${existingOpenOrder.tableCode || existingOpenOrder.orderNo}` : t('confirmPaymentTitle'), html);
 
       document.querySelectorAll('[data-pm]').forEach(b => {
         b.onclick = () => { method = b.dataset.pm; renderModalBody(); };
@@ -206,11 +209,11 @@
           state.lastOrderResult = res;
           await refreshCoreData();
           closeModal();
-          toast(`تم سداد الفاتورة ${res.order.orderNo} بنجاح!`, 'success');
+          toast(state.lang === 'en' ? `Invoice ${res.order.orderNo} paid!` : `تم سداد الفاتورة ${res.order.orderNo} بنجاح!`, 'success');
           render();
           showReceiptModal(res);
         } catch (err) {
-          toast(err.message || 'تعذر إتمام الدفع', 'error');
+          toast(err.message || 'Payment failed', 'error');
         } finally {
           state.posSubmitting = false;
           if (confirmBtn) confirmBtn.disabled = false;
@@ -222,11 +225,8 @@
 
   async function holdOrAppendOrder() {
     if (state.posSubmitting) return;
-    if (state.posCart.length === 0) return toast('أضف أصنافاً للسلة أولاً', 'error');
-    if (!state.currentShift) {
-      toast('يجب فتح وردية أولاً', 'error');
-      return openQuickShiftModal();
-    }
+    if (state.posCart.length === 0) return toast(t('cartHint'), 'error');
+    if (!state.currentShift) return openQuickShiftModal();
 
     state.posSubmitting = true;
     try {
@@ -236,11 +236,11 @@
           method: 'POST',
           body: { items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty })) }
         });
-        toast(`تمت إضافة الأصناف على الفاتورة ${res.order.orderNo} وإرسالها للمطبخ`, 'success');
+        toast(state.lang === 'en' ? `Added items to ${res.order.orderNo}` : `تمت إضافة الأصناف على الفاتورة ${res.order.orderNo}`, 'success');
       } else {
         if (!state.posTableId) {
-          const freeTable = state.tables.find(t => t.status === 'available');
-          if (!freeTable) throw new Error('اختر طاولة أولاً');
+          const freeTable = state.tables.find(tb => tb.status === 'available');
+          if (!freeTable) throw new Error(t('selectTable'));
           state.posTableId = freeTable.id;
         }
         res = await api('/api/orders', {
@@ -254,7 +254,7 @@
             items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty }))
           }
         });
-        toast(`تم فتح الطلب ${res.order.orderNo} على الطاولة وإرسال بون المطبخ`, 'success');
+        toast(state.lang === 'en' ? `Order ${res.order.orderNo} held on table` : `تم فتح الطلب ${res.order.orderNo} على الطاولة`, 'success');
       }
 
       resetPosAfterOrder();
@@ -282,27 +282,28 @@
 
     const totals = computeCartTotals();
     const s = state.settings || {};
+    const taxName = pick(s.taxNameAr || 'الضريبة', s.taxNameEn || 'Tax');
     const taxDesc = !totals.enabled
-      ? 'بدون ضريبة (0%)'
-      : `${s.taxNameAr || 'الضريبة'} ${totals.rate}% (${totals.inclusive ? 'شامل' : 'غير شامل'})`;
+      ? t('taxFreeShort')
+      : `${taxName} ${totals.rate}% (${totals.inclusive ? t('inclusiveShort') : t('exclusiveShort')})`;
 
     host.innerHTML = `
       <div class="pos-layout">
-        <!-- LEFT/MAIN: MENU CATALOG -->
         <section class="pos-catalog">
           <div class="pos-toolbar">
-            <input id="pos-search-input" class="input" style="max-width:280px" placeholder="🔍 ابحث باسم الصنف أو SKU..." value="${esc(state.posSearch)}" />
+            <input id="pos-search-input" class="input" style="max-width:280px" placeholder="${esc(t('searchItemPlaceholder'))}" value="${esc(state.posSearch)}" />
+            <span class="badge badge-accent">${esc(s.countryCode || 'SA')} • ${esc(pick(s.invoiceTitleAr, s.invoiceTitleEn))}</span>
             ${state.posActiveOpenOrderId ? `
-              <span class="badge badge-warning">➕ إضافة أصناف على فاتورة طاولة مفتوحة #${state.posActiveOpenOrderId}</span>
-              <button class="btn btn-sm" id="btn-cancel-append">إلغاء الإضافة</button>` : ''}
-            ${!state.currentShift ? `<button class="btn btn-success btn-sm" id="btn-pos-open-shift-top">🟢 افتح وردية كاشير الآن</button>` : ''}
+              <span class="badge badge-warning">${esc(t('appendingBanner'))} #${state.posActiveOpenOrderId}</span>
+              <button class="btn btn-sm" id="btn-cancel-append">${esc(t('cancelAppend'))}</button>` : ''}
+            ${!state.currentShift ? `<button class="btn btn-success btn-sm" id="btn-pos-open-shift-top">${esc(t('openShiftNow'))}</button>` : ''}
           </div>
 
           <div class="cat-strip">
-            <button class="cat-pill ${state.posCategoryId === 'all' ? 'active' : ''}" data-cat="all">الكل (${state.items.length})</button>
+            <button class="cat-pill ${state.posCategoryId === 'all' ? 'active' : ''}" data-cat="all">${esc(t('all'))} (${state.items.length})</button>
             ${state.categories.map(c => `
               <button class="cat-pill ${String(state.posCategoryId) === String(c.id) ? 'active' : ''}" data-cat="${c.id}">
-                ${esc(c.nameAr)}
+                ${esc(pick(c.nameAr, c.nameEn))}
               </button>`).join('')}
           </div>
 
@@ -314,8 +315,8 @@
               return `
                 <button type="button" class="menu-card" data-item-id="${it.id}">
                   <div>
-                    <div class="menu-card-title">${esc(it.nameAr)}</div>
-                    <div class="menu-card-sub">${esc(it.nameEn || it.sku)}${pr ? ` • 🖨️ ${esc(pr.nameAr)}` : ''}</div>
+                    <div class="menu-card-title">${esc(pick(it.nameAr, it.nameEn))}</div>
+                    <div class="menu-card-sub">${esc(state.lang === 'en' ? it.sku : (it.nameEn || it.sku))}${pr ? ` • 🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}` : ''}</div>
                   </div>
                   <div class="menu-card-price">${fmt(it.price)}</div>
                 </button>`;
@@ -323,32 +324,32 @@
           </div>
         </section>
 
-        <!-- RIGHT/SIDE: PINNED CART PANEL WITH GUARANTEED ALWAYS-VISIBLE PAY BUTTON -->
+        <!-- PINNED CART PANEL WITH GUARANTEED ALWAYS-VISIBLE PAY BUTTON -->
         <aside class="pos-cart">
           <div class="pos-cart-header">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <strong style="font-size:1rem">🛒 سلة الطلب (${state.posCart.reduce((a, b) => a + b.qty, 0)})</strong>
-              ${state.posCart.length ? `<button class="btn btn-sm" id="btn-clear-cart">تفريغ</button>` : ''}
+              <strong style="font-size:1rem">🛒 ${esc(t('cartTitle'))} (${state.posCart.reduce((a, b) => a + b.qty, 0)})</strong>
+              ${state.posCart.length ? `<button class="btn btn-sm" id="btn-clear-cart">${esc(t('emptyCart'))}</button>` : ''}
             </div>
             <div class="order-type-tabs">
-              ${[['takeaway', '🛍️ سفري'], ['dine_in', '🍽️ صالة'], ['delivery', '🛵 توصيل']].map(([k, lbl]) => `
-                <button type="button" class="order-type-btn ${state.posOrderType === k ? 'active' : ''}" data-otype="${k}">${lbl}</button>
+              ${[['takeaway', t('takeaway')], ['dine_in', t('dineIn')], ['delivery', t('delivery')]].map(([k, lbl]) => `
+                <button type="button" class="order-type-btn ${state.posOrderType === k ? 'active' : ''}" data-otype="${k}">${esc(lbl)}</button>
               `).join('')}
             </div>
             ${state.posOrderType === 'dine_in' ? `
               <select id="pos-table-select" class="select">
-                <option value="">— اختر الطاولة —</option>
-                ${state.tables.map(t => `<option value="${t.id}" ${Number(state.posTableId) === t.id ? 'selected' : ''}>${esc(t.nameAr)} (${t.status === 'occupied' ? 'مشغولة' : 'متاحة'})</option>`).join('')}
+                <option value="">${esc(t('selectTable'))}</option>
+                ${state.tables.map(tb => `<option value="${tb.id}" ${Number(state.posTableId) === tb.id ? 'selected' : ''}>${esc(pick(tb.nameAr, tb.nameEn))} (${tb.status === 'occupied' ? t('occupied') : t('available')})</option>`).join('')}
               </select>` : ''}
           </div>
 
           <div class="pos-cart-items">
             ${state.posCart.length === 0
-              ? `<div style="text-align:center;color:var(--text-muted);padding:30px 10px">اختر الأصناف من القائمة للبدء</div>`
+              ? `<div style="text-align:center;color:var(--text-muted);padding:30px 10px">${esc(t('cartHint'))}</div>`
               : state.posCart.map(c => `
                 <div class="cart-row">
                   <div style="min-width:0">
-                    <div style="font-weight:700;font-size:0.9rem">${esc(c.nameAr)}</div>
+                    <div style="font-weight:700;font-size:0.9rem">${esc(pick(c.nameAr, c.nameEn))}</div>
                     <div style="font-size:0.78rem;color:var(--text-muted)">${fmt(c.price)} × ${c.qty} = <b>${fmt(c.price * c.qty)}</b></div>
                   </div>
                   <div class="cart-qty">
@@ -362,56 +363,46 @@
           <!-- STICKY PINNED CHECKOUT FOOTER -->
           <div class="pos-cart-footer">
             <div style="display:flex;gap:8px;align-items:center">
-              <label style="font-size:0.8rem;font-weight:700;white-space:nowrap">خصم:</label>
+              <label style="font-size:0.8rem;font-weight:700;white-space:nowrap">${esc(t('discount'))}</label>
               <input id="pos-discount-input" class="input" type="number" step="0.5" min="0" value="${state.posDiscount || 0}" style="padding:5px 8px" />
             </div>
 
             <div class="totals-box">
-              <div class="totals-row"><span>صافي قبل الضريبة</span><span>${fmt(totals.net)}</span></div>
-              ${totals.deliveryFee > 0 ? `<div class="totals-row"><span>رسوم التوصيل</span><span>${fmt(totals.deliveryFee)}</span></div>` : ''}
-              <div class="totals-row"><span>${esc(taxDesc)}</span><span>${fmt(totals.tax)}</span></div>
-              <div class="totals-row grand"><span>الإجمالي</span><span>${fmt(totals.total)}</span></div>
+              ${totals.enabled ? `<div class="totals-row"><span>${esc(t('subtotalNet'))}</span><span>${fmt(totals.net)}</span></div>` : ''}
+              ${totals.deliveryFee > 0 ? `<div class="totals-row"><span>${esc(t('deliveryFee'))}</span><span>${fmt(totals.deliveryFee)}</span></div>` : ''}
+              ${totals.enabled ? `<div class="totals-row"><span>${esc(taxDesc)}</span><span>${fmt(totals.tax)}</span></div>` : `<div class="totals-row"><span>${esc(t('taxFreeShort'))}</span><span>${fmt(0)}</span></div>`}
+              <div class="totals-row grand"><span>${esc(t('grandTotal'))}</span><span>${fmt(totals.total)}</span></div>
             </div>
 
             <div class="pos-pay-actions">
               ${state.posActiveOpenOrderId
-                ? `<button type="button" class="btn btn-primary btn-lg" id="btn-pos-append-send" ${state.posCart.length === 0 ? 'disabled' : ''}>➕ إضافة الأصناف للطاولة والمطبخ</button>`
-                : `<button type="button" class="btn btn-success btn-lg" id="btn-pos-pay-now" ${state.posCart.length === 0 ? 'disabled' : ''}>💳 دفع وإصدار الفاتورة</button>
+                ? `<button type="button" class="btn btn-primary btn-lg" id="btn-pos-append-send" ${state.posCart.length === 0 ? 'disabled' : ''}>${esc(t('appendToTable'))}</button>`
+                : `<button type="button" class="btn btn-success btn-lg" id="btn-pos-pay-now" ${state.posCart.length === 0 ? 'disabled' : ''}>${esc(t('payAndIssue'))}</button>
                    ${state.posOrderType === 'dine_in'
-                     ? `<button type="button" class="btn btn-primary" id="btn-pos-hold-table" ${state.posCart.length === 0 ? 'disabled' : ''}>🍽️ تعليق للطاولة</button>`
-                     : `<button type="button" class="btn" id="btn-pos-quick-cash" ${state.posCart.length === 0 ? 'disabled' : ''}>💵 سريع</button>`}`}
+                     ? `<button type="button" class="btn btn-primary" id="btn-pos-hold-table" ${state.posCart.length === 0 ? 'disabled' : ''}>${esc(t('holdTable'))}</button>`
+                     : `<button type="button" class="btn" id="btn-pos-quick-cash" ${state.posCart.length === 0 ? 'disabled' : ''}>${esc(t('quickCash'))}</button>`}`}
             </div>
           </div>
         </aside>
       </div>`;
 
-    // Bind events cleanly
     document.getElementById('pos-search-input').oninput = (e) => { state.posSearch = e.target.value; render(); };
     document.getElementById('btn-pos-open-shift-top')?.addEventListener('click', openQuickShiftModal);
     document.getElementById('btn-cancel-append')?.addEventListener('click', () => { state.posActiveOpenOrderId = null; render(); });
     document.getElementById('btn-clear-cart')?.addEventListener('click', () => { state.posCart = []; render(); });
 
-    host.querySelectorAll('[data-cat]').forEach(b => {
-      b.onclick = () => { state.posCategoryId = b.dataset.cat; render(); };
-    });
+    host.querySelectorAll('[data-cat]').forEach(b => { b.onclick = () => { state.posCategoryId = b.dataset.cat; render(); }; });
     host.querySelectorAll('[data-item-id]').forEach(b => {
       b.onclick = () => {
         const it = state.items.find(x => x.id === Number(b.dataset.itemId));
         if (it) addToCart(it);
       };
     });
-    host.querySelectorAll('[data-otype]').forEach(b => {
-      b.onclick = () => { state.posOrderType = b.dataset.otype; render(); };
-    });
-    document.getElementById('pos-table-select')?.addEventListener('change', (e) => {
-      state.posTableId = e.target.value ? Number(e.target.value) : null;
-    });
+    host.querySelectorAll('[data-otype]').forEach(b => { b.onclick = () => { state.posOrderType = b.dataset.otype; render(); }; });
+    document.getElementById('pos-table-select')?.addEventListener('change', (e) => { state.posTableId = e.target.value ? Number(e.target.value) : null; });
     host.querySelectorAll('[data-inc]').forEach(b => { b.onclick = () => changeQty(Number(b.dataset.inc), 1); });
     host.querySelectorAll('[data-dec]').forEach(b => { b.onclick = () => changeQty(Number(b.dataset.dec), -1); });
-    document.getElementById('pos-discount-input').onchange = (e) => {
-      state.posDiscount = Math.max(0, Number(e.target.value || 0));
-      render();
-    };
+    document.getElementById('pos-discount-input').onchange = (e) => { state.posDiscount = Math.max(0, Number(e.target.value || 0)); render(); };
 
     document.getElementById('btn-pos-pay-now')?.addEventListener('click', () => openPaymentModal(null));
     document.getElementById('btn-pos-hold-table')?.addEventListener('click', holdOrAppendOrder);
@@ -435,7 +426,7 @@
         });
         resetPosAfterOrder();
         await refreshCoreData();
-        toast(`تم الدفع النقدي السريع ${res.order.orderNo}`, 'success');
+        toast(`${res.order.orderNo} ✓`, 'success');
         render();
         showReceiptModal(res);
       } catch (e) { toast(e.message, 'error'); }
@@ -449,76 +440,60 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🍽️ إدارة طاولات الصالة والطلبات المفتوحة</div>
-          <button class="btn btn-primary" id="btn-add-table">+ إضافة طاولة</button>
+          <div class="card-title">${esc(t('tablesTitle'))}</div>
+          <button class="btn btn-primary" id="btn-add-table">${esc(t('addTable'))}</button>
         </div>
         <div class="grid-3">
-          ${state.tables.map(t => `
-            <div class="card" style="border:2px solid ${t.status === 'occupied' ? 'var(--warning)' : 'var(--border)'}">
+          ${state.tables.map(tb => `
+            <div class="card" style="border:2px solid ${tb.status === 'occupied' ? 'var(--warning)' : 'var(--border)'}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                <strong>${esc(t.nameAr)} (${esc(t.code)})</strong>
-                <span class="badge ${t.status === 'occupied' ? 'badge-warning' : 'badge-success'}">
-                  ${t.status === 'occupied' ? 'مشغولة' : 'متاحة'}
+                <strong>${esc(pick(tb.nameAr, tb.nameEn))} (${esc(tb.code)})</strong>
+                <span class="badge ${tb.status === 'occupied' ? 'badge-warning' : 'badge-success'}">
+                  ${tb.status === 'occupied' ? esc(t('occupied')) : esc(t('available'))}
                 </span>
               </div>
-              <div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px">المقاعد: ${t.seats}</div>
-              ${t.activeOrder ? `
+              <div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px">${esc(t('seats'))}: ${tb.seats}</div>
+              ${tb.activeOrder ? `
                 <div style="background:var(--surface-alt);padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:0.85rem">
-                  <div>فاتورة: <b>${esc(t.activeOrder.orderNo)}</b></div>
-                  <div>الأصناف: ${(t.activeOrder.items || []).length} | الإجمالي: <b style="color:var(--primary)">${fmt(t.activeOrder.totalAmount)}</b></div>
+                  <div><b>${esc(tb.activeOrder.orderNo)}</b></div>
+                  <div>${(tb.activeOrder.items || []).length} items | <b style="color:var(--primary)">${fmt(tb.activeOrder.totalAmount)}</b></div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button class="btn btn-primary btn-sm" data-append-order="${t.activeOrder.id}" data-table-id="${t.id}">➕ إضافة طلبات</button>
-                  <button class="btn btn-success btn-sm" data-settle-order="${t.activeOrder.id}">💳 تحصيل الآن</button>
+                  <button class="btn btn-primary btn-sm" data-append-order="${tb.activeOrder.id}" data-table-id="${tb.id}">${esc(t('addItemsToTable'))}</button>
+                  <button class="btn btn-success btn-sm" data-settle-order="${tb.activeOrder.id}">${esc(t('settleNow'))}</button>
                 </div>` : `
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button class="btn btn-primary btn-sm" data-open-table="${t.id}">فتح طلب على الطاولة</button>
-                  <a class="btn btn-sm" href="?qr=${encodeURIComponent(t.code)}" target="_blank">📱 منيو QR</a>
+                  <button class="btn btn-primary btn-sm" data-open-table="${tb.id}">${esc(t('openTableOrder'))}</button>
+                  <a class="btn btn-sm" href="?qr=${encodeURIComponent(tb.code)}" target="_blank">${esc(t('qrMenu'))}</a>
                 </div>`}
             </div>`).join('')}
         </div>
       </div>`;
 
     document.getElementById('btn-add-table').onclick = () => {
-      openModal('إضافة طاولة جديدة', `
-        <div class="field"><label>اسم الطاولة</label><input id="nt-name" class="input" placeholder="طاولة 7" /></div>
-        <div class="field"><label>الرمز (QR)</label><input id="nt-code" class="input" placeholder="T7" /></div>
-        <div class="field"><label>عدد المقاعد</label><input id="nt-seats" class="input" type="number" value="4" /></div>
-        <button class="btn btn-primary" id="nt-save" style="width:100%">حفظ الطاولة</button>`);
+      openModal(t('addTable'), `
+        <div class="field"><label>${state.lang === 'en' ? 'Table Name' : 'اسم الطاولة'}</label><input id="nt-name" class="input" placeholder="Table 7" /></div>
+        <div class="field"><label>Code (QR)</label><input id="nt-code" class="input" placeholder="T7" /></div>
+        <div class="field"><label>${esc(t('seats'))}</label><input id="nt-seats" class="input" type="number" value="4" /></div>
+        <button class="btn btn-primary" id="nt-save" style="width:100%">${esc(t('save'))}</button>`);
       document.getElementById('nt-save').onclick = async () => {
         try {
-          await api('/api/tables', { method: 'POST', body: { nameAr: document.getElementById('nt-name').value, code: document.getElementById('nt-code').value, seats: Number(document.getElementById('nt-seats').value || 4) } });
-          closeModal();
-          toast('تمت إضافة الطاولة', 'success');
-          render();
+          await api('/api/tables', { method: 'POST', body: { nameAr: document.getElementById('nt-name').value, nameEn: document.getElementById('nt-name').value, code: document.getElementById('nt-code').value, seats: Number(document.getElementById('nt-seats').value || 4) } });
+          closeModal(); toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
     };
 
     host.querySelectorAll('[data-open-table]').forEach(b => {
-      b.onclick = () => {
-        state.posOrderType = 'dine_in';
-        state.posTableId = Number(b.dataset.openTable);
-        state.posActiveOpenOrderId = null;
-        state.view = 'pos';
-        render();
-      };
+      b.onclick = () => { state.posOrderType = 'dine_in'; state.posTableId = Number(b.dataset.openTable); state.posActiveOpenOrderId = null; state.view = 'pos'; render(); };
     });
     host.querySelectorAll('[data-append-order]').forEach(b => {
-      b.onclick = () => {
-        state.posOrderType = 'dine_in';
-        state.posTableId = Number(b.dataset.tableId);
-        state.posActiveOpenOrderId = Number(b.dataset.appendOrder);
-        state.posCart = [];
-        state.view = 'pos';
-        toast('اختر الأصناف الجديدة ثم اضغط إضافة للطاولة والمطبخ', 'info');
-        render();
-      };
+      b.onclick = () => { state.posOrderType = 'dine_in'; state.posTableId = Number(b.dataset.tableId); state.posActiveOpenOrderId = Number(b.dataset.appendOrder); state.posCart = []; state.view = 'pos'; render(); };
     });
     host.querySelectorAll('[data-settle-order]').forEach(b => {
       b.onclick = () => {
-        const t = state.tables.find(x => x.activeOrder && x.activeOrder.id === Number(b.dataset.settleOrder));
-        if (t && t.activeOrder) openPaymentModal(t.activeOrder);
+        const tb = state.tables.find(x => x.activeOrder && x.activeOrder.id === Number(b.dataset.settleOrder));
+        if (tb && tb.activeOrder) openPaymentModal(tb.activeOrder);
       };
     });
   };
@@ -529,10 +504,10 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🔥 شاشة المطبخ المباشرة (KDS) — موزعة حسب الطابعات الفرعية</div>
-          <button class="btn btn-sm" id="btn-kds-refresh">🔄 تحديث</button>
+          <div class="card-title">${esc(t('kdsTitle'))}</div>
+          <button class="btn btn-sm" id="btn-kds-refresh">${esc(t('refresh'))}</button>
         </div>
-        ${orders.length === 0 ? `<div style="padding:30px;text-align:center;color:var(--text-muted)">لا توجد طلبات قيد التحضير حالياً</div>` : `
+        ${orders.length === 0 ? `<div style="padding:30px;text-align:center;color:var(--text-muted)">${esc(t('noKdsOrders'))}</div>` : `
           <div class="grid-3">
             ${orders.map(({ order, tickets }) => `
               <div class="card" style="border-top:4px solid ${order.kitchenStatus === 'ready' ? 'var(--success)' : order.kitchenStatus === 'preparing' ? 'var(--warning)' : 'var(--primary)'}">
@@ -543,12 +518,12 @@
                 ${tickets.map(tk => `
                   <div style="background:var(--surface-alt);padding:8px;border-radius:8px;margin-bottom:8px">
                     <div style="font-size:0.78rem;font-weight:800;color:var(--primary)">🖨️ ${esc(tk.stationNameAr)}</div>
-                    ${tk.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(i.itemNameAr)}</div>`).join('')}
+                    ${tk.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}</div>`).join('')}
                   </div>`).join('')}
                 <div style="display:flex;gap:6px;margin-top:8px">
-                  ${order.kitchenStatus === 'pending' ? `<button class="btn btn-primary btn-sm" data-kds="${order.id}" data-st="preparing">بدء التحضير</button>` : ''}
-                  ${order.kitchenStatus !== 'ready' ? `<button class="btn btn-success btn-sm" data-kds="${order.id}" data-st="ready">جاهز للاستلام</button>` : ''}
-                  <button class="btn btn-sm" data-kds="${order.id}" data-st="served">تم التسليم</button>
+                  ${order.kitchenStatus === 'pending' ? `<button class="btn btn-primary btn-sm" data-kds="${order.id}" data-st="preparing">${esc(t('startPrep'))}</button>` : ''}
+                  ${order.kitchenStatus !== 'ready' ? `<button class="btn btn-success btn-sm" data-kds="${order.id}" data-st="ready">${esc(t('markReady'))}</button>` : ''}
+                  <button class="btn btn-sm" data-kds="${order.id}" data-st="served">${esc(t('markServed'))}</button>
                 </div>
               </div>`).join('')}
           </div>`}
@@ -559,8 +534,7 @@
       b.onclick = async () => {
         try {
           await api(`/api/kds/orders/${b.dataset.kds}/status`, { method: 'PATCH', body: { kitchenStatus: b.dataset.st } });
-          toast('تم تحديث حالة الطلب', 'success');
-          render();
+          toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
     });
@@ -572,25 +546,35 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📑 سجل الفواتير والمرتجعات (${orders.length})</div>
+          <div class="card-title">${esc(t('ordersTitle'))} (${orders.length})</div>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>رقم الفاتورة</th><th>النوع</th><th>الضريبة</th><th>الإجمالي</th><th>الدفع</th><th>الحالة</th><th>إجراءات</th></tr>
+              <tr>
+                <th>${esc(t('colInvoiceNo'))}</th>
+                <th>${esc(t('colCountry'))}</th>
+                <th>${esc(t('colType'))}</th>
+                <th>${esc(t('colTax'))}</th>
+                <th>${esc(t('colTotal'))}</th>
+                <th>${esc(t('colPayment'))}</th>
+                <th>${esc(t('colStatus'))}</th>
+                <th>${esc(t('colActions'))}</th>
+              </tr>
             </thead>
             <tbody>
               ${orders.map(o => `
                 <tr>
                   <td><b>${esc(o.orderNo)}</b></td>
+                  <td><span class="badge badge-accent">${esc(o.countryCode || 'SA')} • ${esc(o.invoiceTemplateStyle || '')}</span></td>
                   <td>${esc(o.orderType)} ${o.tableCode ? `(${esc(o.tableCode)})` : ''}</td>
-                  <td>${fmt(o.taxAmount)} (${o.taxRate}% ${o.taxInclusive ? 'شامل' : 'غير شامل'})</td>
-                  <td><b>${fmt(o.totalAmount)}</b></td>
+                  <td>${o.taxAmount.toFixed(o.currencyDecimals ?? 2)} (${o.taxRate}%)</td>
+                  <td><b>${o.totalAmount.toFixed(o.currencyDecimals ?? 2)} ${esc(state.lang === 'en' ? (o.currencySymbolEn || o.currencySymbolAr) : o.currencySymbolAr)}</b></td>
                   <td>${esc(o.paymentMethod)}</td>
                   <td><span class="badge ${o.status === 'paid' ? 'badge-success' : o.status === 'refunded' ? 'badge-danger' : 'badge-warning'}">${esc(o.status)}</span></td>
                   <td style="display:flex;gap:6px">
-                    <button class="btn btn-sm" data-view-ord="${o.id}">🖨️ عرض</button>
-                    ${o.status === 'paid' ? `<button class="btn btn-danger btn-sm" data-refund-ord="${o.id}">مرتجع</button>` : ''}
+                    <button class="btn btn-sm" data-view-ord="${o.id}">${esc(t('viewPrint'))}</button>
+                    ${o.status === 'paid' ? `<button class="btn btn-danger btn-sm" data-refund-ord="${o.id}">${esc(t('refund'))}</button>` : ''}
                   </td>
                 </tr>`).join('')}
             </tbody>
@@ -607,9 +591,9 @@
     host.querySelectorAll('[data-refund-ord]').forEach(b => {
       b.onclick = async () => {
         try {
-          await api(`/api/orders/${b.dataset.refundOrd}/refund`, { method: 'POST', body: { reason: 'مرتجع كاشير' } });
+          await api(`/api/orders/${b.dataset.refundOrd}/refund`, { method: 'POST', body: { reason: 'Refund' } });
           await refreshCoreData();
-          toast('تم تنفيذ المرتجع وعكس القيد المحاسبي والمخزون', 'success');
+          toast(state.lang === 'en' ? 'Order refunded & GL reversed' : 'تم تنفيذ المرتجع وعكس القيد المحاسبي والمخزون', 'success');
           render();
         } catch (e) { toast(e.message, 'error'); }
       };
