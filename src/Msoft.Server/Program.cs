@@ -1,0 +1,1299 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Msoft.Core.Data;
+using Msoft.Core.Models;
+using Msoft.Core.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var port = int.TryParse(Environment.GetEnvironmentVariable("MSOFT_PORT"), out var envPort)
+    ? envPort
+    : builder.Configuration.GetValue<int?>("Msoft:Port") ?? 5050;
+
+var dataDir = Environment.GetEnvironmentVariable("MSOFT_DATA_DIR")
+    ?? Path.Combine(AppContext.BaseDirectory, "data");
+
+var defaultProvider = builder.Configuration["Msoft:DatabaseProvider"] ?? "SqlServer";
+var defaultSqlCs = builder.Configuration["Msoft:SqlServerConnectionString"]
+    ?? @"Server=(localdb)\MSSQLLocalDB;Database=MsoftDb;Trusted_Connection=True;TrustServerCertificate=True;";
+
+builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+builder.Services.ConfigureHttpJsonOptions(opt =>
+{
+    opt.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    opt.SerializerOptions.PropertyNameCaseInsensitive = true;
+});
+builder.Services.AddCors(opt =>
+{
+    opt.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
+});
+
+var store = new MsoftStore(dataDir, defaultSqlCs, defaultProvider);
+builder.Services.AddSingleton(store);
+
+var app = builder.Build();
+
+app.UseCors();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+// Global JSON error wrapper for business rule exceptions
+app.Use(async (ctx, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (InvalidOperationException ex)
+    {
+        ctx.Response.StatusCode = 400;
+        await ctx.Response.WriteAsJsonAsync(new { error = ex.Message });
+    }
+    catch (ArgumentException ex)
+    {
+        ctx.Response.StatusCode = 400;
+        await ctx.Response.WriteAsJsonAsync(new { error = ex.Message });
+    }
+    catch (Exception ex)
+    {
+        ctx.Response.StatusCode = 500;
+        await ctx.Response.WriteAsJsonAsync(new { error = ex.Message });
+    }
+});
+
+// Bearer Auth & RBAC Middleware
+static User? ResolveAuthenticatedUser(HttpContext ctx, MsoftStore st)
+{
+    var authHeader = ctx.Request.Headers.Authorization.ToString();
+    var token = "";
+    if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        token = authHeader["Bearer ".Length..].Trim();
+    else if (ctx.Request.Query.TryGetValue("token", out var qTok))
+        token = qTok.ToString().Trim();
+
+    if (string.IsNullOrWhiteSpace(token)) return null;
+
+    return st.Read(s =>
+    {
+        var session = s.Sessions.FirstOrDefault(x => x.Token == token && x.ExpiresAtUtc > DateTime.UtcNow);
+        if (session is null) return null;
+        return s.Users.FirstOrDefault(u => u.Id == session.UserId && u.IsActive);
+    });
+}
+
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path.Value ?? "";
+    if (!path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
+    {
+        await next();
+        return;
+    }
+
+    var isPublic =
+        path.Equals("/api/health", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals("/api/network-info", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/api/auth/", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/api/public/", StringComparison.OrdinalIgnoreCase);
+
+    var user = ResolveAuthenticatedUser(ctx, store);
+    if (user is not null)
+        ctx.Items["User"] = user;
+
+    if (!isPublic && user is null)
+    {
+        ctx.Response.StatusCode = 401;
+        await ctx.Response.WriteAsJsonAsync(new { error = "يرجى تسجيل الدخول أولاً / Authentication required" });
+        return;
+    }
+
+    // Strict RBAC for Admin / Accountant routes
+    var isAdminOnly =
+        (path.StartsWith("/api/users", StringComparison.OrdinalIgnoreCase)) ||
+        (path.StartsWith("/api/backup", StringComparison.OrdinalIgnoreCase)) ||
+        (path.StartsWith("/api/settings", StringComparison.OrdinalIgnoreCase) && ctx.Request.Method != "GET") ||
+        (path.StartsWith("/api/database/", StringComparison.OrdinalIgnoreCase)) ||
+        (path.StartsWith("/api/countries", StringComparison.OrdinalIgnoreCase) && ctx.Request.Method != "GET");
+
+    if (isAdminOnly && !AuthService.IsAdmin(user))
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية المدير مطلوبة / Admin role required" });
+        return;
+    }
+
+    var isFinanceRoute =
+        path.StartsWith("/api/accounting/", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/api/hr/", StringComparison.OrdinalIgnoreCase);
+
+    if (isFinanceRoute && !AuthService.IsFinanceOrAdmin(user))
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية المحاسب أو المدير مطلوبة / Admin or Accountant role required" });
+        return;
+    }
+
+    await next();
+});
+
+static User CurrentUser(HttpContext ctx) => (User)ctx.Items["User"]!;
+
+static List<string> GetLanIpAddresses()
+{
+    var ips = new List<string>();
+    try
+    {
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up) continue;
+            if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            {
+                if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
+                    ips.Add(ua.Address.ToString());
+            }
+        }
+    }
+    catch { }
+    if (ips.Count == 0) ips.Add("127.0.0.1");
+    return ips;
+}
+
+// ==================== HEALTH & SERVER/CLIENT NETWORK INFO ====================
+app.MapGet("/api/health", () =>
+{
+    var snap = store.Read(s => new
+    {
+        brand = s.Settings.AppBrand,
+        mode = s.Settings.DeploymentMode,
+        country = s.Settings.CountryCode,
+        taxRate = s.Settings.TaxRate,
+        taxInclusive = s.Settings.TaxInclusive,
+        taxEnabled = s.Settings.TaxEnabled,
+        zatcaPhase1Only = s.Settings.EnableZatcaPhase1Qr,
+        zatcaPhase2Removed = true,
+        countriesCount = s.Countries.Count
+    });
+    return Results.Ok(new
+    {
+        ok = true,
+        app = "msoft",
+        version = "1.0.0",
+        runtime = $".NET {Environment.Version}",
+        databaseProvider = store.ActiveProvider,
+        sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled,
+        lastSqlError = store.LastSqlError,
+        dataFile = store.DataFilePath,
+        settings = snap
+    });
+});
+
+app.MapGet("/api/network-info", () =>
+{
+    var ips = GetLanIpAddresses();
+    var settings = store.Read(s => s.Settings);
+    return Results.Ok(new
+    {
+        brand = "msoft",
+        deploymentMode = settings.DeploymentMode,
+        remoteServerUrl = settings.RemoteServerUrl,
+        port,
+        lanIps = ips,
+        serverUrls = ips.Select(ip => $"http://{ip}:{port}").ToList(),
+        primaryServerUrl = $"http://{ips[0]}:{port}",
+        databaseProvider = store.ActiveProvider,
+        configuredDatabaseProvider = settings.DatabaseProvider,
+        sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled
+    });
+});
+
+// ==================== AUTH ====================
+app.MapPost("/api/auth/login", (LoginReq req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.Pin))
+        return Results.BadRequest(new { error = "أدخل رمز الدخول PIN" });
+
+    var result = store.Write(s =>
+    {
+        var user = s.Users.FirstOrDefault(u => u.IsActive && AuthService.VerifyPin(req.Pin, u.PinHash));
+        if (user is null) return null;
+
+        var token = AuthService.GenerateSessionToken();
+        s.Sessions.Add(new AuthSession
+        {
+            Token = token,
+            UserId = user.Id,
+            Role = user.Role,
+            CreatedAtUtc = DateTime.UtcNow,
+            ExpiresAtUtc = DateTime.UtcNow.AddDays(30)
+        });
+        // Prune expired sessions
+        s.Sessions.RemoveAll(x => x.ExpiresAtUtc <= DateTime.UtcNow);
+        return new { token, user = AuthService.ToPublicDto(user) };
+    });
+
+    return result is null
+        ? Results.Json(new { error = "رمز PIN غير صحيح / Invalid PIN" }, statusCode: 401)
+        : Results.Ok(result);
+});
+
+app.MapPost("/api/auth/auto-login", () =>
+{
+    var requirePin = store.Read(s => s.Settings.RequirePinOnStartup);
+    if (requirePin)
+        return Results.Json(new { error = "تسجيل الدخول التلقائي معطّل / Auto-login disabled" }, statusCode: 403);
+
+    var result = store.Write(s =>
+    {
+        var admin = s.Users.FirstOrDefault(u => u.IsActive && u.Role == "admin") ?? s.Users.First(u => u.IsActive);
+        var token = AuthService.GenerateSessionToken();
+        s.Sessions.Add(new AuthSession { Token = token, UserId = admin.Id, Role = admin.Role });
+        return new { token, user = AuthService.ToPublicDto(admin) };
+    });
+    return Results.Ok(result);
+});
+
+app.MapGet("/api/auth/me", (HttpContext ctx) =>
+{
+    var user = ResolveAuthenticatedUser(ctx, store);
+    if (user is null) return Results.Unauthorized();
+    return Results.Ok(new { user = AuthService.ToPublicDto(user) });
+});
+
+app.MapPost("/api/auth/logout", (HttpContext ctx) =>
+{
+    var authHeader = ctx.Request.Headers.Authorization.ToString();
+    var token = authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+        ? authHeader["Bearer ".Length..].Trim()
+        : "";
+    if (!string.IsNullOrWhiteSpace(token))
+    {
+        store.Write(s => s.Sessions.RemoveAll(x => x.Token == token));
+    }
+    return Results.Ok(new { ok = true });
+});
+
+// ==================== SETTINGS & DATABASE ====================
+app.MapGet("/api/settings", () => Results.Ok(store.Read(s => s.Settings)));
+
+app.MapPut("/api/settings", (AppSettings updated) =>
+{
+    var saved = store.Write(s =>
+    {
+        updated.AppBrand = "msoft";
+        if (updated.TaxRate < 0) updated.TaxRate = 0;
+        if (updated.TaxRate > 100) updated.TaxRate = 100;
+        if (string.IsNullOrWhiteSpace(updated.DeploymentMode)) updated.DeploymentMode = "server";
+        s.Settings = updated;
+        return s.Settings;
+    });
+    return Results.Ok(saved);
+});
+
+app.MapPost("/api/database/test-sqlserver", (TestSqlReq req) =>
+{
+    var cs = string.IsNullOrWhiteSpace(req.ConnectionString)
+        ? store.Read(s => s.Settings.SqlServerConnectionString)
+        : req.ConnectionString;
+    var res = SqlServerSyncProvider.TestConnection(cs);
+    return Results.Ok(res);
+});
+
+// ==================== COUNTRIES & FLEXIBLE TAX CATALOG ====================
+app.MapGet("/api/countries", () => Results.Ok(store.Read(s => s.Countries)));
+
+app.MapPost("/api/countries", (CountryTaxProfile profile) =>
+{
+    if (string.IsNullOrWhiteSpace(profile.Code) || string.IsNullOrWhiteSpace(profile.NameAr))
+        return Results.BadRequest(new { error = "رمز الدولة والاسم العربي مطلوبان / Code and Arabic name required" });
+
+    var code = profile.Code.Trim().ToUpperInvariant();
+    var created = store.Write(s =>
+    {
+        if (s.Countries.Any(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"الدولة {code} موجودة بالفعل");
+        profile.Code = code;
+        profile.IsCustom = true;
+        profile.TaxRate = Math.Clamp(profile.TaxRate, 0m, 100m);
+        if (string.IsNullOrWhiteSpace(profile.Region)) profile.Region = "World";
+        s.Countries.Add(profile);
+        return profile;
+    });
+    return Results.Ok(created);
+});
+
+app.MapPut("/api/countries/{code}", (string code, CountryTaxProfile patch) =>
+{
+    var updated = store.Write(s =>
+    {
+        var c = s.Countries.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("الدولة غير موجودة");
+        if (!string.IsNullOrWhiteSpace(patch.NameAr)) c.NameAr = patch.NameAr;
+        if (!string.IsNullOrWhiteSpace(patch.NameEn)) c.NameEn = patch.NameEn;
+        if (!string.IsNullOrWhiteSpace(patch.Region)) c.Region = patch.Region;
+        if (!string.IsNullOrWhiteSpace(patch.CurrencyCode)) c.CurrencyCode = patch.CurrencyCode;
+        if (!string.IsNullOrWhiteSpace(patch.CurrencySymbolAr)) c.CurrencySymbolAr = patch.CurrencySymbolAr;
+        if (!string.IsNullOrWhiteSpace(patch.CurrencySymbolEn)) c.CurrencySymbolEn = patch.CurrencySymbolEn;
+        if (!string.IsNullOrWhiteSpace(patch.TaxNameAr)) c.TaxNameAr = patch.TaxNameAr;
+        if (!string.IsNullOrWhiteSpace(patch.TaxNameEn)) c.TaxNameEn = patch.TaxNameEn;
+        c.TaxRate = Math.Clamp(patch.TaxRate, 0m, 100m);
+        c.TaxInclusiveDefault = patch.TaxInclusiveDefault;
+        c.EnableZatcaPhase1Qr = patch.EnableZatcaPhase1Qr;
+
+        // If this is the currently active country, keep AppSettings synchronized!
+        if (s.Settings.CountryCode.Equals(c.Code, StringComparison.OrdinalIgnoreCase))
+        {
+            s.Settings.TaxRate = c.TaxRate;
+            s.Settings.TaxEnabled = c.TaxRate > 0m;
+            s.Settings.TaxNameAr = c.TaxNameAr;
+            s.Settings.TaxNameEn = c.TaxNameEn;
+            s.Settings.CurrencyCode = c.CurrencyCode;
+            s.Settings.CurrencySymbolAr = c.CurrencySymbolAr;
+            s.Settings.CurrencySymbolEn = c.CurrencySymbolEn;
+        }
+        return c;
+    });
+    return Results.Ok(updated);
+});
+
+app.MapDelete("/api/countries/{code}", (string code) =>
+{
+    store.Write(s =>
+    {
+        if (s.Settings.CountryCode.Equals(code, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("لا يمكن حذف الدولة النشطة حالياً");
+        var removed = s.Countries.RemoveAll(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+        if (removed == 0) throw new InvalidOperationException("الدولة غير موجودة");
+    });
+    return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/countries/{code}/apply", (string code, ApplyCountryReq? req) =>
+{
+    var settings = store.Write(s =>
+    {
+        var c = s.Countries.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"الدولة {code} غير موجودة");
+
+        s.Settings.CountryCode = c.Code;
+        s.Settings.CurrencyCode = c.CurrencyCode;
+        s.Settings.CurrencySymbolAr = c.CurrencySymbolAr;
+        s.Settings.CurrencySymbolEn = c.CurrencySymbolEn;
+        s.Settings.TaxNameAr = c.TaxNameAr;
+        s.Settings.TaxNameEn = c.TaxNameEn;
+        s.Settings.TaxRate = req?.OverrideTaxRate ?? c.TaxRate;
+        s.Settings.TaxEnabled = req?.OverrideTaxEnabled ?? (s.Settings.TaxRate > 0m);
+        s.Settings.TaxInclusive = req?.OverrideTaxInclusive ?? c.TaxInclusiveDefault;
+        s.Settings.EnableZatcaPhase1Qr = c.EnableZatcaPhase1Qr;
+        return s.Settings;
+    });
+    return Results.Ok(settings);
+});
+
+// ==================== USERS (PIN-SAFE) ====================
+app.MapGet("/api/users", () =>
+    Results.Ok(store.Read(s => s.Users.Select(AuthService.ToPublicDto).ToList())));
+
+app.MapPost("/api/users", (UpsertUserReq req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.NameAr) || string.IsNullOrWhiteSpace(req.Pin))
+        return Results.BadRequest(new { error = "الاسم ورمز PIN مطلوبان" });
+
+    var created = store.Write(s =>
+    {
+        var u = new User
+        {
+            Id = MsoftStore.NextId(s, "user"),
+            NameAr = req.NameAr.Trim(),
+            NameEn = string.IsNullOrWhiteSpace(req.NameEn) ? req.NameAr.Trim() : req.NameEn.Trim(),
+            Role = string.IsNullOrWhiteSpace(req.Role) ? "cashier" : req.Role.Trim().ToLowerInvariant(),
+            PinHash = AuthService.HashPin(req.Pin),
+            Phone = req.Phone ?? "",
+            MonthlySalary = Math.Max(0m, req.MonthlySalary),
+            IsActive = req.IsActive ?? true,
+        };
+        s.Users.Add(u);
+        return AuthService.ToPublicDto(u);
+    });
+    return Results.Ok(created);
+});
+
+app.MapPut("/api/users/{id:int}", (int id, UpsertUserReq req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var u = s.Users.FirstOrDefault(x => x.Id == id)
+            ?? throw new InvalidOperationException("المستخدم غير موجود");
+        if (!string.IsNullOrWhiteSpace(req.NameAr)) u.NameAr = req.NameAr.Trim();
+        if (!string.IsNullOrWhiteSpace(req.NameEn)) u.NameEn = req.NameEn.Trim();
+        if (!string.IsNullOrWhiteSpace(req.Role)) u.Role = req.Role.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(req.Pin)) u.PinHash = AuthService.HashPin(req.Pin);
+        if (req.Phone is not null) u.Phone = req.Phone;
+        u.MonthlySalary = Math.Max(0m, req.MonthlySalary);
+        if (req.IsActive.HasValue) u.IsActive = req.IsActive.Value;
+        return AuthService.ToPublicDto(u);
+    });
+    return Results.Ok(updated);
+});
+
+app.MapDelete("/api/users/{id:int}", (int id) =>
+{
+    store.Write(s =>
+    {
+        if (id == 1) throw new InvalidOperationException("لا يمكن حذف حساب المدير الأساسي");
+        s.Users.RemoveAll(u => u.Id == id);
+        s.Sessions.RemoveAll(x => x.UserId == id);
+    });
+    return Results.Ok(new { ok = true });
+});
+
+// ==================== UNLIMITED CUSTOM COMMERCIAL SUB-PRINTERS ====================
+app.MapGet("/api/kitchen-printers", () => Results.Ok(store.Read(s => s.KitchenPrinters)));
+
+app.MapPost("/api/kitchen-printers", (KitchenPrinter req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.NameAr))
+        return Results.BadRequest(new { error = "اسم الطابعة/القسم مطلوب" });
+
+    var created = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "printer");
+        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        if (string.IsNullOrWhiteSpace(req.HeaderTitleAr)) req.HeaderTitleAr = req.NameAr;
+        if (string.IsNullOrWhiteSpace(req.PaperWidth)) req.PaperWidth = "80mm";
+        req.Copies = Math.Clamp(req.Copies <= 0 ? 1 : req.Copies, 1, 5);
+        s.KitchenPrinters.Add(req);
+        return req;
+    });
+    return Results.Ok(created);
+});
+
+app.MapPut("/api/kitchen-printers/{id:int}", (int id, KitchenPrinter req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var p = s.KitchenPrinters.FirstOrDefault(x => x.Id == id)
+            ?? throw new InvalidOperationException("الطابعة غير موجودة");
+        p.NameAr = string.IsNullOrWhiteSpace(req.NameAr) ? p.NameAr : req.NameAr;
+        p.NameEn = string.IsNullOrWhiteSpace(req.NameEn) ? p.NameEn : req.NameEn;
+        p.HeaderTitleAr = req.HeaderTitleAr ?? p.HeaderTitleAr;
+        p.HeaderTitleEn = req.HeaderTitleEn ?? p.HeaderTitleEn;
+        p.DeviceName = req.DeviceName ?? "";
+        p.PaperWidth = string.IsNullOrWhiteSpace(req.PaperWidth) ? "80mm" : req.PaperWidth;
+        p.Copies = Math.Clamp(req.Copies <= 0 ? 1 : req.Copies, 1, 5);
+        p.AutoPrint = req.AutoPrint;
+        p.Color = string.IsNullOrWhiteSpace(req.Color) ? p.Color : req.Color;
+        p.IsActive = req.IsActive;
+        return p;
+    });
+    return Results.Ok(updated);
+});
+
+app.MapDelete("/api/kitchen-printers/{id:int}", (int id) =>
+{
+    store.Write(s =>
+    {
+        s.KitchenPrinters.RemoveAll(p => p.Id == id);
+        foreach (var c in s.Categories.Where(c => c.KitchenPrinterId == id)) c.KitchenPrinterId = null;
+        foreach (var m in s.MenuItems.Where(m => m.KitchenPrinterId == id)) m.KitchenPrinterId = null;
+    });
+    return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/kitchen-printers/assign", (AssignPrinterReq req) =>
+{
+    store.Write(s =>
+    {
+        if (req.CategoryId.HasValue)
+        {
+            var cat = s.Categories.FirstOrDefault(c => c.Id == req.CategoryId.Value)
+                ?? throw new InvalidOperationException("التصنيف غير موجود");
+            cat.KitchenPrinterId = req.KitchenPrinterId;
+        }
+        if (req.MenuItemId.HasValue)
+        {
+            var item = s.MenuItems.FirstOrDefault(m => m.Id == req.MenuItemId.Value)
+                ?? throw new InvalidOperationException("الصنف غير موجود");
+            item.KitchenPrinterId = req.KitchenPrinterId;
+        }
+    });
+    return Results.Ok(new { ok = true });
+});
+
+// ==================== MENU CATALOG & CSV EXPORT ====================
+app.MapGet("/api/menu", () =>
+    Results.Ok(store.Read(s => new { categories = s.Categories.OrderBy(c => c.SortOrder).ToList(), items = s.MenuItems })));
+
+app.MapPost("/api/menu/categories", (MenuCategory req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.NameAr))
+        return Results.BadRequest(new { error = "اسم التصنيف مطلوب" });
+    var cat = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "category");
+        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        s.Categories.Add(req);
+        return req;
+    });
+    return Results.Ok(cat);
+});
+
+app.MapDelete("/api/menu/categories/{id:int}", (int id) =>
+{
+    store.Write(s => s.Categories.RemoveAll(c => c.Id == id));
+    return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/menu/items", (MenuItem req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.NameAr))
+        return Results.BadRequest(new { error = "اسم الصنف مطلوب" });
+    var item = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "item");
+        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        if (string.IsNullOrWhiteSpace(req.Sku)) req.Sku = $"SKU-{req.Id:D4}";
+        req.Price = AccountingService.Round2(Math.Max(0m, req.Price));
+        s.MenuItems.Add(req);
+        return req;
+    });
+    return Results.Ok(item);
+});
+
+app.MapPut("/api/menu/items/{id:int}", (int id, MenuItem req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var item = s.MenuItems.FirstOrDefault(m => m.Id == id)
+            ?? throw new InvalidOperationException("الصنف غير موجود");
+        item.CategoryId = req.CategoryId > 0 ? req.CategoryId : item.CategoryId;
+        if (!string.IsNullOrWhiteSpace(req.NameAr)) item.NameAr = req.NameAr;
+        if (!string.IsNullOrWhiteSpace(req.NameEn)) item.NameEn = req.NameEn;
+        if (!string.IsNullOrWhiteSpace(req.Sku)) item.Sku = req.Sku;
+        item.Price = AccountingService.Round2(Math.Max(0m, req.Price));
+        item.IsAvailable = req.IsAvailable;
+        item.KitchenPrinterId = req.KitchenPrinterId;
+        return item;
+    });
+    return Results.Ok(updated);
+});
+
+app.MapDelete("/api/menu/items/{id:int}", (int id) =>
+{
+    store.Write(s => s.MenuItems.RemoveAll(m => m.Id == id));
+    return Results.Ok(new { ok = true });
+});
+
+app.MapGet("/api/menu/export-csv", () =>
+{
+    var csv = store.Read(s =>
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("SKU,NameAr,NameEn,Category,Price,Available");
+        foreach (var item in s.MenuItems)
+        {
+            var cat = s.Categories.FirstOrDefault(c => c.Id == item.CategoryId)?.NameAr ?? "";
+            sb.AppendLine($"\"{item.Sku}\",\"{item.NameAr}\",\"{item.NameEn}\",\"{cat}\",{item.Price},{item.IsAvailable}");
+        }
+        return sb.ToString();
+    });
+    return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv; charset=utf-8", "msoft-menu.csv");
+});
+
+// ==================== TABLES ====================
+app.MapGet("/api/tables", () =>
+    Results.Ok(store.Read(s => s.Tables.Select(t => new
+    {
+        t.Id,
+        t.Code,
+        t.NameAr,
+        t.NameEn,
+        t.Seats,
+        t.Status,
+        t.ActiveOrderId,
+        t.QrPin,
+        activeOrder = t.ActiveOrderId.HasValue ? s.Orders.FirstOrDefault(o => o.Id == t.ActiveOrderId.Value) : null
+    }).ToList())));
+
+app.MapPost("/api/tables", (DiningTable req) =>
+{
+    var created = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "table");
+        if (string.IsNullOrWhiteSpace(req.Code)) req.Code = $"T{req.Id}";
+        if (string.IsNullOrWhiteSpace(req.NameAr)) req.NameAr = $"طاولة {req.Id}";
+        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = $"Table {req.Id}";
+        if (string.IsNullOrWhiteSpace(req.QrPin)) req.QrPin = Random.Shared.Next(1000, 9999).ToString();
+        req.Status = "available";
+        s.Tables.Add(req);
+        return req;
+    });
+    return Results.Ok(created);
+});
+
+app.MapDelete("/api/tables/{id:int}", (int id) =>
+{
+    store.Write(s =>
+    {
+        var t = s.Tables.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("الطاولة غير موجودة");
+        if (t.Status == "occupied") throw new InvalidOperationException("لا يمكن حذف طاولة مشغولة حالياً");
+        s.Tables.Remove(t);
+    });
+    return Results.Ok(new { ok = true });
+});
+
+// ==================== ORDERS, TABLES HOLD/APPEND/SETTLE, REFUND & KDS ====================
+app.MapGet("/api/orders", (string? status, int? limit) =>
+{
+    var list = store.Read(s =>
+    {
+        IEnumerable<Order> q = s.Orders;
+        if (!string.IsNullOrWhiteSpace(status))
+            q = q.Where(o => o.Status.Equals(status, StringComparison.OrdinalIgnoreCase));
+        return q.OrderByDescending(o => o.Id).Take(limit ?? 200).ToList();
+    });
+    return Results.Ok(list);
+});
+
+app.MapGet("/api/orders/{id:int}", (int id) =>
+{
+    var order = store.Read(s => s.Orders.FirstOrDefault(o => o.Id == id));
+    return order is null ? Results.NotFound(new { error = "الفاتورة غير موجودة" }) : Results.Ok(order);
+});
+
+app.MapPost("/api/orders", (HttpContext ctx, CreateOrderRequest req) =>
+{
+    var user = CurrentUser(ctx);
+    var res = store.Write(s => OrderService.CreateOrder(s, req, user.Id));
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/orders/{id:int}/items", (int id, AppendItemsReq req) =>
+{
+    var res = store.Write(s => OrderService.AppendItemsToOpenOrder(s, id, req.Items));
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/orders/{id:int}/pay", (HttpContext ctx, int id, SettleOrderRequest req) =>
+{
+    var user = CurrentUser(ctx);
+    var res = store.Write(s => OrderService.SettleOpenOrder(s, id, req, user.Id));
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/orders/{id:int}/refund", (HttpContext ctx, int id, RefundReq? req) =>
+{
+    var user = CurrentUser(ctx);
+    var order = store.Write(s => OrderService.RefundOrder(s, id, user.Id, req?.Reason ?? ""));
+    return Results.Ok(order);
+});
+
+app.MapGet("/api/kds/orders", () =>
+{
+    var list = store.Read(s => s.Orders
+        .Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing" or "ready")
+        .OrderBy(o => o.Id)
+        .Select(o => new { order = o, tickets = OrderService.GroupKitchenTickets(o.Items) })
+        .ToList());
+    return Results.Ok(list);
+});
+
+app.MapPatch("/api/kds/orders/{id:int}/status", (int id, KdsStatusReq req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var o = s.Orders.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("الطلب غير موجود");
+        o.KitchenStatus = req.KitchenStatus;
+        return o;
+    });
+    return Results.Ok(updated);
+});
+
+// ==================== SHIFTS & Z-REPORT ====================
+app.MapGet("/api/shifts", () => Results.Ok(store.Read(s => s.Shifts.OrderByDescending(x => x.Id).ToList())));
+
+app.MapGet("/api/shifts/current", () =>
+{
+    var cur = store.Read(s =>
+    {
+        var sh = OrderService.GetOpenShift(s);
+        if (sh is not null) OrderService.RecalculateShift(s, sh);
+        return sh;
+    });
+    return Results.Ok(new { shift = cur });
+});
+
+app.MapPost("/api/shifts/open", (HttpContext ctx, OpenShiftReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var shift = store.Write(s =>
+    {
+        if (OrderService.GetOpenShift(s) is not null)
+            throw new InvalidOperationException("توجد وردية مفتوحة بالفعل / A shift is already open");
+
+        var id = MsoftStore.NextId(s, "shift");
+        var sh = new Shift
+        {
+            Id = id,
+            ShiftNo = $"SH-{DateTime.UtcNow:yyyyMMdd}-{id:D3}",
+            CashierId = user.Id,
+            CashierNameAr = user.NameAr,
+            Status = "open",
+            OpenedAt = DateTime.UtcNow.ToString("O"),
+            OpeningCash = AccountingService.Round2(Math.Max(0m, req.OpeningCash)),
+            ExpectedCash = AccountingService.Round2(Math.Max(0m, req.OpeningCash)),
+            Notes = req.Notes ?? ""
+        };
+        s.Shifts.Add(sh);
+        return sh;
+    });
+    return Results.Ok(shift);
+});
+
+app.MapPost("/api/shifts/close", (HttpContext ctx, CloseShiftReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var closed = store.Write(s =>
+    {
+        var sh = OrderService.GetOpenShift(s)
+            ?? throw new InvalidOperationException("لا توجد وردية مفتوحة للإغلاق");
+
+        OrderService.RecalculateShift(s, sh);
+        sh.ActualCash = AccountingService.Round2(Math.Max(0m, req.ActualCash));
+        sh.Variance = AccountingService.Round2(sh.ActualCash.Value - sh.ExpectedCash);
+        sh.Status = "closed";
+        sh.ClosedAt = DateTime.UtcNow.ToString("O");
+        if (!string.IsNullOrWhiteSpace(req.Notes)) sh.Notes = req.Notes;
+
+        // Post cash over/short variance to GL if non-zero
+        if (Math.Abs(sh.Variance) >= 0.01m)
+        {
+            var absVar = Math.Abs(sh.Variance);
+            var lines = sh.Variance < 0
+                ? new List<JournalLine>
+                {
+                    new() { AccountCode = "5299", Debit = absVar, Memo = $"عجز صندوق وردية {sh.ShiftNo}" },
+                    new() { AccountCode = "1101", Credit = absVar, Memo = $"تسوية صندوق وردية {sh.ShiftNo}" }
+                }
+                : new List<JournalLine>
+                {
+                    new() { AccountCode = "1101", Debit = absVar, Memo = $"فائض صندوق وردية {sh.ShiftNo}" },
+                    new() { AccountCode = "5299", Credit = absVar, Memo = $"تسوية فائض وردية {sh.ShiftNo}" }
+                };
+            AccountingService.PostJournalEntry(s, $"تسوية فرق وردية {sh.ShiftNo}", $"Shift variance {sh.ShiftNo}", "shift", sh.ShiftNo, user.Id, lines);
+        }
+        return sh;
+    });
+    return Results.Ok(closed);
+});
+
+// ==================== INVENTORY, RECIPES & WASTE ====================
+app.MapGet("/api/inventory", () => Results.Ok(store.Read(s => new { items = s.Inventory, recipes = s.Recipes })));
+
+app.MapPost("/api/inventory", (InventoryItem req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.NameAr)) return Results.BadRequest(new { error = "اسم المادة مطلوب" });
+    var item = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "inventory");
+        if (string.IsNullOrWhiteSpace(req.Sku)) req.Sku = $"INV-{req.Id:D4}";
+        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        s.Inventory.Add(req);
+        return req;
+    });
+    return Results.Ok(item);
+});
+
+app.MapPost("/api/inventory/waste", (HttpContext ctx, WasteReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var result = store.Write(s =>
+    {
+        var inv = s.Inventory.FirstOrDefault(i => i.Id == req.InventoryItemId)
+            ?? throw new InvalidOperationException("مادة المخزون غير موجودة");
+        if (req.Quantity <= 0) throw new InvalidOperationException("الكمية يجب أن تكون موجبة");
+        inv.Quantity = AccountingService.Round2(inv.Quantity - req.Quantity);
+        var cost = AccountingService.Round2(req.Quantity * inv.AvgCost);
+        if (cost > 0)
+        {
+            AccountingService.PostJournalEntry(
+                s,
+                $"تالف مطبخ: {inv.NameAr} ({req.Quantity} {inv.Unit})",
+                $"Kitchen waste: {inv.NameEn}",
+                "waste",
+                inv.Sku,
+                user.Id,
+                new()
+                {
+                    new JournalLine { AccountCode = "5102", Debit = cost, Memo = req.Reason ?? "هدر مطبخ" },
+                    new JournalLine { AccountCode = "1105", Credit = cost, Memo = inv.NameAr }
+                });
+        }
+        return new { item = inv, wasteCost = cost };
+    });
+    return Results.Ok(result);
+});
+
+// ==================== SUPPLIERS, PURCHASES & EXPENSES ====================
+app.MapGet("/api/suppliers", () => Results.Ok(store.Read(s => s.Suppliers)));
+
+app.MapPost("/api/suppliers", (Supplier req) =>
+{
+    var sup = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "supplier");
+        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        s.Suppliers.Add(req);
+        return req;
+    });
+    return Results.Ok(sup);
+});
+
+app.MapGet("/api/purchases", () => Results.Ok(store.Read(s => s.Purchases.OrderByDescending(p => p.Id).ToList())));
+
+app.MapPost("/api/purchases", (HttpContext ctx, Purchase req) =>
+{
+    var user = CurrentUser(ctx);
+    if (req.Items.Count == 0) return Results.BadRequest(new { error = "أضف بنداً واحداً على الأقل للمشتريات" });
+
+    var created = store.Write(s =>
+    {
+        var sup = s.Suppliers.FirstOrDefault(x => x.Id == req.SupplierId)
+            ?? throw new InvalidOperationException("المورد غير موجود");
+
+        req.Id = MsoftStore.NextId(s, "purchase");
+        if (string.IsNullOrWhiteSpace(req.InvoiceNo)) req.InvoiceNo = $"PUR-{req.Id:D5}";
+        if (string.IsNullOrWhiteSpace(req.InvoiceDate)) req.InvoiceDate = DateTime.UtcNow.ToString("yyyy-MM-dd");
+
+        decimal gross = 0m;
+        foreach (var item in req.Items)
+        {
+            var inv = s.Inventory.FirstOrDefault(i => i.Id == item.InventoryItemId)
+                ?? throw new InvalidOperationException($"مادة المخزون غير موجودة #{item.InventoryItemId}");
+            item.ItemNameAr = inv.NameAr;
+            item.LineTotal = AccountingService.Round2(item.Quantity * item.UnitCost);
+            gross += item.LineTotal;
+
+            // Weighted average cost update
+            var oldVal = Math.Max(0m, inv.Quantity) * inv.AvgCost;
+            var newQty = Math.Max(0m, inv.Quantity) + item.Quantity;
+            if (newQty > 0) inv.AvgCost = AccountingService.Round2((oldVal + item.LineTotal) / newQty);
+            inv.Quantity = AccountingService.Round2(inv.Quantity + item.Quantity);
+        }
+
+        var tax = AccountingService.CalculateTax(gross, s.Settings.TaxRate, s.Settings.TaxEnabled, s.Settings.TaxInclusive);
+        req.Subtotal = tax.NetAmount;
+        req.TaxAmount = tax.TaxAmount;
+        req.TotalAmount = tax.GrossTotal;
+        s.Purchases.Add(req);
+
+        var creditAcc = req.PaymentStatus switch
+        {
+            "paid_bank" => "1102",
+            "credit" => "2101",
+            _ => "1101"
+        };
+        if (req.PaymentStatus == "credit")
+            sup.Balance = AccountingService.Round2(sup.Balance + req.TotalAmount);
+
+        var lines = new List<JournalLine>
+        {
+            new() { AccountCode = "1105", Debit = req.Subtotal, Memo = $"مشتريات {req.InvoiceNo}" },
+            new() { AccountCode = creditAcc, Credit = req.TotalAmount, Memo = $"سداد/ذمة {sup.NameAr}" }
+        };
+        if (req.TaxAmount > 0)
+            lines.Add(new JournalLine { AccountCode = "1106", Debit = req.TaxAmount, Memo = $"ضريبة مدخلات {req.InvoiceNo}" });
+
+        AccountingService.PostJournalEntry(s, $"فاتورة مشتريات {req.InvoiceNo}", $"Purchase {req.InvoiceNo}", "purchase", req.InvoiceNo, user.Id, lines, req.InvoiceDate);
+        return req;
+    });
+    return Results.Ok(created);
+});
+
+app.MapGet("/api/expenses", () => Results.Ok(store.Read(s => s.Expenses.OrderByDescending(e => e.Id).ToList())));
+
+app.MapPost("/api/expenses", (HttpContext ctx, Expense req) =>
+{
+    var user = CurrentUser(ctx);
+    if (req.Amount <= 0) return Results.BadRequest(new { error = "قيمة المصروف يجب أن تكون موجبة" });
+
+    var created = store.Write(s =>
+    {
+        var openShift = OrderService.GetOpenShift(s);
+        req.Id = MsoftStore.NextId(s, "expense");
+        req.ExpenseNo = $"EXP-{req.Id:D5}";
+        if (string.IsNullOrWhiteSpace(req.ExpenseDate)) req.ExpenseDate = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        if (string.IsNullOrWhiteSpace(req.CategoryCode)) req.CategoryCode = "5201";
+        req.ShiftId = openShift?.Id;
+        req.BranchId = s.Settings.ActiveBranchId;
+
+        var tax = AccountingService.CalculateTax(req.Amount, s.Settings.TaxRate, s.Settings.TaxEnabled && req.TaxAmount >= 0, s.Settings.TaxInclusive);
+        req.Amount = tax.NetAmount;
+        req.TaxAmount = tax.TaxAmount;
+        req.TotalAmount = tax.GrossTotal;
+        s.Expenses.Add(req);
+
+        var payAcc = req.PaymentSource == "bank" ? "1102" : "1101";
+        var lines = new List<JournalLine>
+        {
+            new() { AccountCode = req.CategoryCode, Debit = req.Amount, Memo = req.DescriptionAr },
+            new() { AccountCode = payAcc, Credit = req.TotalAmount, Memo = $"صرف مصروف {req.ExpenseNo}" }
+        };
+        if (req.TaxAmount > 0)
+            lines.Add(new JournalLine { AccountCode = "1106", Debit = req.TaxAmount, Memo = $"ضريبة مصروف {req.ExpenseNo}" });
+
+        AccountingService.PostJournalEntry(s, $"مصروف {req.ExpenseNo}: {req.DescriptionAr}", $"Expense {req.ExpenseNo}", "expense", req.ExpenseNo, user.Id, lines, req.ExpenseDate);
+        if (openShift is not null) OrderService.RecalculateShift(s, openShift);
+        return req;
+    });
+    return Results.Ok(created);
+});
+
+// ==================== CUSTOMERS & WALLETS ====================
+app.MapGet("/api/customers", () => Results.Ok(store.Read(s => s.Customers)));
+
+app.MapPost("/api/customers", (Customer req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.Name)) return Results.BadRequest(new { error = "اسم العميل مطلوب" });
+    var c = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "customer");
+        req.WalletBalance = 0m;
+        req.CreditBalance = 0m;
+        s.Customers.Add(req);
+        return req;
+    });
+    return Results.Ok(c);
+});
+
+app.MapPost("/api/customers/{id:int}/wallet-topup", (HttpContext ctx, int id, WalletTopupReq req) =>
+{
+    var user = CurrentUser(ctx);
+    if (req.Amount <= 0) return Results.BadRequest(new { error = "مبلغ الشحن يجب أن يكون موجباً" });
+    var cust = store.Write(s =>
+    {
+        var c = s.Customers.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("العميل غير موجود");
+        var amt = AccountingService.Round2(req.Amount);
+        c.WalletBalance = AccountingService.Round2(c.WalletBalance + amt);
+        var cashOrBank = req.PaymentMethod == "card" ? "1102" : "1101";
+        AccountingService.PostJournalEntry(
+            s,
+            $"شحن محفظة العميل {c.Name}",
+            $"Wallet top-up for {c.Name}",
+            "wallet",
+            $"CUST-{c.Id}",
+            user.Id,
+            new()
+            {
+                new JournalLine { AccountCode = cashOrBank, Debit = amt, Memo = $"استلام شحن محفظة {c.Name}" },
+                new JournalLine { AccountCode = "2103", Credit = amt, Memo = $"إيداع محفظة {c.Name}" }
+            });
+        return c;
+    });
+    return Results.Ok(cust);
+});
+
+// ==================== ACCOUNTING & REPORTS ====================
+app.MapGet("/api/accounting/accounts", () => Results.Ok(store.Read(s => s.Accounts.OrderBy(a => a.Code).ToList())));
+app.MapGet("/api/accounting/journals", () => Results.Ok(store.Read(s => s.JournalEntries.OrderByDescending(j => j.Id).Take(300).ToList())));
+
+app.MapPost("/api/accounting/journals", (HttpContext ctx, ManualJournalReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var entry = store.Write(s => AccountingService.PostJournalEntry(
+        s,
+        req.DescriptionAr ?? "قيد محاسبي يدوي",
+        req.DescriptionEn ?? "Manual Journal Entry",
+        "manual",
+        $"MAN-{DateTime.UtcNow:HHmmss}",
+        user.Id,
+        req.Lines,
+        req.EntryDate));
+    return Results.Ok(entry);
+});
+
+app.MapGet("/api/accounting/trial-balance", () => Results.Ok(store.Read(AccountingService.GetTrialBalance)));
+app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(AccountingService.GetIncomeStatement)));
+app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
+app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
+
+app.MapGet("/api/reports/profits", () =>
+{
+    var summary = store.Read(s =>
+    {
+        var paid = s.Orders.Where(o => o.Status == "paid").ToList();
+        var inc = AccountingService.GetIncomeStatement(s);
+        var tb = AccountingService.GetTrialBalance(s);
+        var bs = AccountingService.GetBalanceSheet(s);
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var todayOrders = paid.Where(o => o.CreatedAt.StartsWith(today)).ToList();
+
+        return new
+        {
+            totalOrders = paid.Count,
+            openOrders = s.Orders.Count(o => o.Status == "open"),
+            todaySales = AccountingService.Round2(todayOrders.Sum(o => o.TotalAmount)),
+            todayOrdersCount = todayOrders.Count,
+            totalGrossSales = AccountingService.Round2(paid.Sum(o => o.TotalAmount)),
+            totalNetSales = inc.TotalRevenue,
+            totalCogs = inc.TotalCogs,
+            grossProfit = inc.GrossProfit,
+            operatingExpenses = inc.OperatingExpenses,
+            netProfit = inc.NetIncome,
+            trialBalanceBalanced = tb.IsBalanced,
+            balanceSheetBalanced = bs.IsBalanced,
+            lowStockCount = s.Inventory.Count(i => i.Quantity <= i.ReorderLevel),
+            averageRating = s.Feedback.Count == 0 ? 5.0 : Math.Round(s.Feedback.Average(f => f.Rating), 2),
+            topItems = paid.SelectMany(o => o.Items)
+                .GroupBy(i => i.ItemNameAr)
+                .Select(g => new { nameAr = g.Key, qty = g.Sum(x => x.Quantity), revenue = AccountingService.Round2(g.Sum(x => x.LineTotal)) })
+                .OrderByDescending(x => x.revenue)
+                .Take(8)
+                .ToList()
+        };
+    });
+    return Results.Ok(summary);
+});
+
+// ==================== HR PAYROLL (WITH DUPLICATE-MONTH 409 GUARD) ====================
+app.MapGet("/api/hr/payroll-runs", () => Results.Ok(store.Read(s => s.PayrollRuns.OrderByDescending(p => p.Id).ToList())));
+
+app.MapPost("/api/hr/payroll-run", (HttpContext ctx, PayrollRunReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var month = string.IsNullOrWhiteSpace(req.MonthYm) ? DateTime.UtcNow.ToString("yyyy-MM") : req.MonthYm.Trim();
+
+    var exists = store.Read(s => s.PayrollRuns.Any(p => p.MonthYm == month));
+    if (exists)
+        return Results.Json(new { error = $"تم صرف مسير رواتب شهر {month} مسبقاً / Payroll already run for {month}" }, statusCode: 409);
+
+    var run = store.Write(s =>
+    {
+        var totalSalaries = AccountingService.Round2(s.Users.Where(u => u.IsActive).Sum(u => u.MonthlySalary));
+        if (totalSalaries <= 0) throw new InvalidOperationException("لا توجد رواتب مسجلة للموظفين النشطين");
+
+        var id = MsoftStore.NextId(s, "payroll");
+        var payAcc = req.PaymentAccountCode == "1102" ? "1102" : "1101";
+        var pr = new PayrollRun
+        {
+            Id = id,
+            RunNo = $"PAY-{month}-{id:D3}",
+            MonthYm = month,
+            NetPaid = totalSalaries,
+            PaymentAccountCode = payAcc
+        };
+        s.PayrollRuns.Add(pr);
+
+        AccountingService.PostJournalEntry(
+            s,
+            $"مسير رواتب شهر {month}",
+            $"Monthly payroll {month}",
+            "payroll",
+            pr.RunNo,
+            user.Id,
+            new()
+            {
+                new JournalLine { AccountCode = "5202", Debit = totalSalaries, Memo = $"رواتب {month}" },
+                new JournalLine { AccountCode = payAcc, Credit = totalSalaries, Memo = $"صرف رواتب {month}" }
+            });
+        return pr;
+    });
+    return Results.Ok(run);
+});
+
+// ==================== MULTI-BRANCH & CENTRAL KITCHEN ====================
+app.MapGet("/api/branches", () => Results.Ok(store.Read(s => new
+{
+    activeBranchId = s.Settings.ActiveBranchId,
+    branches = s.Branches,
+    transfers = s.BranchTransfers.OrderByDescending(t => t.Id).ToList(),
+    comparison = s.Branches.Select(b =>
+    {
+        var ord = s.Orders.Where(o => o.BranchId == b.Id && o.Status == "paid").ToList();
+        return new
+        {
+            b.Id,
+            b.Code,
+            b.NameAr,
+            b.IsCentralKitchen,
+            ordersCount = ord.Count,
+            totalSales = AccountingService.Round2(ord.Sum(o => o.TotalAmount))
+        };
+    }).ToList()
+})));
+
+app.MapPost("/api/branches", (Branch req) =>
+{
+    if (string.IsNullOrWhiteSpace(req.NameAr)) return Results.BadRequest(new { error = "اسم الفرع مطلوب" });
+    var b = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "branch");
+        if (string.IsNullOrWhiteSpace(req.Code)) req.Code = $"BR-{req.Id:D2}";
+        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        s.Branches.Add(req);
+        return req;
+    });
+    return Results.Ok(b);
+});
+
+app.MapPost("/api/branches/transfers", (BranchTransfer req) =>
+{
+    if (req.FromBranchId == req.ToBranchId)
+        return Results.BadRequest(new { error = "اختر فرعين مختلفين للتحويل" });
+
+    var created = store.Write(s =>
+    {
+        var inv = s.Inventory.FirstOrDefault(i => i.Id == req.InventoryItemId)
+            ?? throw new InvalidOperationException("المادة غير موجودة");
+        req.Id = MsoftStore.NextId(s, "transfer");
+        req.TransferNo = $"TRF-{req.Id:D5}";
+        req.InventoryNameAr = inv.NameAr;
+        req.TotalCost = AccountingService.Round2(req.Quantity * inv.AvgCost);
+        req.Status = "completed";
+        s.BranchTransfers.Add(req);
+        return req;
+    });
+    return Results.Ok(created);
+});
+
+// ==================== FEEDBACK & PUBLIC QR MENU / QUEUE ====================
+app.MapGet("/api/feedback", () => Results.Ok(store.Read(s => s.Feedback.OrderByDescending(f => f.Id).ToList())));
+
+app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
+{
+    var fb = store.Write(s =>
+    {
+        var f = s.Feedback.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("التقييم غير موجود");
+        f.Status = string.IsNullOrWhiteSpace(req.Status) ? "resolved" : req.Status;
+        f.ManagerNote = req.ManagerNote ?? "";
+        return f;
+    });
+    return Results.Ok(fb);
+});
+
+app.MapGet("/api/public/menu", () =>
+    Results.Ok(store.Read(s => new
+    {
+        brand = s.Settings.AppBrand,
+        businessNameAr = s.Settings.BusinessNameAr,
+        businessNameEn = s.Settings.BusinessNameEn,
+        currencySymbolAr = s.Settings.CurrencySymbolAr,
+        taxRate = s.Settings.TaxRate,
+        taxEnabled = s.Settings.TaxEnabled,
+        taxInclusive = s.Settings.TaxInclusive,
+        categories = s.Categories.OrderBy(c => c.SortOrder).ToList(),
+        items = s.MenuItems.Where(m => m.IsAvailable).ToList(),
+        tables = s.Tables.Select(t => new { t.Id, t.Code, t.NameAr, t.NameEn }).ToList()
+    })));
+
+app.MapGet("/api/public/queue", () =>
+    Results.Ok(store.Read(s => new
+    {
+        businessNameAr = s.Settings.BusinessNameAr,
+        preparing = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing")
+            .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.OrderType }).ToList(),
+        ready = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus == "ready")
+            .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.OrderType }).ToList()
+    })));
+
+app.MapPost("/api/public/qr-order", (QrOrderReq req) =>
+{
+    var res = store.Write(s =>
+    {
+        var table = s.Tables.FirstOrDefault(t => t.Code.Equals(req.TableCode, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("الطاولة غير موجودة");
+
+        if (table.ActiveOrderId.HasValue)
+        {
+            return OrderService.AppendItemsToOpenOrder(s, table.ActiveOrderId.Value, req.Items);
+        }
+
+        return OrderService.CreateOrder(s, new CreateOrderRequest
+        {
+            OrderType = "dine_in",
+            TableId = table.Id,
+            CustomerName = req.CustomerName ?? $"ضيف {table.NameAr}",
+            Notes = req.Notes ?? "طلب ذاتي عبر QR",
+            PayNow = false,
+            Items = req.Items
+        }, cashierId: 1, allowWithoutShift: true);
+    });
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/public/feedback", (CustomerFeedback req) =>
+{
+    var created = store.Write(s =>
+    {
+        req.Id = MsoftStore.NextId(s, "feedback");
+        req.Rating = Math.Clamp(req.Rating, 1, 5);
+        req.IsComplaint = req.Rating <= 2;
+        req.Status = "new";
+        req.CreatedAt = DateTime.UtcNow.ToString("O");
+        s.Feedback.Add(req);
+        return req;
+    });
+    return Results.Ok(created);
+});
+
+// ==================== BACKUP & RESTORE ====================
+app.MapGet("/api/backup/export", () =>
+{
+    var json = store.ExportSnapshotJson();
+    store.Write(s => s.Settings.LastBackupAt = DateTime.UtcNow.ToString("O"));
+    var fileName = $"msoft-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json";
+    return Results.File(Encoding.UTF8.GetBytes(json), "application/json", fileName);
+});
+
+app.MapPost("/api/backup/restore", async (HttpContext ctx) =>
+{
+    using var reader = new StreamReader(ctx.Request.Body);
+    var json = await reader.ReadToEndAsync();
+    store.RestoreSnapshotJson(json);
+    return Results.Ok(new { ok = true, message = "تمت استعادة النسخة الاحتياطية بنجاح" });
+});
+
+// SPA fallback
+app.MapFallbackToFile("index.html");
+
+// Auto-open native app window on Windows desktop when double-clicked (unless --no-browser)
+if (OperatingSystem.IsWindows() && !args.Contains("--no-browser", StringComparer.OrdinalIgnoreCase))
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        try
+        {
+            var url = $"http://127.0.0.1:{port}";
+            Process.Start(new ProcessStartInfo("msedge", $"--app={url}") { UseShellExecute = true });
+        }
+        catch
+        {
+            try { Process.Start(new ProcessStartInfo($"http://127.0.0.1:{port}") { UseShellExecute = true }); } catch { }
+        }
+    });
+}
+
+Console.WriteLine($"[msoft .NET 10] Server listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider})");
+app.Run();
+
+// ==================== REQUEST DTO RECORDS ====================
+sealed record LoginReq(string Pin);
+sealed record TestSqlReq(string? ConnectionString);
+sealed record ApplyCountryReq(decimal? OverrideTaxRate, bool? OverrideTaxEnabled, bool? OverrideTaxInclusive);
+sealed record UpsertUserReq(string? NameAr, string? NameEn, string? Role, string? Pin, string? Phone, decimal MonthlySalary, bool? IsActive);
+sealed record AssignPrinterReq(int? CategoryId, int? MenuItemId, int? KitchenPrinterId);
+sealed record AppendItemsReq(List<OrderItemRequest> Items);
+sealed record RefundReq(string? Reason);
+sealed record KdsStatusReq(string KitchenStatus);
+sealed record OpenShiftReq(decimal OpeningCash, string? Notes);
+sealed record CloseShiftReq(decimal ActualCash, string? Notes);
+sealed record WasteReq(int InventoryItemId, decimal Quantity, string? Reason);
+sealed record WalletTopupReq(decimal Amount, string? PaymentMethod);
+sealed record ManualJournalReq(string? EntryDate, string? DescriptionAr, string? DescriptionEn, List<JournalLine> Lines);
+sealed record PayrollRunReq(string? MonthYm, string? PaymentAccountCode);
+sealed record ResolveFeedbackReq(string? Status, string? ManagerNote);
+sealed record QrOrderReq(string TableCode, string? CustomerName, string? Notes, List<OrderItemRequest> Items);

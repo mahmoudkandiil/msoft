@@ -1,0 +1,85 @@
+name: Build msoft (.NET 10 + SQL Server) Windows Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout msoft
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore & Test (.NET 10 + Microsoft.Data.SqlClient)
+        run: |
+          dotnet restore Msoft.sln -p:EnableSqlServer=true
+          dotnet build Msoft.sln -c Release -p:EnableSqlServer=true
+          dotnet run --project tests/Msoft.Tests -c Release -p:EnableSqlServer=true --no-build
+
+      - name: Publish self-contained win-x64 msoft.exe
+        run: |
+          dotnet publish src/Msoft.Server/Msoft.Server.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:EnableSqlServer=true `
+            -p:PublishSingleFile=false `
+            -p:DebugType=none `
+            -o publish/win-x64
+
+      - name: Package Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.0.0-win-x64.zip -Force
+
+      - name: Build Windows Installer (NSIS)
+        shell: pwsh
+        run: |
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y
+          }
+          & $makensis /INPUTCHARSET UTF8 installer\msoft-setup.nsi
+          Get-ChildItem release
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: msoft-windows-release
+          path: |
+            release/Msoft-Setup-1.0.0.exe
+            release/Msoft-1.0.0-win-x64.zip
+
+      - name: Publish GitHub Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+          name: "msoft v1.0.0 — .NET 10 & SQL Server Edition"
+          body: |
+            ## msoft v1.0.0 (.NET 10 + SQL Server / LocalDB)
+            - إعادة بناء كاملة على **C# .NET 10** مع دعم **SQL Server / LocalDB** (`MsoftDb`)
+            - حل جذري لمشكلة اختفاء زر الدفع بعد الفاتورة الثالثة (شريط دفع مثبّت دائماً)
+            - **42 دولة عربية وعالمية** مع إظهار وتعديل وإضافة الضريبة + **شامل الضريبة / غير شامل الضريبة / بدون ضريبة**
+            - إلغاء المرحلة الثانية من الفوترة الإلكترونية بالكامل والإبقاء على **المرحلة الأولى QR فقط**
+            - دعم **وضع السيرفر والكلاينت (Server / Client)** للعمل على عدة أجهزة عبر الشبكة المحلية
+            - عدد غير محدود من **الطابعات الفرعية التجارية** وأقسام المطبخ
+          files: |
+            release/Msoft-Setup-1.0.0.exe
+            release/Msoft-1.0.0-win-x64.zip

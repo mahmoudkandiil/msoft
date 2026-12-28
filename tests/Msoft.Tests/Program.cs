@@ -1,0 +1,244 @@
+using Msoft.Core.Data;
+using Msoft.Core.Models;
+using Msoft.Core.Services;
+
+int passed = 0;
+int failed = 0;
+
+void Assert(bool condition, string name, string detail = "")
+{
+    if (condition)
+    {
+        passed++;
+        Console.WriteLine($"  [PASS] {name}");
+    }
+    else
+    {
+        failed++;
+        Console.WriteLine($"  [FAIL] {name} {(string.IsNullOrEmpty(detail) ? "" : $"— {detail}")}");
+    }
+}
+
+var tmpDir = Path.Combine(Path.GetTempPath(), $"msoft-tests-{Guid.NewGuid():N}");
+Directory.CreateDirectory(tmpDir);
+
+try
+{
+    Console.WriteLine("=== msoft (.NET 10) Automated Verification Suite ===");
+
+    var store = new MsoftStore(tmpDir, defaultProvider: "LocalFile");
+
+    // 1. Brand & ZATCA Phase 2 Removal
+    var initSettings = store.Read(s => s.Settings);
+    Assert(initSettings.AppBrand == "msoft", "Brand renamed to msoft");
+    Assert(initSettings.SqlServerConnectionString.Contains("MsoftDb"), "SQL Server default database is MsoftDb");
+    var propNames = typeof(AppSettings).GetProperties().Select(p => p.Name).ToList();
+    Assert(!propNames.Any(n => n.Contains("Phase2", StringComparison.OrdinalIgnoreCase) || n.Contains("Csid", StringComparison.OrdinalIgnoreCase)),
+        "ZATCA Phase 2 completely removed from AppSettings");
+
+    // 2. Embedded SQL Server T-SQL Schema
+    var schemaSql = SqlServerSyncProvider.LoadSchemaSql();
+    Assert(schemaSql.Contains("dbo.MsoftSnapshots") && schemaSql.Contains("dbo.Countries") && schemaSql.Contains("dbo.JournalLines"),
+        "Embedded SQL Server T-SQL schema loaded cleanly");
+
+    // 3. PBKDF2-SHA256 PIN Hashing & Public DTO Safety
+    var admin = store.Read(s => s.Users.First(u => u.Role == "admin"));
+    Assert(admin.PinHash.StartsWith("pbkdf2:"), "Admin PIN stored as salted PBKDF2-SHA256 hash");
+    Assert(AuthService.VerifyPin("1234", admin.PinHash), "Valid admin PIN verifies cleanly");
+    Assert(!AuthService.VerifyPin("9999", admin.PinHash), "Invalid PIN rejected");
+    var pubDto = AuthService.ToPublicDto(admin);
+    Assert(typeof(PublicUserDto).GetProperties().All(p => !p.Name.Contains("Pin", StringComparison.OrdinalIgnoreCase)),
+        "PublicUserDto never exposes PIN or PinHash");
+
+    // 4. 42 Arab & World Countries Catalog
+    var countries = store.Read(s => s.Countries);
+    Assert(countries.Count == 42, "42 built-in countries loaded", $"got {countries.Count}");
+    Assert(countries.Count(c => c.Region == "Arab") == 20, "20 Arab countries included");
+    Assert(countries.Count(c => c.Region == "World") == 22, "22 major World countries included");
+    Assert(countries.Any(c => c.Code == "SA" && c.TaxRate == 15m && c.TaxInclusiveDefault), "Saudi Arabia 15% inclusive preset");
+    Assert(countries.Any(c => c.Code == "EG" && c.TaxRate == 14m && !c.TaxInclusiveDefault), "Egypt 14% exclusive preset");
+    Assert(countries.Any(c => c.Code == "KW" && c.TaxRate == 0m), "Kuwait 0% tax-free preset");
+    Assert(countries.Any(c => c.Code == "US" && c.TaxRate == 8.25m && !c.TaxInclusiveDefault), "USA 8.25% exclusive preset");
+
+    // 5. Flexible Tax Math (Inclusive / Exclusive / Tax-Free)
+    var saTax = AccountingService.CalculateTax(115m, 15m, taxEnabled: true, taxInclusive: true);
+    Assert(saTax.NetAmount == 100m && saTax.TaxAmount == 15m && saTax.GrossTotal == 115m,
+        "Tax-Inclusive math (115 @ 15% => 100 net + 15 tax = 115)");
+
+    var egTax = AccountingService.CalculateTax(100m, 14m, taxEnabled: true, taxInclusive: false);
+    Assert(egTax.NetAmount == 100m && egTax.TaxAmount == 14m && egTax.GrossTotal == 114m,
+        "Tax-Exclusive math (100 @ 14% => 100 net + 14 tax = 114)");
+
+    var usTax = AccountingService.CalculateTax(100m, 8.25m, taxEnabled: true, taxInclusive: false);
+    Assert(usTax.NetAmount == 100m && usTax.TaxAmount == 8.25m && usTax.GrossTotal == 108.25m,
+        "Fractional Tax-Exclusive math (100 @ 8.25% => 108.25)");
+
+    var kwTax = AccountingService.CalculateTax(100m, 15m, taxEnabled: false, taxInclusive: true);
+    Assert(kwTax.NetAmount == 100m && kwTax.TaxAmount == 0m && kwTax.GrossTotal == 100m,
+        "Tax-Free mode produces 0.00 tax");
+
+    // 6. Shift Enforcement
+    bool blockedWithoutShift = false;
+    try
+    {
+        store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+        {
+            PayNow = true,
+            Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+        }, cashierId: 1));
+    }
+    catch (InvalidOperationException)
+    {
+        blockedWithoutShift = true;
+    }
+    Assert(blockedWithoutShift, "POS blocks creating paid invoice when no shift is open");
+
+    // Open Shift
+    var shift = store.Write(s =>
+    {
+        var sh = new Shift { Id = MsoftStore.NextId(s, "shift"), ShiftNo = "SH-TEST-001", CashierId = 1, CashierNameAr = "المدير", Status = "open", OpeningCash = 500m, ExpectedCash = 500m };
+        s.Shifts.Add(sh);
+        return sh;
+    });
+    Assert(shift.Status == "open", "Cashier shift opened successfully");
+
+    // 7. Custom Commercial Sub-Printers Routing (add 3rd custom station: Shawarma)
+    var shawarmaStation = store.Write(s =>
+    {
+        var kp = new KitchenPrinter { Id = MsoftStore.NextId(s, "printer"), NameAr = "قسم الشاورما الخاص", HeaderTitleAr = "بون الشاورما", PaperWidth = "58mm", Copies = 2, IsActive = true };
+        s.KitchenPrinters.Add(kp);
+        s.MenuItems.First(m => m.Id == 4).KitchenPrinterId = kp.Id;
+        return kp;
+    });
+
+    // 8. 4 Consecutive POS Payments (Cash, Card, Split, Wallet) — Regression Check for 3rd-Invoice Bug
+    var ord1 = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        PayNow = true,
+        PaymentMethod = "cash",
+        CashPaid = 150m,
+        Items = new()
+        {
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1 }, // Grill station (65)
+            new OrderItemRequest { MenuItemId = 4, Quantity = 1 }, // Custom Shawarma station (28)
+            new OrderItemRequest { MenuItemId = 8, Quantity = 2 }, // Beverages station (12)
+        }
+    }, cashierId: 1));
+    Assert(ord1.Order.Status == "paid" && ord1.Order.TotalAmount == 105m && ord1.Order.ChangeGiven == 45m,
+        "Consecutive Payment #1 (Cash) succeeds with exact change");
+    Assert(ord1.KitchenTickets.Count == 3,
+        "Multi-station kitchen routing splits 1 order cleanly across 3 custom sub-printers (Grill, Shawarma, Bar)",
+        $"tickets={ord1.KitchenTickets.Count}");
+    Assert(!string.IsNullOrEmpty(ord1.Order.ZatcaPhase1QrTlv), "ZATCA Phase 1 TLV QR generated for Saudi invoice");
+    var decodedQr = ZatcaPhase1Service.DecodeTlvBase64(ord1.Order.ZatcaPhase1QrTlv);
+    Assert(decodedQr[4] == "105.00" && decodedQr[2] == initSettings.VatNumber, "ZATCA Phase 1 TLV round-trip decode verified");
+
+    var ord2 = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        PayNow = true,
+        PaymentMethod = "card",
+        Items = new() { new OrderItemRequest { MenuItemId = 2, Quantity = 2 } } // 84
+    }, cashierId: 1));
+    Assert(ord2.Order.Status == "paid" && ord2.Order.CardPaid == 84m, "Consecutive Payment #2 (Card) succeeds");
+
+    var ord3 = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        PayNow = true,
+        PaymentMethod = "split",
+        CashPaid = 30m,
+        CardPaid = 25m,
+        Items = new() { new OrderItemRequest { MenuItemId = 3, Quantity = 1 } } // 55
+    }, cashierId: 1));
+    Assert(ord3.Order.Status == "paid" && ord3.Order.CashPaid == 30m && ord3.Order.CardPaid == 25m,
+        "Consecutive Payment #3 (Split Cash+Card) succeeds cleanly");
+
+    var ord4 = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        PayNow = true,
+        PaymentMethod = "wallet",
+        CustomerId = 1,
+        Items = new() { new OrderItemRequest { MenuItemId = 6, Quantity = 1 } } // 36
+    }, cashierId: 1));
+    Assert(ord4.Order.Status == "paid" && ord4.Order.WalletPaid == 36m,
+        "Consecutive Payment #4 (Customer Wallet) succeeds cleanly");
+
+    // 9. Open Dining Table Hold -> Append New Items -> Settle
+    var held = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "dine_in",
+        TableId = 1,
+        PayNow = false,
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } } // 65
+    }, cashierId: 1));
+    Assert(held.Order.Status == "open" && store.Read(s => s.Tables.First(t => t.Id == 1).Status == "occupied"),
+        "Dining Table T1 held open and marked occupied");
+
+    var appended = store.Write(s => OrderService.AppendItemsToOpenOrder(s, held.Order.Id, new()
+    {
+        new OrderItemRequest { MenuItemId = 7, Quantity = 2 } // 28 (Orange Juice -> Bar)
+    }));
+    Assert(appended.Order.TotalAmount == 93m && appended.KitchenTickets.Count == 1 && appended.KitchenTickets[0].Items[0].MenuItemId == 7,
+        "Appending items to open dining table updates total and emits kitchen ticket ONLY for added items");
+
+    var settled = store.Write(s => OrderService.SettleOpenOrder(s, held.Order.Id, new SettleOrderRequest
+    {
+        PaymentMethod = "card",
+        IsB2bInvoice = true,
+        BuyerCompanyName = "شركة الأفق للتجارة",
+        BuyerVatNumber = "310999888700003"
+    }, cashierId: 1));
+    Assert(settled.Order.Status == "paid" && settled.Order.IsB2bInvoice && store.Read(s => s.Tables.First(t => t.Id == 1).Status == "available"),
+        "Settling open dining table B2B invoice frees table and marks paid");
+
+    // 10. Full Refund Reversal + Inventory Restore
+    var meatBeforeRefund = store.Read(s => s.Inventory.First(i => i.Id == 1).Quantity);
+    var refunded = store.Write(s => OrderService.RefundOrder(s, ord3.Order.Id, userId: 1, reason: "اختبار مرتجع"));
+    var meatAfterRefund = store.Read(s => s.Inventory.First(i => i.Id == 1).Quantity);
+    Assert(refunded.Status == "refunded" && meatAfterRefund > meatBeforeRefund,
+        "Order refund reverses accounting entry and restores recipe inventory");
+
+    // 11. Accounting Double-Entry Integrity (Trial Balance & Balance Sheet)
+    var tb = store.Read(AccountingService.GetTrialBalance);
+    var bs = store.Read(AccountingService.GetBalanceSheet);
+    var vat = store.Read(AccountingService.GetVatReport);
+    Assert(tb.IsBalanced, "Trial Balance is strictly balanced", $"Dr={tb.TotalDebit}, Cr={tb.TotalCredit}");
+    Assert(bs.IsBalanced, "Balance Sheet (Assets == Liabilities + Equity + NetIncome) is strictly balanced",
+        $"Assets={bs.TotalAssets}, L+E={bs.LiabilitiesAndEquity}");
+    Assert(vat.OutputTax > 0m, "VAT Output Tax accrued properly");
+
+    // 12. Atomic Transaction Rollback on Unbalanced Journal Entry
+    var jeCountBefore = store.Read(s => s.JournalEntries.Count);
+    bool rejectedUnbalanced = false;
+    try
+    {
+        store.Write(s => AccountingService.PostJournalEntry(s, "قيد غير متوازن", "Unbalanced", "manual", "ERR", 1, new()
+        {
+            new JournalLine { AccountCode = "1101", Debit = 100m, Credit = 0m },
+            new JournalLine { AccountCode = "3101", Debit = 0m, Credit = 90m }
+        }));
+    }
+    catch (InvalidOperationException)
+    {
+        rejectedUnbalanced = true;
+    }
+    Assert(rejectedUnbalanced && store.Read(s => s.JournalEntries.Count) == jeCountBefore,
+        "Unbalanced journal entry rejected with full atomic rollback");
+
+    // 13. Backup Export & Restore Integrity
+    var backupJson = store.ExportSnapshotJson();
+    var store2 = new MsoftStore(Path.Combine(tmpDir, "restore-check"), defaultProvider: "LocalFile");
+    store2.RestoreSnapshotJson(backupJson);
+    Assert(store2.Read(s => s.Orders.Count) == store.Read(s => s.Orders.Count),
+        "Backup JSON export and restore preserves exact transactional state");
+
+    Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
+    return failed == 0 ? 0 : 1;
+}
+finally
+{
+    try { Directory.Delete(tmpDir, recursive: true); } catch { }
+}

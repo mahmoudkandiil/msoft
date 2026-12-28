@@ -1,0 +1,426 @@
+namespace Msoft.Core.Models;
+
+public sealed class CountryTaxProfile
+{
+    public string Code { get; set; } = "SA";
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string Region { get; set; } = "Arab"; // "Arab" | "World"
+    public string CurrencyCode { get; set; } = "SAR";
+    public string CurrencySymbolAr { get; set; } = "ر.س";
+    public string CurrencySymbolEn { get; set; } = "SAR";
+    public string TaxNameAr { get; set; } = "ضريبة القيمة المضافة";
+    public string TaxNameEn { get; set; } = "VAT";
+    public decimal TaxRate { get; set; } = 15m;
+    public bool TaxInclusiveDefault { get; set; } = true;
+    public bool EnableZatcaPhase1Qr { get; set; } = false;
+    public bool IsCustom { get; set; } = false;
+}
+
+public sealed class AppSettings
+{
+    public string AppBrand { get; set; } = "msoft";
+    public string BusinessNameAr { get; set; } = "msoft — مطعم ومقهى";
+    public string BusinessNameEn { get; set; } = "msoft Restaurant & Cafe";
+    public string VatNumber { get; set; } = "310245896300003";
+    public string CrNumber { get; set; } = "1010456789";
+    public string AddressAr { get; set; } = "الرياض، المملكة العربية السعودية";
+    public string AddressEn { get; set; } = "Riyadh, Saudi Arabia";
+    public string Phone { get; set; } = "0500000000";
+
+    // Country & Flexible Tax Engine (Inclusive / Exclusive / Tax-Free)
+    public string CountryCode { get; set; } = "SA";
+    public string CurrencyCode { get; set; } = "SAR";
+    public string CurrencySymbolAr { get; set; } = "ر.س";
+    public string CurrencySymbolEn { get; set; } = "SAR";
+    public string TaxNameAr { get; set; } = "ضريبة القيمة المضافة";
+    public string TaxNameEn { get; set; } = "VAT";
+    public bool TaxEnabled { get; set; } = true;
+    public decimal TaxRate { get; set; } = 15m;
+    public bool TaxInclusive { get; set; } = true; // true = شامل الضريبة | false = غير شامل الضريبة
+    public bool EnableZatcaPhase1Qr { get; set; } = true; // Phase 1 TLV QR ONLY (Phase 2 removed)
+
+    // Printing & POS
+    public string ReceiptPrinterName { get; set; } = "";
+    public string DefaultKitchenPrinterName { get; set; } = "";
+    public string InvoiceFormat { get; set; } = "80mm"; // "80mm" | "a4"
+    public bool AutoPrintReceipt { get; set; } = false;
+    public bool AutoPrintKitchen { get; set; } = true;
+    public decimal DefaultDeliveryFee { get; set; } = 15m;
+    public string ReceiptFooterAr { get; set; } = "شكراً لزيارتكم — msoft";
+    public string ReceiptFooterEn { get; set; } = "Thank you for visiting — msoft";
+
+    // Security & Startup
+    public bool RequirePinOnStartup { get; set; } = true;
+    public int ActiveBranchId { get; set; } = 1;
+
+    // Server / Client & Database (SQL Server / LocalDB)
+    public string DeploymentMode { get; set; } = "server"; // "server" | "client"
+    public string RemoteServerUrl { get; set; } = "";
+    public int ServerPort { get; set; } = 5050;
+    public string DatabaseProvider { get; set; } = "SqlServer"; // "SqlServer" | "LocalFile"
+    public string SqlServerConnectionString { get; set; } =
+        @"Server=(localdb)\MSSQLLocalDB;Database=MsoftDb;Trusted_Connection=True;TrustServerCertificate=True;";
+
+    // Backup & Owner Summary
+    public bool AutoBackupEnabled { get; set; } = true;
+    public string AutoBackupDir { get; set; } = "";
+    public string LastBackupAt { get; set; } = "";
+    public string OwnerWhatsapp { get; set; } = "";
+}
+
+public sealed class User
+{
+    public int Id { get; set; }
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string Role { get; set; } = "cashier"; // admin | accountant | cashier | chef | waiter
+    public string PinHash { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public decimal MonthlySalary { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+}
+
+public sealed class AuthSession
+{
+    public string Token { get; set; } = "";
+    public int UserId { get; set; }
+    public string Role { get; set; } = "";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime ExpiresAtUtc { get; set; } = DateTime.UtcNow.AddDays(30);
+}
+
+public sealed class Account
+{
+    public string Code { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string Type { get; set; } = "asset"; // asset | liability | equity | revenue | expense
+    public string Subtype { get; set; } = "";
+    public bool IsSystem { get; set; } = true;
+}
+
+public sealed class JournalEntry
+{
+    public int Id { get; set; }
+    public string EntryNo { get; set; } = "";
+    public string EntryDate { get; set; } = "";
+    public string DescriptionAr { get; set; } = "";
+    public string DescriptionEn { get; set; } = "";
+    public string ReferenceType { get; set; } = "manual";
+    public string ReferenceId { get; set; } = "";
+    public int CreatedBy { get; set; } = 1;
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+    public List<JournalLine> Lines { get; set; } = new();
+}
+
+public sealed class JournalLine
+{
+    public string AccountCode { get; set; } = "";
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public string Memo { get; set; } = "";
+}
+
+public sealed class KitchenPrinter
+{
+    public int Id { get; set; }
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string HeaderTitleAr { get; set; } = "";
+    public string HeaderTitleEn { get; set; } = "";
+    public string DeviceName { get; set; } = "";
+    public string PaperWidth { get; set; } = "80mm"; // 80mm | 58mm
+    public int Copies { get; set; } = 1;
+    public bool AutoPrint { get; set; } = true;
+    public string Color { get; set; } = "#b45309";
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class MenuCategory
+{
+    public int Id { get; set; }
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string Color { get; set; } = "#b45309";
+    public int SortOrder { get; set; } = 10;
+    public int? KitchenPrinterId { get; set; }
+}
+
+public sealed class MenuItem
+{
+    public int Id { get; set; }
+    public int CategoryId { get; set; }
+    public string Sku { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public decimal Price { get; set; }
+    public bool IsAvailable { get; set; } = true;
+    public int? KitchenPrinterId { get; set; } // Optional per-item override
+}
+
+public sealed class DiningTable
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public int Seats { get; set; } = 4;
+    public string Status { get; set; } = "available"; // available | occupied | reserved
+    public int? ActiveOrderId { get; set; }
+    public string QrPin { get; set; } = "";
+}
+
+public sealed class Order
+{
+    public int Id { get; set; }
+    public string OrderNo { get; set; } = "";
+    public string OrderType { get; set; } = "takeaway"; // dine_in | takeaway | delivery
+    public int? TableId { get; set; }
+    public string TableCode { get; set; } = "";
+    public int? ShiftId { get; set; }
+    public int CashierId { get; set; } = 1;
+    public int BranchId { get; set; } = 1;
+    public int? CustomerId { get; set; }
+    public string CustomerName { get; set; } = "";
+    public string CustomerPhone { get; set; } = "";
+    public string CustomerAddress { get; set; } = "";
+    public string DeliveryProvider { get; set; } = "";
+
+    public string Status { get; set; } = "paid"; // open | paid | refunded | void
+    public string KitchenStatus { get; set; } = "pending"; // pending | preparing | ready | served
+
+    public decimal Subtotal { get; set; }       // Net amount excluding tax
+    public decimal DiscountAmount { get; set; } // Net discount
+    public decimal DeliveryFee { get; set; }
+    public bool TaxEnabled { get; set; } = true;
+    public bool TaxInclusive { get; set; } = true;
+    public decimal TaxRate { get; set; } = 15m;
+    public decimal TaxAmount { get; set; }
+    public decimal TotalAmount { get; set; }    // Grand total payable
+    public decimal CogsAmount { get; set; }
+
+    public string PaymentMethod { get; set; } = "cash"; // cash | card | split | delivery | credit | wallet
+    public decimal CashPaid { get; set; }
+    public decimal CardPaid { get; set; }
+    public decimal DeliveryPaid { get; set; }
+    public decimal CreditPaid { get; set; }
+    public decimal WalletPaid { get; set; }
+    public decimal ChangeGiven { get; set; }
+
+    // B2B Company Invoice & ZATCA Phase 1 QR ONLY
+    public bool IsB2bInvoice { get; set; }
+    public string BuyerCompanyName { get; set; } = "";
+    public string BuyerVatNumber { get; set; } = "";
+    public string ZatcaPhase1QrTlv { get; set; } = "";
+
+    public string Notes { get; set; } = "";
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+    public string? PaidAt { get; set; }
+    public List<OrderItem> Items { get; set; } = new();
+}
+
+public sealed class OrderItem
+{
+    public int Id { get; set; }
+    public int MenuItemId { get; set; }
+    public string ItemNameAr { get; set; } = "";
+    public string ItemNameEn { get; set; } = "";
+    public int Quantity { get; set; } = 1;
+    public decimal UnitPrice { get; set; }
+    public decimal UnitCost { get; set; }
+    public decimal LineTotal { get; set; }
+    public string Notes { get; set; } = "";
+    public int? StationId { get; set; }
+    public string StationNameAr { get; set; } = "";
+    public string StationHeaderAr { get; set; } = "";
+    public string StationDeviceName { get; set; } = "";
+    public string StationPaperWidth { get; set; } = "80mm";
+    public int StationCopies { get; set; } = 1;
+}
+
+public sealed class Shift
+{
+    public int Id { get; set; }
+    public string ShiftNo { get; set; } = "";
+    public int CashierId { get; set; } = 1;
+    public string CashierNameAr { get; set; } = "";
+    public string Status { get; set; } = "open"; // open | closed
+    public string OpenedAt { get; set; } = DateTime.UtcNow.ToString("O");
+    public string? ClosedAt { get; set; }
+    public decimal OpeningCash { get; set; }
+    public decimal TotalSales { get; set; }
+    public decimal CashSales { get; set; }
+    public decimal CardSales { get; set; }
+    public decimal DeliverySales { get; set; }
+    public decimal CreditSales { get; set; }
+    public decimal WalletSales { get; set; }
+    public decimal TotalVat { get; set; }
+    public decimal TotalDiscounts { get; set; }
+    public decimal TotalRefunds { get; set; }
+    public decimal CashExpenses { get; set; }
+    public int OrdersCount { get; set; }
+    public decimal ExpectedCash { get; set; }
+    public decimal? ActualCash { get; set; }
+    public decimal Variance { get; set; }
+    public string Notes { get; set; } = "";
+}
+
+public sealed class InventoryItem
+{
+    public int Id { get; set; }
+    public string Sku { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string Unit { get; set; } = "kg";
+    public decimal Quantity { get; set; }
+    public decimal AvgCost { get; set; }
+    public decimal ReorderLevel { get; set; } = 5m;
+}
+
+public sealed class RecipeLine
+{
+    public int MenuItemId { get; set; }
+    public int InventoryItemId { get; set; }
+    public decimal QuantityRequired { get; set; }
+}
+
+public sealed class Supplier
+{
+    public int Id { get; set; }
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public decimal Balance { get; set; }
+}
+
+public sealed class Purchase
+{
+    public int Id { get; set; }
+    public string InvoiceNo { get; set; } = "";
+    public int SupplierId { get; set; }
+    public string InvoiceDate { get; set; } = "";
+    public string PaymentStatus { get; set; } = "paid_cash"; // paid_cash | paid_bank | credit
+    public decimal Subtotal { get; set; }
+    public decimal TaxAmount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public string Notes { get; set; } = "";
+    public List<PurchaseItem> Items { get; set; } = new();
+}
+
+public sealed class PurchaseItem
+{
+    public int InventoryItemId { get; set; }
+    public string ItemNameAr { get; set; } = "";
+    public decimal Quantity { get; set; }
+    public decimal UnitCost { get; set; }
+    public decimal LineTotal { get; set; }
+}
+
+public sealed class Expense
+{
+    public int Id { get; set; }
+    public string ExpenseNo { get; set; } = "";
+    public string ExpenseDate { get; set; } = "";
+    public string CategoryCode { get; set; } = "5201";
+    public string DescriptionAr { get; set; } = "";
+    public decimal Amount { get; set; }
+    public decimal TaxAmount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public string PaymentSource { get; set; } = "cash"; // cash | bank
+    public int? ShiftId { get; set; }
+    public int BranchId { get; set; } = 1;
+}
+
+public sealed class Customer
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Address { get; set; } = "";
+    public decimal WalletBalance { get; set; }
+    public decimal CreditBalance { get; set; }
+    public int OrdersCount { get; set; }
+    public decimal TotalSpent { get; set; }
+}
+
+public sealed class CustomerFeedback
+{
+    public int Id { get; set; }
+    public int? OrderId { get; set; }
+    public string TableName { get; set; } = "";
+    public int Rating { get; set; } = 5;
+    public string Comment { get; set; } = "";
+    public string CustomerName { get; set; } = "";
+    public bool IsComplaint { get; set; }
+    public string Status { get; set; } = "new"; // new | resolved
+    public string ManagerNote { get; set; } = "";
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+}
+
+public sealed class Branch
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = "BR-01";
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public bool IsCentralKitchen { get; set; }
+    public bool IsMain { get; set; }
+    public string Address { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class BranchTransfer
+{
+    public int Id { get; set; }
+    public string TransferNo { get; set; } = "";
+    public int FromBranchId { get; set; }
+    public int ToBranchId { get; set; }
+    public int InventoryItemId { get; set; }
+    public string InventoryNameAr { get; set; } = "";
+    public decimal Quantity { get; set; }
+    public decimal TotalCost { get; set; }
+    public string Status { get; set; } = "completed";
+    public string Notes { get; set; } = "";
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+}
+
+public sealed class PayrollRun
+{
+    public int Id { get; set; }
+    public string RunNo { get; set; } = "";
+    public string MonthYm { get; set; } = "";
+    public decimal NetPaid { get; set; }
+    public string PaymentAccountCode { get; set; } = "1101";
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+}
+
+public sealed class DataSnapshot
+{
+    public int SchemaVersion { get; set; } = 1;
+    public AppSettings Settings { get; set; } = new();
+    public List<CountryTaxProfile> Countries { get; set; } = new();
+    public List<User> Users { get; set; } = new();
+    public List<AuthSession> Sessions { get; set; } = new();
+    public List<Account> Accounts { get; set; } = new();
+    public List<JournalEntry> JournalEntries { get; set; } = new();
+    public List<KitchenPrinter> KitchenPrinters { get; set; } = new();
+    public List<MenuCategory> Categories { get; set; } = new();
+    public List<MenuItem> MenuItems { get; set; } = new();
+    public List<DiningTable> Tables { get; set; } = new();
+    public List<Order> Orders { get; set; } = new();
+    public List<Shift> Shifts { get; set; } = new();
+    public List<InventoryItem> Inventory { get; set; } = new();
+    public List<RecipeLine> Recipes { get; set; } = new();
+    public List<Supplier> Suppliers { get; set; } = new();
+    public List<Purchase> Purchases { get; set; } = new();
+    public List<Expense> Expenses { get; set; } = new();
+    public List<Customer> Customers { get; set; } = new();
+    public List<CustomerFeedback> Feedback { get; set; } = new();
+    public List<Branch> Branches { get; set; } = new();
+    public List<BranchTransfer> BranchTransfers { get; set; } = new();
+    public List<PayrollRun> PayrollRuns { get; set; } = new();
+    public Dictionary<string, int> Sequences { get; set; } = new();
+}

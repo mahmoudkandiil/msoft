@@ -1,0 +1,597 @@
+// msoft (.NET 10) Frontend Core — API Client (Server/Client Mode), Auth, State, Router & Public QR/Queue
+(function () {
+  const state = {
+    token: localStorage.getItem('msoft_token') || '',
+    user: null,
+    serverUrl: (localStorage.getItem('msoft_server_url') || '').replace(/\/+$/, ''),
+    lang: localStorage.getItem('msoft_lang') || 'ar',
+    theme: localStorage.getItem('msoft_theme') || 'light',
+    view: 'pos',
+    settings: null,
+    network: null,
+    countries: [],
+    categories: [],
+    items: [],
+    tables: [],
+    printers: [],
+    customers: [],
+    currentShift: null,
+    pinBuffer: '',
+    posCart: [],
+    posOrderType: 'takeaway',
+    posTableId: null,
+    posCustomerId: null,
+    posDiscount: 0,
+    posCategoryId: 'all',
+    posSearch: '',
+    posActiveOpenOrderId: null,
+    posSubmitting: false,
+    lastOrderResult: null,
+  };
+
+  function getApiBase() {
+    return state.serverUrl ? state.serverUrl : '';
+  }
+
+  async function api(path, options = {}) {
+    const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+    if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+
+    const res = await fetch(`${getApiBase()}${path}`, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body !== undefined ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
+    });
+
+    if (res.status === 401 && !path.startsWith('/api/auth/')) {
+      state.token = '';
+      state.user = null;
+      localStorage.removeItem('msoft_token');
+      render();
+      throw new Error('انتهت الجلسة — يرجى تسجيل الدخول مجدداً');
+    }
+
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await res.json() : await res.text();
+    if (!res.ok) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  function toast(msg, type = 'info') {
+    const root = document.getElementById('toast-root');
+    if (!root) return;
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmt(num) {
+    const v = Number(num || 0);
+    const sym = state.settings
+      ? (state.lang === 'ar' ? state.settings.currencySymbolAr : state.settings.currencySymbolEn)
+      : 'ر.س';
+    return `${v.toFixed(2)} ${sym}`;
+  }
+
+  function calcTaxPreview(enteredAmount) {
+    const s = state.settings || { taxEnabled: true, taxInclusive: true, taxRate: 15 };
+    const amt = Math.max(0, Math.round(Number(enteredAmount || 0) * 100) / 100);
+    if (!s.taxEnabled || Number(s.taxRate) <= 0) {
+      return { net: amt, tax: 0, total: amt, rate: 0, enabled: false, inclusive: !!s.taxInclusive };
+    }
+    const rate = Number(s.taxRate);
+    if (s.taxInclusive) {
+      const net = Math.round((amt / (1 + rate / 100)) * 100) / 100;
+      const tax = Math.round((amt - net) * 100) / 100;
+      return { net, tax, total: amt, rate, enabled: true, inclusive: true };
+    }
+    const tax = Math.round(amt * (rate / 100) * 100) / 100;
+    const total = Math.round((amt + tax) * 100) / 100;
+    return { net: amt, tax, total, rate, enabled: true, inclusive: false };
+  }
+
+  function openModal(title, bodyHtml, wide = false) {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `
+      <div class="modal-backdrop" id="msoft-modal-backdrop">
+        <div class="modal-box ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+          <div class="modal-head">
+            <h3>${esc(title)}</h3>
+            <button class="btn btn-sm" id="msoft-modal-close">✕</button>
+          </div>
+          <div id="msoft-modal-body">${bodyHtml}</div>
+        </div>
+      </div>`;
+    document.getElementById('msoft-modal-close').onclick = closeModal;
+    document.getElementById('msoft-modal-backdrop').onclick = (e) => {
+      if (e.target.id === 'msoft-modal-backdrop') closeModal();
+    };
+  }
+
+  function closeModal() {
+    const root = document.getElementById('modal-root');
+    if (root) root.innerHTML = '';
+  }
+
+  function applyThemeAndLang() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.documentElement.lang = state.lang;
+    document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+  }
+
+  async function refreshCoreData() {
+    const [settings, network, countries, menu, tables, printers, customers, shiftRes] = await Promise.all([
+      api('/api/settings'),
+      api('/api/network-info'),
+      api('/api/countries'),
+      api('/api/menu'),
+      api('/api/tables'),
+      api('/api/kitchen-printers'),
+      api('/api/customers'),
+      api('/api/shifts/current'),
+    ]);
+    state.settings = settings;
+    state.network = network;
+    state.countries = countries;
+    state.categories = menu.categories || [];
+    state.items = menu.items || [];
+    state.tables = tables || [];
+    state.printers = printers || [];
+    state.customers = customers || [];
+    state.currentShift = shiftRes.shift || null;
+  }
+
+  async function init() {
+    applyThemeAndLang();
+
+    // Check public display modes (?qr=T1 or ?display=queue)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('qr')) {
+      return renderPublicQrMenu(params.get('qr'));
+    }
+    if (params.get('display') === 'queue') {
+      return renderPublicQueueScreen();
+    }
+
+    try {
+      state.network = await api('/api/network-info');
+    } catch { }
+
+    if (state.token) {
+      try {
+        const me = await api('/api/auth/me');
+        state.user = me.user;
+        await refreshCoreData();
+      } catch {
+        state.token = '';
+        state.user = null;
+        localStorage.removeItem('msoft_token');
+      }
+    }
+    render();
+  }
+
+  async function loginWithPin(pin) {
+    try {
+      const res = await api('/api/auth/login', { method: 'POST', body: { pin } });
+      state.token = res.token;
+      state.user = res.user;
+      state.pinBuffer = '';
+      localStorage.setItem('msoft_token', res.token);
+      await refreshCoreData();
+      toast(`مرحباً ${res.user.nameAr} — msoft`, 'success');
+      render();
+    } catch (err) {
+      state.pinBuffer = '';
+      toast(err.message || 'رمز PIN غير صحيح', 'error');
+      render();
+    }
+  }
+
+  async function logout() {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch { }
+    state.token = '';
+    state.user = null;
+    localStorage.removeItem('msoft_token');
+    render();
+  }
+
+  function renderLogin() {
+    const root = document.getElementById('app-root');
+    const dots = [0, 1, 2, 3].map(i => `<span class="pin-dot ${i < state.pinBuffer.length ? 'filled' : ''}"></span>`).join('');
+    root.innerHTML = `
+      <div class="login-shell">
+        <div class="login-card">
+          <img src="assets/logo.png" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <div class="brand-title">msoft</div>
+          <div class="brand-sub">نظام إدارة ومحاسبة المطاعم — .NET 10 & SQL Server</div>
+          ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">وضع الجهاز الفرعي (Client): ${esc(state.serverUrl)}</div>` : ''}
+          <div class="pin-dots">${dots}</div>
+          <input id="pin-text-input" class="input" type="password" inputmode="numeric" placeholder="أدخل رمز PIN (المدير الافتراضي: 1234)" value="${esc(state.pinBuffer)}" style="text-align:center;font-size:1.1rem;letter-spacing:0.25em" />
+          <div class="pin-pad">
+            ${['1','2','3','4','5','6','7','8','9'].map(n => `<button class="pin-key" data-pin="${n}">${n}</button>`).join('')}
+            <button class="pin-key" id="pin-clear">مسح</button>
+            <button class="pin-key" data-pin="0">0</button>
+            <button class="pin-key primary" id="pin-submit">دخول</button>
+          </div>
+          <div class="client-box">
+            <div style="font-size:0.8rem;font-weight:700;color:var(--text-muted);margin-bottom:6px">
+              اتصال سيرفر / كلاينت (اختياري لأجهزة الكاشير الفرعية)
+            </div>
+            <div style="display:flex;gap:6px">
+              <input id="client-url-input" class="input" placeholder="مثال: http://192.168.1.10:5050 (فارغ = السيرفر المحلي)" value="${esc(state.serverUrl)}" />
+              <button class="btn btn-sm" id="btn-save-client-url">ربط</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    const pinInput = document.getElementById('pin-text-input');
+    pinInput.addEventListener('input', (e) => {
+      state.pinBuffer = e.target.value;
+    });
+    pinInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loginWithPin(state.pinBuffer);
+    });
+    root.querySelectorAll('[data-pin]').forEach(btn => {
+      btn.onclick = () => {
+        if (state.pinBuffer.length < 8) {
+          state.pinBuffer += btn.dataset.pin;
+          renderLogin();
+          if (state.pinBuffer.length === 4) loginWithPin(state.pinBuffer);
+        }
+      };
+    });
+    document.getElementById('pin-clear').onclick = () => { state.pinBuffer = ''; renderLogin(); };
+    document.getElementById('pin-submit').onclick = () => loginWithPin(state.pinBuffer);
+    document.getElementById('btn-save-client-url').onclick = async () => {
+      const val = document.getElementById('client-url-input').value.trim().replace(/\/+$/, '');
+      if (val) {
+        try {
+          const r = await fetch(`${val}/api/health`);
+          if (!r.ok) throw new Error('تعذر الوصول للسيرفر');
+          localStorage.setItem('msoft_server_url', val);
+          state.serverUrl = val;
+          toast(`تم الاتصال بسيرفر msoft: ${val}`, 'success');
+        } catch (err) {
+          toast(`فشل الاتصال بـ ${val}: ${err.message}`, 'error');
+          return;
+        }
+      } else {
+        localStorage.removeItem('msoft_server_url');
+        state.serverUrl = '';
+        toast('تم التبديل للسيرفر المحلي', 'success');
+      }
+      renderLogin();
+    };
+  }
+
+  function render() {
+    applyThemeAndLang();
+    if (!state.user) return renderLogin();
+
+    const s = state.settings || {};
+    const taxBadge = !s.taxEnabled || Number(s.taxRate) <= 0
+      ? 'بدون ضريبة 0%'
+      : `${s.taxRate}% • ${s.taxInclusive ? 'شامل الضريبة' : 'غير شامل الضريبة'}`;
+    const modeLabel = state.serverUrl
+      ? `Client → ${state.serverUrl}`
+      : (s.deploymentMode === 'client' ? 'وضع الكلاينت' : `Server • ${state.network?.primaryServerUrl || ':5050'}`);
+
+    const navGroups = [
+      {
+        title: 'نقطة البيع والعمليات',
+        items: [
+          { id: 'pos', label: 'نقطة البيع (POS)', icon: '🧾' },
+          { id: 'tables', label: 'الطاولات المفتوحة', icon: '🍽️' },
+          { id: 'kds', label: 'شاشة المطبخ (KDS)', icon: '🔥' },
+          { id: 'orders', label: 'سجل الفواتير', icon: '📑' },
+          { id: 'shifts', label: 'الورديات وتقرير Z', icon: '⏱️' },
+        ]
+      },
+      {
+        title: 'الإدارة والمخزون',
+        items: [
+          { id: 'dashboard', label: 'لوحة القيادة', icon: '📊' },
+          { id: 'menu', label: 'قائمة الأصناف والمنيو', icon: '🍔' },
+          { id: 'inventory', label: 'المخزون والوصفات', icon: '📦' },
+          { id: 'purchases', label: 'المشتريات والموردون', icon: '🚚' },
+          { id: 'expenses', label: 'المصروفات', icon: '💸' },
+          { id: 'customers', label: 'العملاء والمحافظ', icon: '👥' },
+        ]
+      },
+      {
+        title: 'المحاسبة والفروع والنظام',
+        items: [
+          { id: 'accounting', label: 'المحاسبة والتقارير المالية', icon: '⚖️' },
+          { id: 'branches', label: 'الفروع والمطبخ المركزي', icon: '🏢' },
+          { id: 'hr', label: 'الرواتب وتقييمات الضيوف', icon: '⭐' },
+          { id: 'settings', label: 'الإعدادات والدول والسيرفر', icon: '⚙️' },
+        ]
+      }
+    ];
+
+    const root = document.getElementById('app-root');
+    root.innerHTML = `
+      <div class="app-shell">
+        <aside class="sidebar">
+          <div class="sidebar-header">
+            <img src="assets/logo.png" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <div>
+              <div class="sidebar-brand">msoft</div>
+              <div class="sidebar-ver">.NET 10 • SQL Server ERP</div>
+            </div>
+          </div>
+          <nav class="sidebar-nav">
+            ${navGroups.map(g => `
+              <div class="nav-section">${g.title}</div>
+              ${g.items.map(it => `
+                <button class="nav-item ${state.view === it.id ? 'active' : ''}" data-view="${it.id}">
+                  <span>${it.icon}</span><span>${it.label}</span>
+                </button>`).join('')}
+            `).join('')}
+          </nav>
+          <div class="sidebar-footer">
+            <div>
+              <div style="font-weight:700;font-size:0.86rem">${esc(state.user.nameAr)}</div>
+              <div style="font-size:0.74rem;color:var(--sidebar-muted)">${esc(state.user.role)}</div>
+            </div>
+            <button class="btn btn-sm" id="btn-logout">خروج</button>
+          </div>
+        </aside>
+
+        <div class="main-area">
+          <header class="topbar">
+            <div class="topbar-group">
+              <span class="badge ${state.currentShift ? 'badge-success' : 'badge-danger'}" id="topbar-shift-badge" style="cursor:pointer">
+                ${state.currentShift ? `🟢 وردية مفتوحة: ${esc(state.currentShift.shiftNo)}` : '🔴 لا توجد وردية مفتوحة — افتح وردية'}
+              </span>
+              <span class="badge badge-primary">${esc(s.countryCode || 'SA')} • ${esc(taxBadge)}</span>
+              <span class="badge badge-accent">${esc(modeLabel)}</span>
+            </div>
+            <div class="topbar-group">
+              <a class="btn btn-sm" href="?display=queue" target="_blank">📺 شاشة الانتظار</a>
+              <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? '☀️ نهاري' : '🌙 ليلي'}</button>
+              <button class="btn btn-sm" id="btn-toggle-lang">${state.lang === 'ar' ? 'EN' : 'عربي'}</button>
+            </div>
+          </header>
+
+          <main id="view-host" class="page-content ${state.view === 'pos' ? 'pos-mode' : ''}"></main>
+        </div>
+      </div>`;
+
+    root.querySelectorAll('[data-view]').forEach(btn => {
+      btn.onclick = () => {
+        state.view = btn.dataset.view;
+        render();
+      };
+    });
+    document.getElementById('btn-logout').onclick = logout;
+    document.getElementById('btn-toggle-theme').onclick = () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('msoft_theme', state.theme);
+      render();
+    };
+    document.getElementById('btn-toggle-lang').onclick = () => {
+      state.lang = state.lang === 'ar' ? 'en' : 'ar';
+      localStorage.setItem('msoft_lang', state.lang);
+      render();
+    };
+    document.getElementById('topbar-shift-badge').onclick = () => {
+      state.view = 'shifts';
+      render();
+    };
+
+    const host = document.getElementById('view-host');
+    const views = window.MsoftViews || {};
+    if (views[state.view]) {
+      views[state.view](host);
+    } else {
+      host.innerHTML = `<div class="card">جاري التحميل...</div>`;
+    }
+  }
+
+  // ==================== PUBLIC QR SELF-ORDER MENU (?qr=T1) ====================
+  async function renderPublicQrMenu(tableCode) {
+    const root = document.getElementById('app-root');
+    try {
+      const data = await api('/api/public/menu');
+      const cart = [];
+      const draw = () => {
+        const total = cart.reduce((acc, x) => acc + x.price * x.qty, 0);
+        root.innerHTML = `
+          <div style="max-width:640px;margin:0 auto;padding:18px">
+            <div class="card" style="margin-bottom:14px;text-align:center">
+              <div class="brand-title">${esc(data.businessNameAr || 'msoft')}</div>
+              <div class="badge badge-primary" style="margin-top:6px">طلب ذاتي عبر QR — طاولة ${esc(tableCode)}</div>
+            </div>
+            <div class="grid-2" style="margin-bottom:16px">
+              ${data.items.map(it => `
+                <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center">
+                  <div>
+                    <div style="font-weight:700">${esc(it.nameAr)}</div>
+                    <div style="color:var(--primary);font-weight:800">${it.price.toFixed(2)} ${esc(data.currencySymbolAr)}</div>
+                  </div>
+                  <button class="btn btn-primary btn-sm" data-add="${it.id}">+ إضافة</button>
+                </div>`).join('')}
+            </div>
+            <div class="card" style="margin-bottom:14px">
+              <div style="font-weight:800;margin-bottom:8px">سلة طلبك (${cart.reduce((a,b)=>a+b.qty,0)} صنف) — ${total.toFixed(2)} ${esc(data.currencySymbolAr)}</div>
+              <button class="btn btn-success btn-lg" style="width:100%" id="btn-qr-send" ${cart.length === 0 ? 'disabled' : ''}>إرسال الطلب للمطبخ الآن</button>
+            </div>
+            <div class="card">
+              <div style="font-weight:800;margin-bottom:8px">⭐ قيّم تجربتك معنا</div>
+              <div style="display:flex;gap:8px;margin-bottom:8px">
+                <select id="qr-rating" class="select">
+                  <option value="5">⭐⭐⭐⭐⭐ ممتاز (5)</option>
+                  <option value="4">⭐⭐⭐⭐ جيد جداً (4)</option>
+                  <option value="3">⭐⭐⭐ جيد (3)</option>
+                  <option value="2">⭐⭐ يحتاج تحسين (2)</option>
+                  <option value="1">⭐ ضعيف (1)</option>
+                </select>
+              </div>
+              <input id="qr-comment" class="input" placeholder="ملاحظتك السريعة..." style="margin-bottom:8px" />
+              <button class="btn btn-primary" id="btn-qr-fb" style="width:100%">إرسال التقييم</button>
+            </div>
+          </div>`;
+        root.querySelectorAll('[data-add]').forEach(b => {
+          b.onclick = () => {
+            const it = data.items.find(x => x.id === Number(b.dataset.add));
+            const ex = cart.find(x => x.id === it.id);
+            if (ex) ex.qty++; else cart.push({ id: it.id, nameAr: it.nameAr, price: it.price, qty: 1 });
+            draw();
+          };
+        });
+        document.getElementById('btn-qr-send').onclick = async () => {
+          try {
+            await api('/api/public/qr-order', {
+              method: 'POST',
+              body: { tableCode, items: cart.map(c => ({ menuItemId: c.id, quantity: c.qty })) }
+            });
+            cart.length = 0;
+            toast('تم إرسال طلبك للمطبخ بنجاح!', 'success');
+            draw();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+        document.getElementById('btn-qr-fb').onclick = async () => {
+          try {
+            await api('/api/public/feedback', {
+              method: 'POST',
+              body: { tableName: tableCode, rating: Number(document.getElementById('qr-rating').value), comment: document.getElementById('qr-comment').value }
+            });
+            toast('شكراً لتقييمك!', 'success');
+            document.getElementById('qr-comment').value = '';
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      };
+      draw();
+    } catch (e) {
+      root.innerHTML = `<div class="card" style="margin:24px">تعذر تحميل المنيو: ${esc(e.message)}</div>`;
+    }
+  }
+
+  // ==================== PUBLIC PICKUP QUEUE TV (?display=queue) ====================
+  async function renderPublicQueueScreen() {
+    const root = document.getElementById('app-root');
+    const load = async () => {
+      try {
+        const q = await api('/api/public/queue');
+        root.innerHTML = `
+          <div style="min-height:100vh;padding:24px;background:#11100f;color:#fff">
+            <div style="text-align:center;margin-bottom:24px">
+              <h1 style="color:#ea580c;font-size:2.2rem">${esc(q.businessNameAr || 'msoft')} — شاشة استلام الطلبات</h1>
+            </div>
+            <div class="grid-2">
+              <div class="card" style="background:#1c1917;border-color:#2f2b27">
+                <h2 style="color:#f59e0b;margin-bottom:14px">⏳ قيد التحضير</h2>
+                <div style="display:flex;flex-wrap:wrap;gap:12px">
+                  ${q.preparing.length ? q.preparing.map(o => `<div class="badge badge-warning" style="font-size:1.3rem;padding:12px 18px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">لا توجد طلبات قيد التحضير</div>'}
+                </div>
+              </div>
+              <div class="card" style="background:#1c1917;border-color:#2f2b27">
+                <h2 style="color:#22c55e;margin-bottom:14px">✅ جاهز للاستلام</h2>
+                <div style="display:flex;flex-wrap:wrap;gap:12px">
+                  ${q.ready.length ? q.ready.map(o => `<div class="badge badge-success" style="font-size:1.5rem;padding:14px 22px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">لا توجد طلبات جاهزة حالياً</div>'}
+                </div>
+              </div>
+            </div>
+          </div>`;
+      } catch { }
+    };
+    await load();
+    setInterval(load, 5000);
+  }
+
+  function showReceiptModal(orderResult) {
+    const order = orderResult.order || orderResult;
+    const tickets = orderResult.kitchenTickets || [];
+    const s = state.settings || {};
+    const taxLabel = !order.taxEnabled
+      ? 'بدون ضريبة (0%)'
+      : `${s.taxNameAr || 'الضريبة'} (${order.taxRate}% • ${order.taxInclusive ? 'شامل' : 'غير شامل'})`;
+
+    const html = `
+      <div class="receipt-paper" id="msoft-printable-receipt">
+        <div style="text-align:center;font-weight:800;font-size:1.1rem">${esc(s.businessNameAr || 'msoft')}</div>
+        <div style="text-align:center;font-size:0.78rem">${esc(s.addressAr || '')} | ${esc(s.phone || '')}</div>
+        ${s.vatNumber ? `<div style="text-align:center;font-size:0.76rem">الرقم الضريبي: ${esc(s.vatNumber)}</div>` : ''}
+        <hr style="margin:8px 0" />
+        <div>رقم الفاتورة: <b>${esc(order.orderNo)}</b></div>
+        <div>النوع: ${esc(order.orderType)} ${order.tableCode ? `| طاولة: ${esc(order.tableCode)}` : ''}</div>
+        <div>الحالة: <b>${esc(order.status)}</b> | الدفع: ${esc(order.paymentMethod)}</div>
+        ${order.isB2bInvoice ? `<div>فاتورة شركات (B2B): ${esc(order.buyerCompanyName)} | ضريبي: ${esc(order.buyerVatNumber)}</div>` : ''}
+        <hr style="margin:8px 0" />
+        ${(order.items || []).map(i => `
+          <div style="display:flex;justify-content:space-between">
+            <span>${i.quantity} × ${esc(i.itemNameAr)}</span>
+            <span>${fmt(i.lineTotal)}</span>
+          </div>`).join('')}
+        <hr style="margin:8px 0" />
+        <div style="display:flex;justify-content:space-between"><span>صافي قبل الضريبة:</span><span>${fmt(order.subtotal)}</span></div>
+        ${order.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between"><span>الخصم:</span><span>-${fmt(order.discountAmount)}</span></div>` : ''}
+        ${order.deliveryFee > 0 ? `<div style="display:flex;justify-content:space-between"><span>التوصيل:</span><span>${fmt(order.deliveryFee)}</span></div>` : ''}
+        <div style="display:flex;justify-content:space-between"><span>${esc(taxLabel)}:</span><span>${fmt(order.taxAmount)}</span></div>
+        <div style="display:flex;justify-content:space-between;font-weight:800;font-size:1.05rem;margin-top:4px">
+          <span>الإجمالي النهائي:</span><span>${fmt(order.totalAmount)}</span>
+        </div>
+        ${order.changeGiven > 0 ? `<div style="display:flex;justify-content:space-between"><span>المتبقي للعميل:</span><span>${fmt(order.changeGiven)}</span></div>` : ''}
+        ${order.zatcaPhase1QrTlv ? `
+          <div style="margin-top:10px;padding:8px;border:1px solid #ccc;text-align:center;font-size:0.72rem;word-break:break-all">
+            <b>ZATCA Phase 1 QR (TLV)</b><br/>${esc(order.zatcaPhase1QrTlv)}
+          </div>` : ''}
+        <div style="text-align:center;margin-top:8px;font-size:0.78rem">${esc(s.receiptFooterAr || 'شكراً لزيارتكم — msoft')}</div>
+      </div>
+
+      ${tickets.length ? `
+        <div style="margin-top:12px">
+          <div style="font-weight:800;margin-bottom:6px">🖨️ بونات المطبخ الموزعة على الطابعات الفرعية (${tickets.length}):</div>
+          <div class="grid-2">
+            ${tickets.map(tk => `
+              <div class="receipt-paper" style="font-size:0.8rem">
+                <div style="font-weight:800;text-align:center">${esc(tk.stationHeaderAr || tk.stationNameAr)}</div>
+                <div style="text-align:center;font-size:0.72rem">${esc(tk.paperWidth)} • نسخ: ${tk.copies}</div>
+                <hr style="margin:6px 0"/>
+                ${tk.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(i.itemNameAr)}</div>`).join('')}
+              </div>`).join('')}
+          </div>
+        </div>` : ''}
+
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <button class="btn" onclick="window.print()">🖨️ طباعة</button>
+        <button class="btn btn-primary" id="btn-receipt-done">إغلاق وفاتورة جديدة</button>
+      </div>`;
+
+    openModal(`فاتورة ${order.orderNo}`, html, tickets.length > 0);
+    const doneBtn = document.getElementById('btn-receipt-done');
+    if (doneBtn) doneBtn.onclick = closeModal;
+  }
+
+  window.MsoftApp = {
+    state,
+    api,
+    toast,
+    esc,
+    fmt,
+    calcTaxPreview,
+    openModal,
+    closeModal,
+    refreshCoreData,
+    render,
+    showReceiptModal,
+    init,
+  };
+  window.MsoftViews = window.MsoftViews || {};
+})();

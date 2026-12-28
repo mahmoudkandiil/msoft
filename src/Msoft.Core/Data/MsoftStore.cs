@@ -1,0 +1,388 @@
+using System.Text.Json;
+using Msoft.Core.Models;
+using Msoft.Core.Services;
+
+namespace Msoft.Core.Data;
+
+/// <summary>
+/// Thread-safe transactional persistence store for msoft.
+/// Uses SQL Server / LocalDB when configured and available (Windows / EnableSqlServer=true),
+/// with an automatic atomic local JSON store fallback (data/msoft-data.json) for zero-downtime operation.
+/// </summary>
+public sealed class MsoftStore
+{
+    private readonly object _sync = new();
+    private readonly string _dataFilePath;
+    private DataSnapshot _state;
+    private string _activeProvider = "LocalFile";
+    private string? _lastSqlError;
+
+    public static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true,
+    };
+
+    public MsoftStore(string dataDir, string? defaultSqlConnectionString = null, string? defaultProvider = null)
+    {
+        Directory.CreateDirectory(dataDir);
+        _dataFilePath = Path.Combine(dataDir, "msoft-data.json");
+        _state = LoadInitialState(defaultSqlConnectionString, defaultProvider);
+        SaveLocked();
+    }
+
+    public string DataFilePath => _dataFilePath;
+    public string ActiveProvider => _activeProvider;
+    public string? LastSqlError => _lastSqlError;
+
+    public T Read<T>(Func<DataSnapshot, T> reader)
+    {
+        lock (_sync)
+        {
+            return reader(_state);
+        }
+    }
+
+    public T Write<T>(Func<DataSnapshot, T> mutator)
+    {
+        lock (_sync)
+        {
+            var backupJson = JsonSerializer.Serialize(_state, JsonOptions);
+            try
+            {
+                var result = mutator(_state);
+                SaveLocked();
+                return result;
+            }
+            catch
+            {
+                // Full atomic rollback on any business or persistence exception
+                _state = JsonSerializer.Deserialize<DataSnapshot>(backupJson, JsonOptions) ?? _state;
+                throw;
+            }
+        }
+    }
+
+    public void Write(Action<DataSnapshot> mutator)
+    {
+        Write(s =>
+        {
+            mutator(s);
+            return true;
+        });
+    }
+
+    public string ExportSnapshotJson()
+    {
+        lock (_sync)
+        {
+            return JsonSerializer.Serialize(_state, JsonOptions);
+        }
+    }
+
+    public void RestoreSnapshotJson(string json)
+    {
+        var parsed = JsonSerializer.Deserialize<DataSnapshot>(json, JsonOptions)
+            ?? throw new InvalidOperationException("ملف النسخة الاحتياطية غير صالح / Invalid backup JSON");
+
+        if (parsed.Users.Count == 0 || parsed.Accounts.Count == 0)
+            throw new InvalidOperationException("ملف النسخة الاحتياطية ناقص (لا يحتوي مستخدمين أو حسابات)");
+
+        EnsureDefaults(parsed);
+
+        lock (_sync)
+        {
+            _state = parsed;
+            SaveLocked();
+        }
+    }
+
+    public static int NextId(DataSnapshot s, string key)
+    {
+        s.Sequences.TryGetValue(key, out var current);
+        current++;
+        s.Sequences[key] = current;
+        return current;
+    }
+
+    private DataSnapshot LoadInitialState(string? defaultSqlCs, string? defaultProvider)
+    {
+        DataSnapshot? loaded = null;
+
+        // 1. Try local file first to pick up any user-configured SQL Server connection string
+        if (File.Exists(_dataFilePath))
+        {
+            try
+            {
+                var raw = File.ReadAllText(_dataFilePath);
+                loaded = JsonSerializer.Deserialize<DataSnapshot>(raw, JsonOptions);
+            }
+            catch
+            {
+                loaded = null;
+            }
+        }
+
+        var cs = loaded?.Settings.SqlServerConnectionString;
+        if (string.IsNullOrWhiteSpace(cs)) cs = defaultSqlCs;
+        var provider = loaded?.Settings.DatabaseProvider;
+        if (string.IsNullOrWhiteSpace(provider)) provider = defaultProvider ?? "SqlServer";
+
+        // 2. If SQL Server is compiled and configured, prefer SQL Server snapshot when present
+        if (SqlServerSyncProvider.IsSqlServerDriverCompiled
+            && provider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(cs))
+        {
+            var sqlSnap = SqlServerSyncProvider.TryLoadFromSqlServer(cs, out var sqlErr);
+            if (sqlSnap is not null)
+            {
+                loaded = sqlSnap;
+                _activeProvider = "SqlServer";
+                _lastSqlError = null;
+            }
+            else if (sqlErr is null)
+            {
+                _activeProvider = "SqlServer";
+            }
+            else
+            {
+                _activeProvider = "LocalFile";
+                _lastSqlError = sqlErr;
+            }
+        }
+
+        if (loaded is null)
+        {
+            loaded = CreateSeedSnapshot(defaultSqlCs, defaultProvider);
+        }
+
+        EnsureDefaults(loaded);
+        return loaded;
+    }
+
+    private void SaveLocked()
+    {
+        var tmp = _dataFilePath + ".tmp";
+        var json = JsonSerializer.Serialize(_state, JsonOptions);
+        File.WriteAllText(tmp, json);
+        File.Move(tmp, _dataFilePath, overwrite: true);
+
+        if (SqlServerSyncProvider.IsSqlServerDriverCompiled
+            && _state.Settings.DatabaseProvider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(_state.Settings.SqlServerConnectionString))
+        {
+            if (SqlServerSyncProvider.TrySaveToSqlServer(_state.Settings.SqlServerConnectionString, _state, out var err))
+            {
+                _activeProvider = "SqlServer";
+                _lastSqlError = null;
+            }
+            else
+            {
+                _activeProvider = "LocalFile";
+                _lastSqlError = err;
+            }
+        }
+        else
+        {
+            _activeProvider = "LocalFile";
+        }
+    }
+
+    private static void EnsureDefaults(DataSnapshot s)
+    {
+        if (s.Countries.Count == 0)
+            s.Countries = CountryCatalog.CreateDefaultCountries();
+
+        if (string.IsNullOrWhiteSpace(s.Settings.AppBrand))
+            s.Settings.AppBrand = "msoft";
+
+        if (s.Branches.Count == 0)
+        {
+            s.Branches.Add(new Branch
+            {
+                Id = 1,
+                Code = "BR-01",
+                NameAr = "الفرع الرئيسي — msoft",
+                NameEn = "Main Branch — msoft",
+                IsMain = true,
+                IsCentralKitchen = true,
+                Address = s.Settings.AddressAr,
+                Phone = s.Settings.Phone,
+                IsActive = true
+            });
+            s.Sequences["branch"] = Math.Max(s.Sequences.GetValueOrDefault("branch"), 1);
+        }
+    }
+
+    private static DataSnapshot CreateSeedSnapshot(string? defaultSqlCs, string? defaultProvider)
+    {
+        var s = new DataSnapshot
+        {
+            SchemaVersion = 1,
+            Settings = new AppSettings
+            {
+                DatabaseProvider = string.IsNullOrWhiteSpace(defaultProvider) ? "SqlServer" : defaultProvider,
+                SqlServerConnectionString = string.IsNullOrWhiteSpace(defaultSqlCs)
+                    ? @"Server=(localdb)\MSSQLLocalDB;Database=MsoftDb;Trusted_Connection=True;TrustServerCertificate=True;"
+                    : defaultSqlCs,
+            },
+            Countries = CountryCatalog.CreateDefaultCountries(),
+        };
+
+        // Users (PBKDF2-SHA256 hashed PINs: Admin 1234, Cashier 2222, Accountant 3333)
+        s.Users.AddRange(new[]
+        {
+            new User { Id = 1, NameAr = "المدير العام", NameEn = "General Manager", Role = "admin", PinHash = AuthService.HashPin("1234"), Phone = "0500000001", MonthlySalary = 8000m, IsActive = true },
+            new User { Id = 2, NameAr = "كاشير الصالة", NameEn = "POS Cashier", Role = "cashier", PinHash = AuthService.HashPin("2222"), Phone = "0500000002", MonthlySalary = 4500m, IsActive = true },
+            new User { Id = 3, NameAr = "المحاسب", NameEn = "Accountant", Role = "accountant", PinHash = AuthService.HashPin("3333"), Phone = "0500000003", MonthlySalary = 6000m, IsActive = true },
+        });
+        s.Sequences["user"] = 3;
+
+        // Branches
+        s.Branches.Add(new Branch
+        {
+            Id = 1,
+            Code = "BR-01",
+            NameAr = "الفرع الرئيسي — msoft",
+            NameEn = "Main Branch — msoft",
+            IsMain = true,
+            IsCentralKitchen = true,
+            Address = s.Settings.AddressAr,
+            Phone = s.Settings.Phone,
+            IsActive = true
+        });
+        s.Sequences["branch"] = 1;
+
+        // Chart of Accounts (Standard Restaurant Double-Entry GL)
+        s.Accounts.AddRange(new[]
+        {
+            new Account { Code = "1101", NameAr = "الصندوق النقدي", NameEn = "Cash on Hand", Type = "asset", Subtype = "current_asset" },
+            new Account { Code = "1102", NameAr = "البنك / الشبكة والبطاقات", NameEn = "Bank & Card Settlements", Type = "asset", Subtype = "current_asset" },
+            new Account { Code = "1103", NameAr = "ذمم عملاء وتطبيقات التوصيل", NameEn = "Accounts Receivable & Delivery Apps", Type = "asset", Subtype = "current_asset" },
+            new Account { Code = "1105", NameAr = "مخزون الخامات والمواد", NameEn = "Food & Beverage Inventory", Type = "asset", Subtype = "current_asset" },
+            new Account { Code = "1106", NameAr = "ضريبة المدخلات القابلة للاسترداد", NameEn = "Input Tax Receivable", Type = "asset", Subtype = "current_asset" },
+            new Account { Code = "1201", NameAr = "معدات وتجهيزات المطعم", NameEn = "Kitchen & POS Equipment", Type = "asset", Subtype = "fixed_asset" },
+            new Account { Code = "2101", NameAr = "ذمم الموردين", NameEn = "Accounts Payable", Type = "liability", Subtype = "current_liability" },
+            new Account { Code = "2102", NameAr = "ضريبة المخرجات المستحقة", NameEn = "Output Tax Payable", Type = "liability", Subtype = "current_liability" },
+            new Account { Code = "2103", NameAr = "أرصدة محافظ العملاء (دفعات مقدمة)", NameEn = "Customer Wallet Liabilities", Type = "liability", Subtype = "current_liability" },
+            new Account { Code = "2105", NameAr = "رواتب ومستحقات الموظفين", NameEn = "Accrued Salaries", Type = "liability", Subtype = "current_liability" },
+            new Account { Code = "3101", NameAr = "رأس المال والأرباح المبقاة", NameEn = "Owner Equity & Retained Earnings", Type = "equity", Subtype = "equity" },
+            new Account { Code = "4101", NameAr = "إيرادات مبيعات الصالة", NameEn = "Dine-in Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
+            new Account { Code = "4102", NameAr = "إيرادات مبيعات السفري", NameEn = "Takeaway Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
+            new Account { Code = "4103", NameAr = "إيرادات مبيعات التوصيل", NameEn = "Delivery Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
+            new Account { Code = "4104", NameAr = "إيرادات رسوم التوصيل", NameEn = "Delivery Fee Revenue", Type = "revenue", Subtype = "operating_revenue" },
+            new Account { Code = "4190", NameAr = "خصومات ومردودات المبيعات", NameEn = "Sales Discounts & Returns", Type = "revenue", Subtype = "contra_revenue" },
+            new Account { Code = "5101", NameAr = "تكلفة البضاعة المباعة (COGS)", NameEn = "Cost of Goods Sold", Type = "expense", Subtype = "cogs" },
+            new Account { Code = "5102", NameAr = "تالف وهدر المطبخ", NameEn = "Kitchen Waste & Spoilage", Type = "expense", Subtype = "cogs" },
+            new Account { Code = "5201", NameAr = "مصروفات تشغيلية وإيجارات ومرافق", NameEn = "Operating & Utility Expenses", Type = "expense", Subtype = "operating_expense" },
+            new Account { Code = "5202", NameAr = "مصروف الرواتب والأجور", NameEn = "Salaries & Wages Expense", Type = "expense", Subtype = "operating_expense" },
+            new Account { Code = "5299", NameAr = "فروقات الصندوق والعجز", NameEn = "Cash Over & Short", Type = "expense", Subtype = "operating_expense" },
+        });
+
+        // Balanced Opening Balance Journal Entry
+        s.JournalEntries.Add(new JournalEntry
+        {
+            Id = 1,
+            EntryNo = "JE-00001",
+            EntryDate = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+            DescriptionAr = "قيد الأرصدة الافتتاحية — msoft",
+            DescriptionEn = "Opening Balance Entry — msoft",
+            ReferenceType = "opening",
+            ReferenceId = "OPEN-1",
+            CreatedBy = 1,
+            Lines = new()
+            {
+                new JournalLine { AccountCode = "1101", Debit = 10000m, Credit = 0m, Memo = "رصيد نقدي افتتاحي" },
+                new JournalLine { AccountCode = "1102", Debit = 40000m, Credit = 0m, Memo = "رصيد بنكي افتتاحي" },
+                new JournalLine { AccountCode = "1105", Debit = 5000m, Credit = 0m, Memo = "مخزون خامات افتتاحي" },
+                new JournalLine { AccountCode = "2103", Debit = 0m, Credit = 200m, Memo = "رصيد محفظة عميل افتتاحي" },
+                new JournalLine { AccountCode = "3101", Debit = 0m, Credit = 54800m, Memo = "رأس المال الافتتاحي" },
+            }
+        });
+        s.Sequences["journal"] = 1;
+
+        // Custom Commercial Sub-Printers / Kitchen Stations (fully customizable by shop owner)
+        s.KitchenPrinters.AddRange(new[]
+        {
+            new KitchenPrinter { Id = 1, NameAr = "قسم المشويات والشاورما", NameEn = "Grill & Shawarma Station", HeaderTitleAr = "طلب مطبخ — المشويات والشاورما", HeaderTitleEn = "KITCHEN — GRILL & SHAWARMA", PaperWidth = "80mm", Copies = 1, AutoPrint = true, Color = "#c2410c", IsActive = true },
+            new KitchenPrinter { Id = 2, NameAr = "قسم المشروبات والبار", NameEn = "Beverages & Cold Bar", HeaderTitleAr = "طلب بار — المشروبات والعصائر", HeaderTitleEn = "BAR — BEVERAGES", PaperWidth = "80mm", Copies = 1, AutoPrint = true, Color = "#0284c7", IsActive = true },
+        });
+        s.Sequences["printer"] = 2;
+
+        // Categories
+        s.Categories.AddRange(new[]
+        {
+            new MenuCategory { Id = 1, NameAr = "المشويات", NameEn = "Grills", Color = "#c2410c", SortOrder = 1, KitchenPrinterId = 1 },
+            new MenuCategory { Id = 2, NameAr = "الشاورما والساندوتشات", NameEn = "Shawarma & Sandwiches", Color = "#b45309", SortOrder = 2, KitchenPrinterId = 1 },
+            new MenuCategory { Id = 3, NameAr = "المشروبات والعصائر", NameEn = "Beverages", Color = "#0284c7", SortOrder = 3, KitchenPrinterId = 2 },
+            new MenuCategory { Id = 4, NameAr = "الحلويات والمقبلات", NameEn = "Desserts & Sides", Color = "#0f766e", SortOrder = 4, KitchenPrinterId = 1 },
+        });
+        s.Sequences["category"] = 4;
+
+        // Menu Items
+        s.MenuItems.AddRange(new[]
+        {
+            new MenuItem { Id = 1, CategoryId = 1, Sku = "GRL-01", NameAr = "مشاوي مشكلة فاخر", NameEn = "Mixed Grill Platter", Price = 65m, IsAvailable = true },
+            new MenuItem { Id = 2, CategoryId = 1, Sku = "GRL-02", NameAr = "شيش طاووق على الفحم", NameEn = "Charcoal Shish Tawook", Price = 42m, IsAvailable = true },
+            new MenuItem { Id = 3, CategoryId = 1, Sku = "GRL-03", NameAr = "كباب لحم بلدي", NameEn = "Lamb Kebab", Price = 55m, IsAvailable = true },
+            new MenuItem { Id = 4, CategoryId = 2, Sku = "SHW-01", NameAr = "شاورما عربي دجاج", NameEn = "Arabic Chicken Shawarma", Price = 28m, IsAvailable = true },
+            new MenuItem { Id = 5, CategoryId = 2, Sku = "SHW-02", NameAr = "شاورما صاروخ لحم", NameEn = "Large Beef Shawarma", Price = 24m, IsAvailable = true },
+            new MenuItem { Id = 6, CategoryId = 2, Sku = "BRG-01", NameAr = "برجر لحم أنجوس", NameEn = "Angus Beef Burger", Price = 36m, IsAvailable = true },
+            new MenuItem { Id = 7, CategoryId = 3, Sku = "DRK-01", NameAr = "عصير برتقال طازج", NameEn = "Fresh Orange Juice", Price = 14m, IsAvailable = true },
+            new MenuItem { Id = 8, CategoryId = 3, Sku = "DRK-02", NameAr = "بيبسي بارد", NameEn = "Chilled Pepsi", Price = 6m, IsAvailable = true },
+            new MenuItem { Id = 9, CategoryId = 4, Sku = "DST-01", NameAr = "كنافة نابلسية ساخنة", NameEn = "Hot Nabulsi Kunafa", Price = 22m, IsAvailable = true },
+            new MenuItem { Id = 10, CategoryId = 4, Sku = "APP-01", NameAr = "مقبلات شامية مشكلة", NameEn = "Levantine Mezze", Price = 25m, IsAvailable = true },
+        });
+        s.Sequences["item"] = 10;
+
+        // Dining Tables
+        for (int i = 1; i <= 6; i++)
+        {
+            s.Tables.Add(new DiningTable
+            {
+                Id = i,
+                Code = $"T{i}",
+                NameAr = $"طاولة {i}",
+                NameEn = $"Table {i}",
+                Seats = i <= 4 ? 4 : 6,
+                Status = "available",
+                QrPin = (1000 + i * 111).ToString()
+            });
+        }
+        s.Sequences["table"] = 6;
+
+        // Inventory & Recipes
+        s.Inventory.AddRange(new[]
+        {
+            new InventoryItem { Id = 1, Sku = "INV-MEAT", NameAr = "لحم غنم طازج", NameEn = "Fresh Lamb Meat", Unit = "kg", Quantity = 45m, AvgCost = 58m, ReorderLevel = 10m },
+            new InventoryItem { Id = 2, Sku = "INV-CHKN", NameAr = "صدور دجاج طازجة", NameEn = "Chicken Breast", Unit = "kg", Quantity = 60m, AvgCost = 22m, ReorderLevel = 12m },
+            new InventoryItem { Id = 3, Sku = "INV-BRGR", NameAr = "لحم برجر أنجوس", NameEn = "Angus Beef Patty", Unit = "pcs", Quantity = 80m, AvgCost = 11m, ReorderLevel = 15m },
+            new InventoryItem { Id = 4, Sku = "INV-ORNG", NameAr = "برتقال عصير", NameEn = "Juicing Oranges", Unit = "kg", Quantity = 35m, AvgCost = 7m, ReorderLevel = 8m },
+            new InventoryItem { Id = 5, Sku = "INV-PEPS", NameAr = "عبوات بيبسي", NameEn = "Pepsi Cans", Unit = "pcs", Quantity = 120m, AvgCost = 2.2m, ReorderLevel = 24m },
+        });
+        s.Sequences["inventory"] = 5;
+
+        s.Recipes.AddRange(new[]
+        {
+            new RecipeLine { MenuItemId = 1, InventoryItemId = 1, QuantityRequired = 0.25m },
+            new RecipeLine { MenuItemId = 1, InventoryItemId = 2, QuantityRequired = 0.15m },
+            new RecipeLine { MenuItemId = 2, InventoryItemId = 2, QuantityRequired = 0.25m },
+            new RecipeLine { MenuItemId = 3, InventoryItemId = 1, QuantityRequired = 0.25m },
+            new RecipeLine { MenuItemId = 4, InventoryItemId = 2, QuantityRequired = 0.18m },
+            new RecipeLine { MenuItemId = 5, InventoryItemId = 1, QuantityRequired = 0.16m },
+            new RecipeLine { MenuItemId = 6, InventoryItemId = 3, QuantityRequired = 1m },
+            new RecipeLine { MenuItemId = 7, InventoryItemId = 4, QuantityRequired = 0.35m },
+            new RecipeLine { MenuItemId = 8, InventoryItemId = 5, QuantityRequired = 1m },
+        });
+
+        // Supplier & Sample Customer
+        s.Suppliers.Add(new Supplier { Id = 1, NameAr = "شركة الرواد لتوريد الأغذية", NameEn = "Al-Rowad Food Supplies", Phone = "0550000010", Balance = 0m });
+        s.Sequences["supplier"] = 1;
+
+        s.Customers.Add(new Customer { Id = 1, Name = "عميل مميز — أحمد العتيبي", Phone = "0551112233", Address = "الرياض — حي العليا", WalletBalance = 200m });
+        s.Sequences["customer"] = 1;
+
+        return s;
+    }
+}

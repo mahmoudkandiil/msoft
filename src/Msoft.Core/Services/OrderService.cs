@@ -1,0 +1,549 @@
+using Msoft.Core.Data;
+using Msoft.Core.Models;
+
+namespace Msoft.Core.Services;
+
+public sealed class OrderItemRequest
+{
+    public int MenuItemId { get; set; }
+    public int Quantity { get; set; } = 1;
+    public string Notes { get; set; } = "";
+}
+
+public sealed class CreateOrderRequest
+{
+    public string OrderType { get; set; } = "takeaway"; // dine_in | takeaway | delivery
+    public int? TableId { get; set; }
+    public int? CustomerId { get; set; }
+    public string CustomerName { get; set; } = "";
+    public string CustomerPhone { get; set; } = "";
+    public string CustomerAddress { get; set; } = "";
+    public string DeliveryProvider { get; set; } = "";
+    public decimal DiscountAmount { get; set; }
+    public decimal? DeliveryFee { get; set; }
+    public bool PayNow { get; set; } = true;
+    public string PaymentMethod { get; set; } = "cash"; // cash | card | split | delivery | credit | wallet
+    public decimal CashPaid { get; set; }
+    public decimal CardPaid { get; set; }
+    public bool IsB2bInvoice { get; set; }
+    public string BuyerCompanyName { get; set; } = "";
+    public string BuyerVatNumber { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public bool? OverrideTaxEnabled { get; set; }
+    public bool? OverrideTaxInclusive { get; set; }
+    public decimal? OverrideTaxRate { get; set; }
+    public List<OrderItemRequest> Items { get; set; } = new();
+}
+
+public sealed class SettleOrderRequest
+{
+    public string PaymentMethod { get; set; } = "cash";
+    public decimal CashPaid { get; set; }
+    public decimal CardPaid { get; set; }
+    public decimal? DiscountAmount { get; set; }
+    public bool IsB2bInvoice { get; set; }
+    public string BuyerCompanyName { get; set; } = "";
+    public string BuyerVatNumber { get; set; } = "";
+}
+
+public sealed record KitchenTicketGroup(
+    int? StationId,
+    string StationNameAr,
+    string StationHeaderAr,
+    string DeviceName,
+    string PaperWidth,
+    int Copies,
+    List<OrderItem> Items);
+
+public sealed record OrderActionResult(
+    Order Order,
+    List<KitchenTicketGroup> KitchenTickets);
+
+public static class OrderService
+{
+    public static Shift? GetOpenShift(DataSnapshot s) =>
+        s.Shifts.LastOrDefault(sh => sh.Status == "open");
+
+    public static OrderActionResult CreateOrder(DataSnapshot s, CreateOrderRequest req, int cashierId, bool allowWithoutShift = false)
+    {
+        if (req.Items is null || req.Items.Count == 0)
+            throw new InvalidOperationException("السلة فارغة؛ أضف صنفاً واحداً على الأقل / Cart is empty");
+
+        var openShift = GetOpenShift(s);
+        if (!allowWithoutShift && openShift is null)
+            throw new InvalidOperationException("يجب فتح وردية كاشير أولاً قبل إصدار أي فاتورة / Please open a cashier shift first");
+
+        DiningTable? table = null;
+        if (req.TableId.HasValue)
+        {
+            table = s.Tables.FirstOrDefault(t => t.Id == req.TableId.Value)
+                ?? throw new InvalidOperationException("الطاولة غير موجودة / Table not found");
+        }
+
+        // Build validated line items & route each to its custom commercial sub-printer station
+        var orderItems = BuildOrderItems(s, req.Items);
+
+        var orderType = string.IsNullOrWhiteSpace(req.OrderType) ? "takeaway" : req.OrderType.Trim().ToLowerInvariant();
+        var deliveryFee = orderType == "delivery"
+            ? AccountingService.Round2(req.DeliveryFee ?? s.Settings.DefaultDeliveryFee)
+            : 0m;
+
+        var taxEnabled = req.OverrideTaxEnabled ?? s.Settings.TaxEnabled;
+        var taxInclusive = req.OverrideTaxInclusive ?? s.Settings.TaxInclusive;
+        var taxRate = req.OverrideTaxRate ?? s.Settings.TaxRate;
+
+        var orderId = MsoftStore.NextId(s, "order");
+        var order = new Order
+        {
+            Id = orderId,
+            OrderNo = $"MS-{DateTime.UtcNow:yyyyMMdd}-{orderId:D4}",
+            OrderType = orderType,
+            TableId = table?.Id,
+            TableCode = table?.Code ?? "",
+            ShiftId = openShift?.Id,
+            CashierId = cashierId,
+            BranchId = s.Settings.ActiveBranchId,
+            CustomerId = req.CustomerId,
+            CustomerName = req.CustomerName ?? "",
+            CustomerPhone = req.CustomerPhone ?? "",
+            CustomerAddress = req.CustomerAddress ?? "",
+            DeliveryProvider = req.DeliveryProvider ?? "",
+            Status = req.PayNow ? "paid" : "open",
+            KitchenStatus = "pending",
+            DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount)),
+            DeliveryFee = deliveryFee,
+            TaxEnabled = taxEnabled,
+            TaxInclusive = taxInclusive,
+            TaxRate = taxEnabled ? taxRate : 0m,
+            IsB2bInvoice = req.IsB2bInvoice,
+            BuyerCompanyName = req.BuyerCompanyName ?? "",
+            BuyerVatNumber = req.BuyerVatNumber ?? "",
+            Notes = req.Notes ?? "",
+            CreatedAt = DateTime.UtcNow.ToString("O"),
+            Items = orderItems,
+        };
+
+        RecalculateOrderFinancials(order);
+
+        // Deduct recipe inventory & compute COGS immediately when order is sent to kitchen
+        order.CogsAmount = DeductInventoryForItems(s, order.Items);
+
+        if (req.PayNow)
+        {
+            ApplyPaymentAndPostAccounting(s, order, req.PaymentMethod, req.CashPaid, req.CardPaid, cashierId);
+        }
+        else if (table is not null)
+        {
+            table.Status = "occupied";
+            table.ActiveOrderId = order.Id;
+        }
+
+        s.Orders.Add(order);
+
+        if (openShift is not null)
+            RecalculateShift(s, openShift);
+
+        return new OrderActionResult(order, GroupKitchenTickets(order.Items));
+    }
+
+    public static OrderActionResult AppendItemsToOpenOrder(DataSnapshot s, int orderId, List<OrderItemRequest> newItems)
+    {
+        if (newItems is null || newItems.Count == 0)
+            throw new InvalidOperationException("أضف صنفاً واحداً على الأقل للإضافة على الطلب / Provide at least one item");
+
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الطلب غير موجود / Order not found");
+
+        if (order.Status != "open")
+            throw new InvalidOperationException("لا يمكن الإضافة إلا على فاتورة طاولة مفتوحة / Can only append to an open order");
+
+        var builtNewItems = BuildOrderItems(s, newItems);
+        order.Items.AddRange(builtNewItems);
+        order.KitchenStatus = "pending";
+
+        var addedCogs = DeductInventoryForItems(s, builtNewItems);
+        order.CogsAmount = AccountingService.Round2(order.CogsAmount + addedCogs);
+
+        RecalculateOrderFinancials(order);
+
+        // Return kitchen tickets ONLY for the newly added items so the kitchen prepares just the additions
+        return new OrderActionResult(order, GroupKitchenTickets(builtNewItems));
+    }
+
+    public static OrderActionResult SettleOpenOrder(DataSnapshot s, int orderId, SettleOrderRequest req, int cashierId)
+    {
+        var openShift = GetOpenShift(s)
+            ?? throw new InvalidOperationException("يجب فتح وردية كاشير أولاً لتحصيل الفاتورة / Open a shift first");
+
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الطلب غير موجود / Order not found");
+
+        if (order.Status != "open")
+            throw new InvalidOperationException("هذه الفاتورة مسددة أو ملغاة بالفعل / Order is not open");
+
+        if (req.DiscountAmount.HasValue)
+            order.DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount.Value));
+
+        if (req.IsB2bInvoice)
+        {
+            order.IsB2bInvoice = true;
+            order.BuyerCompanyName = req.BuyerCompanyName ?? "";
+            order.BuyerVatNumber = req.BuyerVatNumber ?? "";
+        }
+
+        order.ShiftId = openShift.Id;
+        order.CashierId = cashierId;
+        RecalculateOrderFinancials(order);
+
+        ApplyPaymentAndPostAccounting(s, order, req.PaymentMethod, req.CashPaid, req.CardPaid, cashierId);
+        order.Status = "paid";
+
+        if (order.TableId.HasValue)
+        {
+            var table = s.Tables.FirstOrDefault(t => t.Id == order.TableId.Value);
+            if (table is not null && table.ActiveOrderId == order.Id)
+            {
+                table.Status = "available";
+                table.ActiveOrderId = null;
+            }
+        }
+
+        RecalculateShift(s, openShift);
+        return new OrderActionResult(order, new List<KitchenTicketGroup>());
+    }
+
+    public static Order RefundOrder(DataSnapshot s, int orderId, int userId, string reason = "")
+    {
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الفاتورة غير موجودة / Order not found");
+
+        if (order.Status != "paid")
+            throw new InvalidOperationException("يمكن استرداد الفواتير المدفوعة فقط / Only paid orders can be refunded");
+
+        order.Status = "refunded";
+        if (!string.IsNullOrWhiteSpace(reason))
+            order.Notes = string.IsNullOrWhiteSpace(order.Notes) ? $"مرتجع: {reason}" : $"{order.Notes} | مرتجع: {reason}";
+
+        // Restore recipe inventory
+        RestoreInventoryForItems(s, order.Items);
+
+        // Reverse original journal entry for this order
+        var origEntries = s.JournalEntries
+            .Where(j => j.ReferenceType == "order" && j.ReferenceId == order.OrderNo)
+            .ToList();
+
+        foreach (var orig in origEntries)
+        {
+            var reversedLines = orig.Lines
+                .Select(l => new JournalLine
+                {
+                    AccountCode = l.AccountCode,
+                    Debit = l.Credit,
+                    Credit = l.Debit,
+                    Memo = $"عكس قيد مرتجع {order.OrderNo}"
+                })
+                .ToList();
+
+            AccountingService.PostJournalEntry(
+                s,
+                $"مرتجع فاتورة {order.OrderNo}",
+                $"Refund reversal for {order.OrderNo}",
+                "refund",
+                order.OrderNo,
+                userId,
+                reversedLines);
+        }
+
+        // Restore customer wallet / credit balance if applicable
+        if (order.CustomerId.HasValue)
+        {
+            var cust = s.Customers.FirstOrDefault(c => c.Id == order.CustomerId.Value);
+            if (cust is not null)
+            {
+                if (order.WalletPaid > 0) cust.WalletBalance = AccountingService.Round2(cust.WalletBalance + order.WalletPaid);
+                if (order.CreditPaid > 0) cust.CreditBalance = AccountingService.Round2(Math.Max(0m, cust.CreditBalance - order.CreditPaid));
+                cust.TotalSpent = AccountingService.Round2(Math.Max(0m, cust.TotalSpent - order.TotalAmount));
+            }
+        }
+
+        if (order.ShiftId.HasValue)
+        {
+            var sh = s.Shifts.FirstOrDefault(x => x.Id == order.ShiftId.Value);
+            if (sh is not null) RecalculateShift(s, sh);
+        }
+
+        return order;
+    }
+
+    public static void RecalculateShift(DataSnapshot s, Shift shift)
+    {
+        var orders = s.Orders.Where(o => o.ShiftId == shift.Id).ToList();
+        var paid = orders.Where(o => o.Status == "paid").ToList();
+        var refunded = orders.Where(o => o.Status == "refunded").ToList();
+
+        shift.OrdersCount = paid.Count;
+        shift.TotalSales = AccountingService.Round2(paid.Sum(o => o.TotalAmount));
+        shift.CashSales = AccountingService.Round2(paid.Sum(o => o.CashPaid));
+        shift.CardSales = AccountingService.Round2(paid.Sum(o => o.CardPaid));
+        shift.DeliverySales = AccountingService.Round2(paid.Sum(o => o.DeliveryPaid));
+        shift.CreditSales = AccountingService.Round2(paid.Sum(o => o.CreditPaid));
+        shift.WalletSales = AccountingService.Round2(paid.Sum(o => o.WalletPaid));
+        shift.TotalVat = AccountingService.Round2(paid.Sum(o => o.TaxAmount));
+        shift.TotalDiscounts = AccountingService.Round2(paid.Sum(o => o.DiscountAmount));
+        shift.TotalRefunds = AccountingService.Round2(refunded.Sum(o => o.TotalAmount));
+
+        var cashExpenses = s.Expenses
+            .Where(e => e.ShiftId == shift.Id && e.PaymentSource == "cash")
+            .Sum(e => e.TotalAmount);
+        shift.CashExpenses = AccountingService.Round2(cashExpenses);
+
+        shift.ExpectedCash = AccountingService.Round2(shift.OpeningCash + shift.CashSales - shift.CashExpenses);
+        if (shift.ActualCash.HasValue)
+            shift.Variance = AccountingService.Round2(shift.ActualCash.Value - shift.ExpectedCash);
+    }
+
+    private static List<OrderItem> BuildOrderItems(DataSnapshot s, List<OrderItemRequest> reqItems)
+    {
+        var result = new List<OrderItem>();
+        foreach (var reqItem in reqItems)
+        {
+            if (reqItem.Quantity <= 0)
+                throw new InvalidOperationException("الكمية يجب أن تكون أكبر من صفر / Quantity must be positive");
+
+            var menuItem = s.MenuItems.FirstOrDefault(m => m.Id == reqItem.MenuItemId)
+                ?? throw new InvalidOperationException($"الصنف غير موجود: #{reqItem.MenuItemId}");
+
+            var category = s.Categories.FirstOrDefault(c => c.Id == menuItem.CategoryId);
+            var stationId = menuItem.KitchenPrinterId ?? category?.KitchenPrinterId;
+            var station = stationId.HasValue
+                ? s.KitchenPrinters.FirstOrDefault(p => p.Id == stationId.Value && p.IsActive)
+                : null;
+
+            var unitCost = CalculateItemRecipeCost(s, menuItem.Id);
+            var lineTotal = AccountingService.Round2(menuItem.Price * reqItem.Quantity);
+
+            result.Add(new OrderItem
+            {
+                Id = MsoftStore.NextId(s, "order_item"),
+                MenuItemId = menuItem.Id,
+                ItemNameAr = menuItem.NameAr,
+                ItemNameEn = menuItem.NameEn,
+                Quantity = reqItem.Quantity,
+                UnitPrice = menuItem.Price,
+                UnitCost = unitCost,
+                LineTotal = lineTotal,
+                Notes = reqItem.Notes ?? "",
+                StationId = station?.Id,
+                StationNameAr = station?.NameAr ?? "المطبخ الرئيسي",
+                StationHeaderAr = string.IsNullOrWhiteSpace(station?.HeaderTitleAr)
+                    ? (station?.NameAr ?? "المطبخ الرئيسي")
+                    : station!.HeaderTitleAr,
+                StationDeviceName = station?.DeviceName ?? s.Settings.DefaultKitchenPrinterName,
+                StationPaperWidth = station?.PaperWidth ?? "80mm",
+                StationCopies = Math.Max(1, station?.Copies ?? 1),
+            });
+        }
+        return result;
+    }
+
+    private static void RecalculateOrderFinancials(Order order)
+    {
+        var itemsGross = AccountingService.Round2(order.Items.Sum(i => i.LineTotal));
+        var discount = Math.Min(itemsGross, AccountingService.Round2(Math.Max(0m, order.DiscountAmount)));
+        order.DiscountAmount = discount;
+
+        var taxableEntered = AccountingService.Round2(itemsGross - discount + order.DeliveryFee);
+        var tax = AccountingService.CalculateTax(taxableEntered, order.TaxRate, order.TaxEnabled, order.TaxInclusive);
+
+        order.Subtotal = tax.NetAmount;
+        order.TaxAmount = tax.TaxAmount;
+        order.TotalAmount = tax.GrossTotal;
+    }
+
+    private static void ApplyPaymentAndPostAccounting(
+        DataSnapshot s,
+        Order order,
+        string paymentMethod,
+        decimal cashPaidInput,
+        decimal cardPaidInput,
+        int cashierId)
+    {
+        var pm = string.IsNullOrWhiteSpace(paymentMethod) ? "cash" : paymentMethod.Trim().ToLowerInvariant();
+        order.PaymentMethod = pm;
+        order.CashPaid = 0m;
+        order.CardPaid = 0m;
+        order.DeliveryPaid = 0m;
+        order.CreditPaid = 0m;
+        order.WalletPaid = 0m;
+        order.ChangeGiven = 0m;
+
+        var total = order.TotalAmount;
+        switch (pm)
+        {
+            case "cash":
+                var tendered = cashPaidInput > 0 ? AccountingService.Round2(cashPaidInput) : total;
+                if (tendered + 0.01m < total)
+                    throw new InvalidOperationException($"المبلغ المدفوع نقداً ({tendered}) أقل من الإجمالي ({total})");
+                order.CashPaid = total;
+                order.ChangeGiven = AccountingService.Round2(Math.Max(0m, tendered - total));
+                break;
+
+            case "card":
+                order.CardPaid = total;
+                break;
+
+            case "split":
+                var csh = AccountingService.Round2(Math.Max(0m, cashPaidInput));
+                var crd = AccountingService.Round2(Math.Max(0m, cardPaidInput));
+                if (csh + crd + 0.01m < total)
+                    throw new InvalidOperationException($"مجموع الدفع المقسّم ({csh + crd}) أقل من الإجمالي ({total})");
+                order.CardPaid = Math.Min(crd, total);
+                order.CashPaid = AccountingService.Round2(total - order.CardPaid);
+                order.ChangeGiven = AccountingService.Round2(Math.Max(0m, csh + crd - total));
+                break;
+
+            case "delivery":
+                order.DeliveryPaid = total;
+                break;
+
+            case "credit":
+                if (!order.CustomerId.HasValue)
+                    throw new InvalidOperationException("يجب اختيار عميل للدفع الآجل / Select a customer for credit sale");
+                var creditCust = s.Customers.FirstOrDefault(c => c.Id == order.CustomerId.Value)
+                    ?? throw new InvalidOperationException("العميل غير موجود / Customer not found");
+                creditCust.CreditBalance = AccountingService.Round2(creditCust.CreditBalance + total);
+                order.CreditPaid = total;
+                break;
+
+            case "wallet":
+                if (!order.CustomerId.HasValue)
+                    throw new InvalidOperationException("يجب اختيار عميل للدفع من المحفظة / Select a customer for wallet payment");
+                var walletCust = s.Customers.FirstOrDefault(c => c.Id == order.CustomerId.Value)
+                    ?? throw new InvalidOperationException("العميل غير موجود / Customer not found");
+                if (walletCust.WalletBalance + 0.01m < total)
+                    throw new InvalidOperationException($"رصيد محفظة العميل ({walletCust.WalletBalance}) غير كافٍ لسداد ({total})");
+                walletCust.WalletBalance = AccountingService.Round2(walletCust.WalletBalance - total);
+                order.WalletPaid = total;
+                break;
+
+            default:
+                throw new InvalidOperationException($"طريقة دفع غير مدعومة: {pm}");
+        }
+
+        order.PaidAt = DateTime.UtcNow.ToString("O");
+
+        if (order.CustomerId.HasValue)
+        {
+            var cust = s.Customers.FirstOrDefault(c => c.Id == order.CustomerId.Value);
+            if (cust is not null)
+            {
+                cust.OrdersCount++;
+                cust.TotalSpent = AccountingService.Round2(cust.TotalSpent + total);
+            }
+        }
+
+        // Generate ZATCA Phase 1 TLV QR ONLY when enabled in settings (NO Phase 2!)
+        if (s.Settings.EnableZatcaPhase1Qr)
+        {
+            order.ZatcaPhase1QrTlv = ZatcaPhase1Service.EncodeTlvBase64(
+                s.Settings.BusinessNameAr,
+                s.Settings.VatNumber,
+                order.PaidAt,
+                order.TotalAmount,
+                order.TaxAmount);
+        }
+
+        // Post strictly balanced Double-Entry GL Journal Entry
+        var revAccount = order.OrderType switch
+        {
+            "dine_in" => "4101",
+            "delivery" => "4103",
+            _ => "4102"
+        };
+
+        var lines = new List<JournalLine>();
+        if (order.CashPaid > 0) lines.Add(new JournalLine { AccountCode = "1101", Debit = order.CashPaid, Memo = $"مبيعات نقدية {order.OrderNo}" });
+        if (order.CardPaid > 0) lines.Add(new JournalLine { AccountCode = "1102", Debit = order.CardPaid, Memo = $"مبيعات شبكة {order.OrderNo}" });
+        if (order.DeliveryPaid > 0) lines.Add(new JournalLine { AccountCode = "1103", Debit = order.DeliveryPaid, Memo = $"تطبيقات توصيل {order.OrderNo}" });
+        if (order.CreditPaid > 0) lines.Add(new JournalLine { AccountCode = "1103", Debit = order.CreditPaid, Memo = $"مبيعات آجلة {order.OrderNo}" });
+        if (order.WalletPaid > 0) lines.Add(new JournalLine { AccountCode = "2103", Debit = order.WalletPaid, Memo = $"خصم محفظة عميل {order.OrderNo}" });
+
+        if (order.Subtotal > 0) lines.Add(new JournalLine { AccountCode = revAccount, Credit = order.Subtotal, Memo = $"إيراد مبيعات {order.OrderNo}" });
+        if (order.TaxAmount > 0) lines.Add(new JournalLine { AccountCode = "2102", Credit = order.TaxAmount, Memo = $"ضريبة مخرجات {order.OrderNo}" });
+
+        if (order.CogsAmount > 0)
+        {
+            lines.Add(new JournalLine { AccountCode = "5101", Debit = order.CogsAmount, Memo = $"تكلفة مبيعات {order.OrderNo}" });
+            lines.Add(new JournalLine { AccountCode = "1105", Credit = order.CogsAmount, Memo = $"صرف مخزون {order.OrderNo}" });
+        }
+
+        if (lines.Count >= 2)
+        {
+            AccountingService.PostJournalEntry(
+                s,
+                $"قيد مبيعات فاتورة {order.OrderNo}",
+                $"Sales entry for {order.OrderNo}",
+                "order",
+                order.OrderNo,
+                cashierId,
+                lines);
+        }
+    }
+
+    private static decimal CalculateItemRecipeCost(DataSnapshot s, int menuItemId)
+    {
+        decimal cost = 0m;
+        foreach (var r in s.Recipes.Where(x => x.MenuItemId == menuItemId))
+        {
+            var inv = s.Inventory.FirstOrDefault(i => i.Id == r.InventoryItemId);
+            if (inv is not null)
+                cost += r.QuantityRequired * inv.AvgCost;
+        }
+        return AccountingService.Round2(cost);
+    }
+
+    private static decimal DeductInventoryForItems(DataSnapshot s, List<OrderItem> items)
+    {
+        decimal totalCogs = 0m;
+        foreach (var item in items)
+        {
+            foreach (var r in s.Recipes.Where(x => x.MenuItemId == item.MenuItemId))
+            {
+                var inv = s.Inventory.FirstOrDefault(i => i.Id == r.InventoryItemId);
+                if (inv is null) continue;
+                var deduct = r.QuantityRequired * item.Quantity;
+                inv.Quantity = AccountingService.Round2(inv.Quantity - deduct);
+                totalCogs += deduct * inv.AvgCost;
+            }
+        }
+        return AccountingService.Round2(totalCogs);
+    }
+
+    private static void RestoreInventoryForItems(DataSnapshot s, List<OrderItem> items)
+    {
+        foreach (var item in items)
+        {
+            foreach (var r in s.Recipes.Where(x => x.MenuItemId == item.MenuItemId))
+            {
+                var inv = s.Inventory.FirstOrDefault(i => i.Id == r.InventoryItemId);
+                if (inv is null) continue;
+                inv.Quantity = AccountingService.Round2(inv.Quantity + r.QuantityRequired * item.Quantity);
+            }
+        }
+    }
+
+    public static List<KitchenTicketGroup> GroupKitchenTickets(List<OrderItem> items)
+    {
+        return items
+            .GroupBy(i => new { i.StationId, i.StationNameAr, i.StationHeaderAr, i.StationDeviceName, i.StationPaperWidth, i.StationCopies })
+            .Select(g => new KitchenTicketGroup(
+                g.Key.StationId,
+                g.Key.StationNameAr,
+                g.Key.StationHeaderAr,
+                g.Key.StationDeviceName,
+                g.Key.StationPaperWidth,
+                g.Key.StationCopies,
+                g.ToList()))
+            .ToList();
+    }
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Msoft.Server</RootNamespace>
+    <AssemblyName>msoft</AssemblyName>
+    <Version>1.0.0</Version>
+    <Product>msoft</Product>
+    <Company>msoft</Company>
+    <EnableSqlServer Condition="'$(EnableSqlServer)' == ''">false</EnableSqlServer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Msoft.Core\Msoft.Core.csproj" />
+  </ItemGroup>
+</Project>
