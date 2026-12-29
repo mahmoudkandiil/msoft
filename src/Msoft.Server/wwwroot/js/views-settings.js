@@ -51,6 +51,8 @@
       legalNoticeEn: s.legalNoticeEn,
       showTaxBreakdownTable: s.showTaxBreakdownTable,
       splitGstCgstSgst: s.splitGstCgstSgst,
+      customerName: 'أحمد محمد',
+      customerPhone: '0501234567',
       zatcaPhase1QrTlv: s.enableZatcaPhase1Qr ? 'AQVtc29mdAIPMzEwMjQ1ODk2MzAwMDAzAxQyMDI2LTEyLTI4VDIyOjAwOjAwWgQGTA0wLjAwBQUxMy4wNA==' : '',
       items: [
         { itemNameAr: 'مشاوي مشكلة فاخر', itemNameEn: 'Mixed Grill Platter', quantity: 1, lineTotal: 65 },
@@ -105,6 +107,7 @@
       const activeCountry = state.countries.find(c => c.code === s.countryCode);
       const sampleOrder = buildSampleInvoiceForSettings(s);
       const liveInvoicePreview = window.MsoftInvoice.renderCountryInvoiceHtml(sampleOrder, s);
+      const authBadgeText = pick(s.taxAuthorityAr, s.taxAuthorityEn);
 
       body.innerHTML = `
         <div class="grid-2" style="margin-bottom:18px;align-items:start">
@@ -113,7 +116,7 @@
             <div style="font-weight:800;margin-bottom:8px">${esc(t('activeTaxCardTitle'))}: <span style="color:var(--primary)">${esc(pick(activeCountry?.nameAr, activeCountry?.nameEn) || s.countryCode)}</span></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
               <span class="badge badge-primary">${esc(t('invoiceFormatBadge'))}: ${esc(s.invoiceTemplateStyle)}</span>
-              <span class="badge badge-accent">${esc(pick(s.taxAuthorityAr, s.taxAuthorityEn))}</span>
+              ${authBadgeText ? `<span class="badge badge-accent">${esc(authBadgeText)}</span>` : ''}
             </div>
             <div class="grid-2">
               <div class="field">
@@ -143,7 +146,7 @@
             </div>
             <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:700;font-size:0.86rem">
               <input type="checkbox" id="chk-zatca-p1" ${s.enableZatcaPhase1Qr ? 'checked' : ''} />
-              ${state.lang === 'en' ? 'Show ZATCA QR code at bottom of invoice' : 'إظهار باركود الزكاة (QR) أسفل الفاتورة'}
+              ${state.lang === 'en' ? 'Show QR code at bottom of invoice' : 'إظهار رمز QR أسفل الفاتورة'}
             </label>
             <button class="btn btn-success" id="btn-save-tax-settings" style="width:100%">${esc(t('saveTaxBtn'))}</button>
           </div>

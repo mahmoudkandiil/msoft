@@ -34,7 +34,7 @@
             <div class="totals-row"><span>${esc(t('activeDb'))}</span><b>${esc(state.network?.databaseProvider || 'LocalFile')}</b></div>
             <div class="totals-row"><span>${esc(t('networkMode'))}</span><b>${esc(s.deploymentMode === 'client' ? t('clientModeBadge') : t('serverModeBadge'))}</b></div>
             <div class="totals-row"><span>${esc(t('lanUrl'))}</span><code dir="ltr">${esc(state.network?.primaryServerUrl || '')}</code></div>
-            <div class="totals-row"><span>${esc(t('countryAndTax'))}</span><b>${esc(s.countryCode)} • ${esc(pick(s.taxAuthorityAr, s.taxAuthorityEn))} (${s.taxRate}%)</b></div>
+            <div class="totals-row"><span>${esc(t('countryAndTax'))}</span><b>${esc(s.countryCode)}${pick(s.taxAuthorityAr, s.taxAuthorityEn) ? ` • ${esc(pick(s.taxAuthorityAr, s.taxAuthorityEn))}` : ''} (${s.taxRate}%)</b></div>
             <div class="totals-row"><span>${esc(t('lowStockItems'))}</span><span class="badge ${p.lowStockCount > 0 ? 'badge-warning' : 'badge-success'}">${p.lowStockCount}</span></div>
           </div>
         </div>

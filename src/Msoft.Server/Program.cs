@@ -233,7 +233,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.3.5",
+        version = "1.3.6",
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
@@ -1818,7 +1818,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.5 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.6 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 

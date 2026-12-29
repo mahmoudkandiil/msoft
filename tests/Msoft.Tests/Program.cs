@@ -250,8 +250,8 @@ try
     var maProfile = countries.First(c => c.Code == "MA");
     var saProfile = countries.First(c => c.Code == "SA");
 
-    Assert(countries.All(c => !string.IsNullOrWhiteSpace(c.InvoiceTitleAr) && !string.IsNullOrWhiteSpace(c.TaxIdLabelAr) && !string.IsNullOrWhiteSpace(c.TaxAuthorityAr)),
-        "All 20 Arab countries include full legal invoice titles, official Tax ID labels, and tax authority notices");
+    Assert(countries.All(c => !string.IsNullOrWhiteSpace(c.InvoiceTitleAr) && !string.IsNullOrWhiteSpace(c.TaxIdLabelAr)),
+        "All 20 Arab countries include full legal invoice titles and official Tax ID labels");
 
     store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, egProfile));
     var egOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
@@ -300,10 +300,10 @@ try
     Assert(store.Read(s => s.Settings.InvoiceTemplateStyle == "zatca_p1" && s.Settings.EnableZatcaPhase1Qr),
         "Switching back to Saudi Arabia restores ZATCA Phase 1 QR Simplified Tax Invoice");
 
-    // 15. Saudi Arabia Clean Wording (no Phase 1/Phase 2 disclaimer inside app) & Car Orders + Dual Print Queue + Schema v2 DB Audit
-    Assert(!saProfile.TaxAuthorityAr.Contains("المرحلة") && !saProfile.LegalNoticeAr.Contains("المرحلة")
-        && !saProfile.TaxAuthorityEn.Contains("Phase") && !saProfile.LegalNoticeEn.Contains("Phase"),
-        "Saudi Arabia profile inside app does not display Phase 1 / Phase 2 disclaimer text");
+    // 15. Saudi Arabia Clean Invoice (no ZATCA authority/Phase text printed) & Car Orders + Dual Print Queue + Schema v2 DB Audit
+    Assert(string.IsNullOrEmpty(saProfile.TaxAuthorityAr) && string.IsNullOrEmpty(saProfile.TaxAuthorityEn)
+        && string.IsNullOrEmpty(saProfile.LegalNoticeAr) && string.IsNullOrEmpty(saProfile.LegalNoticeEn),
+        "Saudi Arabia profile has no authority or Phase 1/2 text inside the app or invoice");
 
     Assert(schemaSql.Contains("dbo.PrintJobs") && schemaSql.Contains("dbo.KitchenPrinters") && schemaSql.Contains("dbo.MenuItems")
         && schemaSql.Contains("CarPlate") && schemaSql.Contains("COL_LENGTH"),

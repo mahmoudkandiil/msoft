@@ -97,6 +97,9 @@ public static class OrderService
         var taxInclusive = req.OverrideTaxInclusive ?? s.Settings.TaxInclusive;
         var taxRate = req.OverrideTaxRate ?? s.Settings.TaxRate;
 
+        var selectedCustomer = req.CustomerId.HasValue
+            ? s.Customers.FirstOrDefault(c => c.Id == req.CustomerId.Value)
+            : null;
         var orderId = MsoftStore.NextId(s, "order");
         var order = new Order
         {
@@ -109,9 +112,9 @@ public static class OrderService
             CashierId = cashierId,
             BranchId = s.Settings.ActiveBranchId,
             CustomerId = req.CustomerId,
-            CustomerName = req.CustomerName ?? "",
-            CustomerPhone = req.CustomerPhone ?? "",
-            CustomerAddress = req.CustomerAddress ?? "",
+            CustomerName = !string.IsNullOrWhiteSpace(req.CustomerName) ? req.CustomerName.Trim() : (selectedCustomer?.Name ?? ""),
+            CustomerPhone = !string.IsNullOrWhiteSpace(req.CustomerPhone) ? req.CustomerPhone.Trim() : (selectedCustomer?.Phone ?? ""),
+            CustomerAddress = !string.IsNullOrWhiteSpace(req.CustomerAddress) ? req.CustomerAddress.Trim() : (selectedCustomer?.Address ?? ""),
             DeliveryProvider = req.DeliveryProvider ?? "",
             Status = req.PayNow ? "paid" : "open",
             KitchenStatus = "pending",

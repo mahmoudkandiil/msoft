@@ -108,25 +108,28 @@
     }
 
     const items = order.items || [];
+    const hasShopTaxBlock = (!isTaxFree && !!s.vatNumber) || !!s.crNumber || (style === 'egypt_eta' && !!s.activityCode);
+    const hasCustomerBlock = !!(order.customerName || order.customerPhone || order.customerAddress || isB2b || order.buyerCompanyName || order.buyerVatNumber);
+
     return `
       <div class="receipt-paper country-invoice" dir="${dir}" data-template="${esc(style)}" data-country="${esc(countryCode)}" style="border-top:4px solid ${accentColor}">
+        <!-- TOP: SHOP DETAILS (بيانات المحل) -->
         <div style="text-align:center;margin-bottom:8px">
           ${s.businessLogoDataUrl ? `<img src="${s.businessLogoDataUrl}" alt="logo" style="max-width:86px;max-height:64px;object-fit:contain;display:block;margin:0 auto 6px;border-radius:8px" />` : ''}
           <div style="display:inline-block;padding:3px 10px;border-radius:999px;background:${accentColor};color:#fff;font-size:0.75rem;font-weight:800;margin-bottom:6px">
-            ${esc(countryCode)} • ${dual(titleAr, titleEn, invLang)}
+            ${dual(titleAr, titleEn, invLang)}
           </div>
           <div style="font-weight:900;font-size:1.08rem">${dual(s.businessNameAr || 'msoft', s.businessNameEn || 'msoft', invLang)}</div>
           ${(s.addressAr || s.addressEn) ? `<div style="font-size:0.76rem;color:#444">${dual(s.addressAr, s.addressEn, invLang)}</div>` : ''}
           ${s.phone ? `<div style="font-size:0.75rem;color:#444">${dual('هاتف', 'Tel', invLang)}: ${esc(s.phone)}</div>` : ''}
         </div>
 
-        <!-- Country Legal Registration Header -->
-        <div style="background:#f5f5f4;border:1px solid #e5e5e5;border-radius:6px;padding:6px 8px;font-size:0.76rem;margin-bottom:8px">
-          ${!isTaxFree && s.vatNumber ? `<div><b>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}:</b> ${esc(s.vatNumber)}</div>` : ''}
-          ${s.crNumber ? `<div><b>${dual(regLabelAr, regLabelEn, invLang)}:</b> ${esc(s.crNumber)}</div>` : ''}
-          ${style === 'egypt_eta' && s.activityCode ? `<div><b>${dual('كود النشاط الضريبي (ETA)', 'ETA Activity Code', invLang)}:</b> ${esc(s.activityCode)}</div>` : ''}
-          ${(authorityAr || authorityEn) ? `<div style="color:${accentColor};font-weight:700;margin-top:2px">${dual(authorityAr, authorityEn, invLang)}</div>` : ''}
-        </div>
+        ${hasShopTaxBlock ? `
+          <div style="background:#f5f5f4;border:1px solid #e5e5e5;border-radius:6px;padding:6px 8px;font-size:0.76rem;margin-bottom:8px">
+            ${!isTaxFree && s.vatNumber ? `<div><b>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}:</b> ${esc(s.vatNumber)}</div>` : ''}
+            ${s.crNumber ? `<div><b>${dual(regLabelAr, regLabelEn, invLang)}:</b> ${esc(s.crNumber)}</div>` : ''}
+            ${style === 'egypt_eta' && s.activityCode ? `<div><b>${dual('كود النشاط الضريبي (ETA)', 'ETA Activity Code', invLang)}:</b> ${esc(s.activityCode)}</div>` : ''}
+          </div>` : ''}
 
         <!-- Invoice Metadata -->
         <div style="font-size:0.78rem;margin-bottom:6px">
@@ -141,13 +144,6 @@
             <div style="font-weight:900;color:#c2410c">🚗 ${dual('طلب سيارة (Drive-Thru)', 'Car Order (Drive-Thru)', invLang)}</div>
             ${order.carPlate ? `<div>${dual('رقم اللوحة', 'Plate', invLang)}: <b>${esc(order.carPlate)}</b></div>` : ''}
             ${order.carModelColor ? `<div>${dual('السيارة', 'Vehicle', invLang)}: <b>${esc(order.carModelColor)}</b></div>` : ''}
-          </div>` : ''}
-
-        ${isB2b ? `
-          <div style="border:1px solid #999;border-radius:6px;padding:6px 8px;margin-bottom:8px;font-size:0.76rem;background:#fffbeb">
-            <div style="font-weight:800;margin-bottom:2px">${dual('بيانات العميل / الشركة (B2B)', 'Buyer / Company Details (B2B)', invLang)}</div>
-            <div>${dual('الاسم', 'Name', invLang)}: <b>${esc(order.buyerCompanyName)}</b></div>
-            <div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b>${esc(order.buyerVatNumber)}</b></div>
           </div>` : ''}
 
         <!-- Items Table -->
@@ -182,20 +178,25 @@
           ${Number(order.changeGiven || 0) > 0 ? `<div class="inv-row"><span>${dual('المتبقي للعميل', 'Change', invLang)}</span><span>${fm(order.changeGiven)}</span></div>` : ''}
         </div>
 
-        <!-- Country Legal Notice & Footer -->
-        ${(noticeAr || noticeEn) ? `
-          <div style="margin-top:8px;padding:6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;text-align:center;font-size:0.72rem;color:#334155">
-            ${dual(noticeAr, noticeEn, invLang)}
+        <!-- BOTTOM: CUSTOMER DETAILS (بيانات العميل) -->
+        ${hasCustomerBlock ? `
+          <div style="border:1px solid #d6d3d1;border-radius:6px;padding:6px 8px;margin-top:10px;font-size:0.76rem;background:#fafaf9">
+            <div style="font-weight:800;margin-bottom:3px">${dual('بيانات العميل', 'Customer Details', invLang)}</div>
+            ${order.customerName ? `<div>${dual('الاسم', 'Name', invLang)}: <b>${esc(order.customerName)}</b></div>` : ''}
+            ${order.customerPhone ? `<div>${dual('الجوال', 'Phone', invLang)}: <b>${esc(order.customerPhone)}</b></div>` : ''}
+            ${order.customerAddress ? `<div>${dual('العنوان', 'Address', invLang)}: ${esc(order.customerAddress)}</div>` : ''}
+            ${order.buyerCompanyName ? `<div>${dual('الشركة', 'Company', invLang)}: <b>${esc(order.buyerCompanyName)}</b></div>` : ''}
+            ${order.buyerVatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b>${esc(order.buyerVatNumber)}</b></div>` : ''}
           </div>` : ''}
-        <div style="text-align:center;margin-top:6px;font-size:0.75rem;color:#555">
+
+        <div style="text-align:center;margin-top:8px;font-size:0.75rem;color:#555">
           ${dual(s.receiptFooterAr || 'شكراً لزيارتكم — msoft', s.receiptFooterEn || 'Thank you for visiting — msoft', invLang)}
         </div>
 
-        <!-- ZATCA Phase 1 Barcode/QR strictly at the VERY BOTTOM of the Saudi Invoice -->
+        <!-- Scannable QR Code at the very bottom (clean, no extra text) -->
         ${showZatcaQr ? `
           <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #999;text-align:center">
             ${renderVisualQrSvg(order.zatcaPhase1QrTlv)}
-            <div style="font-size:0.7rem;font-weight:700;color:#334155;margin-top:4px">${dual('رمز الاستجابة السريعة (QR)', 'QR Code', invLang)}</div>
           </div>` : ''}
       </div>`;
   }
