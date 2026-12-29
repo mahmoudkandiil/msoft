@@ -190,7 +190,7 @@
           if (existingOpenOrder) {
             res = await api(`/api/orders/${existingOpenOrder.id}/pay`, {
               method: 'POST',
-              body: { paymentMethod: method, cashPaid, cardPaid, isB2bInvoice, buyerCompanyName, buyerVatNumber }
+              body: { paymentMethod: method, cashPaid, cardPaid, customerId: selectedCustomerId || null, isB2bInvoice, buyerCompanyName, buyerVatNumber }
             });
           } else {
             res = await api('/api/orders', {

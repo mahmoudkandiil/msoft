@@ -79,6 +79,7 @@
           ${[
             ['countries', `${t('stabCountries')} (${state.countries.length})`],
             ['printers', `${t('stabPrinters')} (${state.printers.length})`],
+            ['backup', state.lang === 'en' ? '💾 PC Backup & Data' : '💾 البيانات والنسخ الاحتياطي'],
             ['network', t('stabNetwork')],
             ['business', t('stabBusiness')]
           ].map(([k, lbl]) => `<button class="tab-btn ${settingsTab === k ? 'active' : ''}" data-stab="${k}">${esc(lbl)}</button>`).join('')}
@@ -92,6 +93,7 @@
     });
 
     const body = document.getElementById('settings-body');
+    const apiBase = state.serverUrl || '';
 
     // ==================== TAB 1: 20 ARAB COUNTRIES & LIVE COUNTRY LEGAL INVOICE COMPLIANCE ====================
     if (settingsTab === 'countries') {
@@ -246,6 +248,7 @@
                 taxInclusiveDefault: true
               }
             });
+            await refreshCoreData();
             closeModal(); toast(`Added ${code}`, 'success'); render();
           } catch (e) { toast(e.message, 'error'); }
         };
@@ -288,6 +291,7 @@
                   taxInclusiveDefault: document.getElementById('ec-inc').checked
                 })
               });
+              await refreshCoreData();
               closeModal(); toast('✓', 'success'); render();
             } catch (err) { toast(err.message, 'error'); }
           };
@@ -352,6 +356,7 @@
               autoPrint: true, isActive: true
             }
           });
+          await refreshCoreData();
           toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
@@ -380,7 +385,241 @@
       });
     }
 
-    // ==================== TAB 3: SERVER/CLIENT MODE & SQL SERVER / LOCALDB ====================
+    // ==================== TAB 3: LOCAL PC AUTO-BACKUP FOLDER (INSTANT PER OPERATION + DAILY CLOSE) ====================
+    if (settingsTab === 'backup') {
+      const bStat = await api('/api/backup/status').catch(() => ({}));
+      const isEn = state.lang === 'en';
+      const bi = (ar, en) => (isEn ? en : ar);
+      const files = bStat.files || [];
+
+      const catBadge = (cat) => {
+        if (cat === 'daily_close') return `<span class="badge badge-primary">🔒 ${bi('إغلاق يومية', 'Daily Close')}</span>`;
+        if (cat === 'operation') return `<span class="badge badge-success">⚡ ${bi('فورية بعد عملية', 'Instant Op')}</span>`;
+        if (cat === 'manual') return `<span class="badge badge-accent">💾 ${bi('يدوية', 'Manual')}</span>`;
+        return `<span class="badge badge-warning">📌 ${bi('الأحدث', 'Latest')}</span>`;
+      };
+
+      body.innerHTML = `
+        <div class="grid-2" style="align-items:start;margin-bottom:16px">
+          <div class="card" style="background:var(--surface-alt)">
+            <div style="font-weight:900;font-size:1.05rem;margin-bottom:10px;color:var(--primary)">
+              💾 ${bi('النسخ الاحتياطي التلقائي على الجهاز (اختيار المكان + مجلد تلقائي)', 'Automatic Local PC Folder Backup')}
+            </div>
+
+            <div style="padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--border);margin-bottom:12px;font-size:0.84rem">
+              <div style="color:var(--text-muted);margin-bottom:4px">${bi('المجلد الفعلي الذي يتم حفظ النسخ فيه تلقائياً:', 'Active Backup Folder on This PC:')}</div>
+              <div style="font-weight:800;color:var(--primary);direction:ltr;text-align:start;word-break:break-all" id="bk-effective-preview">${esc(bStat.effectiveBackupFolder || '')}</div>
+              ${bStat.lastBackupAt ? `<div style="margin-top:6px;font-size:0.78rem;color:var(--text-muted)">✅ ${bi('آخر نسخة محفوظة:', 'Last saved:')} <b>${esc(bStat.lastBackupAt.replace('T', ' ').slice(0, 19))}</b> (${esc(bStat.lastBackupTrigger || '')})</div>` : ''}
+              ${bStat.lastBackupError ? `<div style="margin-top:4px;font-size:0.78rem;color:var(--danger)">⚠️ ${esc(bStat.lastBackupError)}</div>` : ''}
+            </div>
+
+            <div class="field">
+              <label>${bi('مسار الحفظ على الجهاز (اختر أي قرص أو مجلد مثل D:\\ أو سطح المكتب أو فلاش USB)', 'Base Folder Path on PC (e.g. D:\\ or Desktop or USB Drive)')}</label>
+              <div style="display:flex;gap:6px">
+                <input id="bk-dir" class="input" dir="ltr" placeholder="D:\\" value="${esc(bStat.autoBackupDir || '')}" />
+                <button type="button" class="btn btn-primary" id="btn-bk-pick" style="white-space:nowrap">📁 ${bi('اختيار مكان', 'Browse')}</button>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                <button type="button" class="btn btn-sm" data-quick-dir="${esc(bStat.quickPaths?.desktop || '')}">🖥️ ${bi('سطح المكتب', 'Desktop')}</button>
+                <button type="button" class="btn btn-sm" data-quick-dir="${esc(bStat.quickPaths?.documents || '')}">📄 ${bi('المستندات', 'Documents')}</button>
+                <button type="button" class="btn btn-sm" data-quick-dir="${esc(bStat.quickPaths?.appData || '')}">🗄️ ${bi('مجلد البرنامج', 'App Data')}</button>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label>${bi('اسم المجلد المُنشأ تلقائياً', 'Auto-Created Subfolder Name')}</label>
+                <input id="bk-folder-name" class="input" dir="ltr" value="${esc(bStat.autoBackupFolderName || 'Msoft_Backups')}" />
+              </div>
+              <div class="field">
+                <label>${bi('عدد النسخ الفورية المحتفظ بها', 'Max Instant Backups Kept')}</label>
+                <input id="bk-max-keep" class="input" type="number" min="5" max="500" value="${Number(bStat.autoBackupMaxKeep || 50)}" />
+              </div>
+            </div>
+
+            <div style="display:grid;gap:8px;margin:10px 0 14px;padding:10px;border-radius:10px;background:var(--surface);border:1px solid var(--border)">
+              <label style="display:flex;align-items:center;gap:8px;font-weight:800;cursor:pointer">
+                <input type="checkbox" id="bk-enabled" ${bStat.autoBackupEnabled !== false ? 'checked' : ''} />
+                ✅ ${bi('تفعيل النسخ الاحتياطي التلقائي على الجهاز', 'Enable Automatic Local PC Backup')}
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;font-size:0.9rem">
+                <input type="checkbox" id="bk-on-op" ${bStat.autoBackupOnOperation !== false ? 'checked' : ''} />
+                ⚡ ${bi('حفظ نسخة احتياطية فورية تلقائياً بعد كل عملية (بيع / تعديل / سداد / جرد)', 'Instant automatic backup after every operation (zero lag)')}
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;font-size:0.9rem">
+                <input type="checkbox" id="bk-on-close" ${bStat.autoBackupOnDailyClose !== false ? 'checked' : ''} />
+                🔒 ${bi('حفظ نسخة احتياطية دائمة تلقائياً عند كل إغلاق يومية', 'Permanent automatic backup on every End-of-Day close')}
+              </label>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-success" id="btn-bk-save" style="flex:1">💾 ${bi('حفظ وإنشاء المجلد الآن', 'Save & Create Folder')}</button>
+              <button type="button" class="btn btn-primary" id="btn-bk-run">⚡ ${bi('نسخة فورية الآن', 'Backup Now')}</button>
+              <button type="button" class="btn" id="btn-bk-open">📂 ${bi('فتح المجلد', 'Open Folder')}</button>
+            </div>
+          </div>
+
+          <div class="card" style="background:var(--surface-alt)">
+            <div style="font-weight:900;font-size:1.05rem;margin-bottom:10px">
+              🛡️ ${bi('تنزيل واستعادة يدوية + فحص البيانات', 'Manual Download, Restore & DB Audit')}
+            </div>
+            <p style="font-size:0.86rem;color:var(--text-muted);margin-bottom:12px">
+              ${bi('يتم تنظيم النسخ تلقائياً داخل المجلد المختار في 3 أقسام: مجلد instant للنسخ الفورية بعد كل عملية، ومجلد daily-close لنسخ إغلاق اليومية، وملف msoft-latest.json لأحدث حالة دائماً.', 'Backups are organized automatically into instant/ (after every operation), daily-close/ (permanent End-of-Day snapshots), manual/, and msoft-latest.json.')}
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+              <a class="btn btn-primary" href="${esc(apiBase)}/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ ${bi('تنزيل نسخة كاملة (JSON)', 'Download Full Backup')}</a>
+              <label class="btn" style="cursor:pointer">
+                ⬆️ ${bi('استعادة من ملف على الجهاز', 'Restore From JSON File')}
+                <input type="file" id="inp-restore-backup-tab" accept=".json,application/json" style="display:none" />
+              </label>
+            </div>
+            <hr style="margin:12px 0;border:none;border-top:1px solid var(--border)" />
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+              <button type="button" class="btn btn-accent" id="btn-bk-db-audit">🔍 ${bi('فحص قاعدة البيانات (Schema v3)', 'Audit Database (Schema v3)')}</button>
+              <button type="button" class="btn btn-success" id="btn-bk-db-repair">🛠️ ${bi('إصلاح ومزامنة تلقائية للبيانات', 'Auto-Repair & Sync DB')}</button>
+            </div>
+            <div id="bk-db-audit-box"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">🗂️ ${bi('النسخ الاحتياطية المحفوظة داخل المجلد', 'Saved Backups in Local Folder')} (${files.length})</div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>${bi('النوع', 'Type')}</th><th>${bi('اسم الملف', 'File Name')}</th><th>${bi('المسار النسبي', 'Subfolder')}</th><th>${bi('الحجم', 'Size')}</th><th>${bi('التاريخ', 'Date')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
+              <tbody>
+                ${files.length ? files.map(f => `
+                  <tr>
+                    <td>${catBadge(f.category)}</td>
+                    <td dir="ltr" style="font-weight:700">${esc(f.fileName)}</td>
+                    <td dir="ltr" style="font-size:0.8rem;color:var(--text-muted)">${esc(f.relativePath)}</td>
+                    <td>${(Number(f.sizeBytes || 0) / 1024).toFixed(1)} KB</td>
+                    <td dir="ltr" style="font-size:0.8rem">${esc((f.modifiedAtUtc || '').replace('T', ' ').slice(0, 19))}</td>
+                    <td><button type="button" class="btn btn-sm" data-restore-local="${esc(f.relativePath)}">♻️ ${bi('استعادة', 'Restore')}</button></td>
+                  </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:18px">${bi('اضغط «حفظ وإنشاء المجلد الآن» أو «نسخة فورية الآن» لإنشاء أول نسخة داخل المجلد.', 'Click "Save & Create Folder" or "Backup Now" to create your first local backup.')}</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      body.querySelectorAll('[data-quick-dir]').forEach(b => {
+        b.onclick = () => {
+          const inp = document.getElementById('bk-dir');
+          if (inp && b.dataset.quickDir) inp.value = b.dataset.quickDir;
+        };
+      });
+
+      document.getElementById('btn-bk-pick').onclick = async () => {
+        try {
+          const res = await api('/api/backup/pick-folder', { method: 'POST', body: {} });
+          if (res.path) {
+            document.getElementById('bk-dir').value = res.path;
+            toast(bi(`تم اختيار المسار: ${res.path} — اضغط «حفظ وإنشاء المجلد الآن»`, `Selected: ${res.path} — click Save`), 'success');
+          } else if (res.message) {
+            toast(res.message, 'info');
+          }
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      document.getElementById('btn-bk-save').onclick = async () => {
+        try {
+          const res = await api('/api/backup/settings', {
+            method: 'PUT',
+            body: {
+              autoBackupEnabled: document.getElementById('bk-enabled').checked,
+              autoBackupDir: document.getElementById('bk-dir').value.trim(),
+              autoBackupFolderName: document.getElementById('bk-folder-name').value.trim() || 'Msoft_Backups',
+              autoBackupOnOperation: document.getElementById('bk-on-op').checked,
+              autoBackupOnDailyClose: document.getElementById('bk-on-close').checked,
+              autoBackupMaxKeep: Number(document.getElementById('bk-max-keep').value || 50)
+            }
+          });
+          await refreshCoreData();
+          toast(bi(`✅ تم حفظ إعدادات النسخ وإنشاء المجلد: ${res.effectiveBackupFolder}`, `✅ Backup folder ready: ${res.effectiveBackupFolder}`), 'success');
+          render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      document.getElementById('btn-bk-run').onclick = async () => {
+        try {
+          const res = await api('/api/backup/run-now', { method: 'POST', body: {} });
+          await refreshCoreData();
+          toast(bi(`✅ تم حفظ النسخة الاحتياطية بنجاح: ${res.backup?.fileName || ''}`, `✅ Backup saved: ${res.backup?.fileName || ''}`), 'success');
+          render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      document.getElementById('btn-bk-open').onclick = async () => {
+        try {
+          const res = await api('/api/backup/open-folder', { method: 'POST', body: {} });
+          toast(bi(`📂 مجلد النسخ: ${res.folder}`, `📂 Folder: ${res.folder}`), 'info');
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      body.querySelectorAll('[data-restore-local]').forEach(btn => {
+        btn.onclick = () => {
+          const rel = btn.dataset.restoreLocal;
+          confirmDialog(
+            bi('استعادة نسخة احتياطية من الجهاز', 'Restore Local Backup'),
+            bi(`هل تريد استعادة النسخة الاحتياطية (${rel})؟ سيتم استبدال البيانات الحالية بها.`, `Restore backup (${rel})? Current data will be replaced.`),
+            async () => {
+              await api('/api/backup/restore-local', { method: 'POST', body: { relativePath: rel } });
+              await refreshCoreData();
+              toast(bi('✅ تمت استعادة النسخة الاحتياطية بنجاح!', '✅ Local backup restored!'), 'success');
+              render();
+            },
+            bi('استعادة الآن', 'Restore Now')
+          );
+        };
+      });
+
+      document.getElementById('inp-restore-backup-tab')?.addEventListener('change', (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        confirmDialog(
+          bi('استعادة نسخة احتياطية', 'Restore Backup'),
+          bi('هل تريد استعادة هذه النسخة الاحتياطية؟ سيتم استبدال البيانات الحالية.', 'Restore this backup JSON? Current data will be replaced.'),
+          async () => {
+            const json = await f.text();
+            await api('/api/backup/restore', { method: 'POST', body: json });
+            await refreshCoreData();
+            toast(bi('✅ تمت استعادة النسخة الاحتياطية بنجاح!', '✅ Backup restored successfully!'), 'success');
+            render();
+          },
+          bi('استعادة الآن', 'Restore Now')
+        );
+      });
+
+      document.getElementById('btn-bk-db-audit').onclick = async () => {
+        try {
+          const h = await api('/api/database/health');
+          const box = document.getElementById('bk-db-audit-box');
+          box.innerHTML = `
+            <div style="padding:10px;border-radius:10px;background:var(--surface);border:1px solid ${h.ok ? 'var(--success)' : 'var(--danger)'};font-size:0.82rem">
+              <div style="font-weight:800;color:${h.ok ? 'var(--success)' : 'var(--danger)'};margin-bottom:4px">
+                ${h.ok ? bi('✅ قاعدة البيانات سليمة 100% ومتوافقة مع Schema v3', '✅ Database 100% healthy & Schema v3 ready') : bi('⚠️ ملاحظات فحص قاعدة البيانات', '⚠️ Database audit issues found')}
+              </div>
+              <div>Schema v${h.schemaVersion} • ${bi('المزوّد', 'Provider')}: <b>${esc(h.activeProvider)}</b> • SQL Schema v3: ${h.sqlServerSchemaV3Ready ? '✅' : '❌'}</div>
+              <div>${bi('ميزان المراجعة', 'Trial Balance')}: ${h.trialBalanceBalanced ? '✅' : '❌'} • ${bi('الميزانية', 'Balance Sheet')}: ${h.balanceSheetBalanced ? '✅' : '❌'}</div>
+              <div>${bi('الفواتير', 'Orders')}: ${h.counts.orders} | ${bi('العملاء', 'Customers')}: ${h.counts.customers} | ${bi('سداد آجل', 'Credit Pmts')}: ${h.counts.creditPayments} | ${bi('الجرد', 'Stocktakes')}: ${h.counts.stocktakes} | ${bi('إغلاق يومي', 'EOD')}: ${h.counts.dailyClosures}</div>
+              ${(h.issues || []).length ? `<ul style="margin:6px 0 0 16px;color:var(--danger)">${h.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+            </div>`;
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      document.getElementById('btn-bk-db-repair').onclick = async () => {
+        try {
+          const r = await api('/api/database/repair', { method: 'POST', body: {} });
+          await refreshCoreData();
+          toast(bi(`🛠️ تم الفحص والإصلاح بنجاح (Schema v${r.schemaVersion} • إصلاحات: ${r.totalFixed})`, `🛠️ Repair complete (Schema v${r.schemaVersion} • fixed: ${r.totalFixed})`), 'success');
+          document.getElementById('btn-bk-db-audit')?.click();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    }
+
+    // ==================== TAB 4: SERVER/CLIENT MODE & SQL SERVER / LOCALDB ====================
     if (settingsTab === 'network') {
       body.innerHTML = `
         <div class="grid-2">
@@ -410,7 +649,7 @@
           </div>
 
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">🗄️ SQL Server / LocalDB & Backup</div>
+            <div style="font-weight:800;margin-bottom:10px">🗄️ SQL Server / LocalDB (Schema v3)</div>
             <div style="margin-bottom:10px">
               <span class="badge ${net.databaseProvider === 'SqlServer' ? 'badge-success' : 'badge-accent'}">${esc(t('activeDb'))}: ${esc(net.databaseProvider || 'LocalFile')}</span>
               <span class="badge">${net.sqlServerDriverCompiled ? 'Microsoft.Data.SqlClient ✅' : 'LocalFile Fallback'}</span>
@@ -428,21 +667,24 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
               <button class="btn" id="btn-test-sql">🧪 ${state.lang === 'en' ? 'Test SQL Server' : 'اختبار اتصال SQL Server'}</button>
-              <button class="btn btn-accent" id="btn-db-health">🔍 ${state.lang === 'en' ? 'Audit Database (Schema v2)' : 'فحص قاعدة البيانات (Schema v2)'}</button>
+              <button class="btn btn-accent" id="btn-db-health">🔍 ${state.lang === 'en' ? 'Audit Database (Schema v3)' : 'فحص قاعدة البيانات (Schema v3)'}</button>
+              <button class="btn" id="btn-db-repair">🛠️ ${state.lang === 'en' ? 'Auto-Repair DB' : 'إصلاح تلقائي'}</button>
               <button class="btn btn-success" id="btn-save-db">💾 ${esc(t('save'))}</button>
             </div>
             <div id="db-health-box" style="margin-bottom:10px"></div>
             <hr style="margin:12px 0;border:none;border-top:1px solid var(--border)" />
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <a class="btn btn-primary" href="/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ ${state.lang === 'en' ? 'Download Full Backup (JSON)' : 'تنزيل نسخة احتياطية كاملة (JSON)'}</a>
+              <button type="button" class="btn btn-primary" id="btn-goto-backup-tab">💾 ${state.lang === 'en' ? 'Configure PC Auto-Backup Folder' : 'إعداد مجلد النسخ الاحتياطي التلقائي على الجهاز'}</button>
+              <a class="btn" href="${esc(apiBase)}/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ ${state.lang === 'en' ? 'Download JSON' : 'تنزيل JSON'}</a>
               <label class="btn" style="cursor:pointer">
-                ⬆️ ${state.lang === 'en' ? 'Restore Backup (JSON)' : 'استعادة نسخة احتياطية (JSON)'}
+                ⬆️ ${state.lang === 'en' ? 'Restore JSON' : 'استعادة JSON'}
                 <input type="file" id="inp-restore-backup" accept=".json,application/json" style="display:none" />
               </label>
             </div>
           </div>
         </div>`;
 
+      document.getElementById('btn-goto-backup-tab').onclick = () => { settingsTab = 'backup'; render(); };
       document.getElementById('btn-test-remote').onclick = async () => {
         const u = document.getElementById('net-remote-url').value.trim().replace(/\/+$/, '');
         if (!u) return toast('Enter URL', 'error');
@@ -450,7 +692,7 @@
           const r = await fetch(`${u}/api/health`);
           const j = await r.json();
           if (!r.ok || !j.ok) throw new Error('Invalid response');
-          toast(`OK: ${j.app} (${j.runtime})`, 'success');
+          toast(`OK: ${j.app} v${j.version} (${j.runtime})`, 'success');
         } catch (e) { toast(e.message, 'error'); }
       };
       document.getElementById('btn-save-net').onclick = async () => {
@@ -460,6 +702,7 @@
           await api('/api/settings', { method: 'PUT', body: Object.assign({}, s, { deploymentMode: mode, remoteServerUrl: remote }) });
           if (mode === 'client' && remote) { localStorage.setItem('msoft_server_url', remote); state.serverUrl = remote; }
           else { localStorage.removeItem('msoft_server_url'); state.serverUrl = ''; }
+          await refreshCoreData();
           toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
@@ -476,18 +719,28 @@
           box.innerHTML = `
             <div style="padding:10px;border-radius:10px;background:var(--surface);border:1px solid ${h.ok ? 'var(--success)' : 'var(--danger)'};font-size:0.82rem">
               <div style="font-weight:800;color:${h.ok ? 'var(--success)' : 'var(--danger)'};margin-bottom:4px">
-                ${h.ok ? '✅ قاعدة البيانات سليمة 100% ومتوافقة مع Schema v2' : '⚠️ ملاحظات فحص قاعدة البيانات'}
+                ${h.ok ? '✅ قاعدة البيانات سليمة 100% ومتوافقة مع Schema v3' : '⚠️ ملاحظات فحص قاعدة البيانات'}
               </div>
-              <div>Schema v${h.schemaVersion} • المزوّد: <b>${esc(h.activeProvider)}</b> • SQL Schema v2: ${h.sqlServerSchemaV2Ready ? '✅' : '❌'}</div>
+              <div>Schema v${h.schemaVersion} • المزوّد: <b>${esc(h.activeProvider)}</b> • SQL Schema v3: ${h.sqlServerSchemaV3Ready ? '✅' : '❌'}</div>
               <div>ميزان المراجعة: ${h.trialBalanceBalanced ? '✅ متوازن' : '❌'} • الميزانية: ${h.balanceSheetBalanced ? '✅ متوازنة' : '❌'}</div>
-              <div>الدول العربية: ${h.counts.countries} | الحسابات: ${h.counts.accounts} | التصنيفات: ${h.counts.categories} | الأصناف: ${h.counts.menuItems} | الفواتير: ${h.counts.orders} | طلبات السيارة: ${h.counts.carOrders}</div>
+              <div>الدول العربية: ${h.counts.countries} | الحسابات: ${h.counts.accounts} | التصنيفات: ${h.counts.categories} | الأصناف: ${h.counts.menuItems} | الفواتير: ${h.counts.orders} | إغلاق يومي: ${h.counts.dailyClosures}</div>
+              ${(h.issues || []).length ? `<ul style="margin:6px 0 0 16px;color:var(--danger)">${h.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
             </div>`;
-          toast(h.ok ? 'قاعدة البيانات سليمة 100% (Schema v2)' : 'راجع ملاحظات الفحص', h.ok ? 'success' : 'error');
+          toast(h.ok ? 'قاعدة البيانات سليمة 100% (Schema v3)' : 'راجع ملاحظات الفحص', h.ok ? 'success' : 'error');
+        } catch (e) { toast(e.message, 'error'); }
+      };
+      document.getElementById('btn-db-repair').onclick = async () => {
+        try {
+          const r = await api('/api/database/repair', { method: 'POST', body: {} });
+          await refreshCoreData();
+          toast(`🛠️ تم الإصلاح والمزامنة بنجاح (إصلاحات: ${r.totalFixed})`, 'success');
+          document.getElementById('btn-db-health')?.click();
         } catch (e) { toast(e.message, 'error'); }
       };
       document.getElementById('btn-save-db').onclick = async () => {
         try {
           await api('/api/settings', { method: 'PUT', body: Object.assign({}, s, { databaseProvider: document.getElementById('db-provider').value, sqlServerConnectionString: document.getElementById('db-cs').value }) });
+          await refreshCoreData();
           toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
@@ -509,7 +762,7 @@
       });
     }
 
-    // ==================== TAB 4: BUSINESS PROFILE (DYNAMIC COUNTRY TAX ID LABELS) & USERS ====================
+    // ==================== TAB 5: BUSINESS PROFILE (DYNAMIC COUNTRY TAX ID LABELS) & USERS ====================
     if (settingsTab === 'business') {
       const taxIdLbl = pick(s.taxIdLabelAr || 'الرقم الضريبي', s.taxIdLabelEn || 'Tax ID');
       const regLbl = pick(s.registryLabelAr || 'السجل التجاري', s.registryLabelEn || 'Commercial Reg.');
@@ -613,6 +866,7 @@
               receiptFooterEn: document.getElementById('bs-foot-en').value,
             })
           });
+          await refreshCoreData();
           toast(state.lang === 'en' ? 'Business profile saved!' : 'تم حفظ بيانات المنشأة بنجاح!', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };

@@ -244,7 +244,7 @@
                 📥 ${bi('استيراد Excel/CSV', 'Import CSV')}
                 <input type="file" id="inp-import-csv" accept=".csv,text/csv" style="display:none" />
               </label>
-              <a class="btn btn-sm" href="/api/menu/export-csv?token=${encodeURIComponent(state.token)}" target="_blank">📤 ${bi('تصدير Excel/CSV', 'Export CSV')}</a>
+              <a class="btn btn-sm" href="${esc(state.serverUrl || '')}/api/menu/export-csv?token=${encodeURIComponent(state.token)}" target="_blank">📤 ${bi('تصدير Excel/CSV', 'Export CSV')}</a>
               <button type="button" class="btn btn-primary btn-sm" id="btn-add-item">➕ ${bi('صنف جديد', 'New Item')}</button>
             </div>
           </div>

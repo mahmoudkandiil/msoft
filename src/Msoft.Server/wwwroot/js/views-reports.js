@@ -139,7 +139,7 @@
   }
 
   // ==================== END-OF-DAY DAILY CLOSE MODAL (إغلاق اليومية) ====================
-  function showDailyClosureSummaryModal(c) {
+  function showDailyClosureSummaryModal(c, backup = null) {
     openModal(bi(`✅ تم إغلاق اليومية بنجاح — ${c.closureNo}`, `✅ End-of-Day Completed — ${c.closureNo}`), `
       <div class="receipt-paper" style="max-width:100%;margin-bottom:12px">
         <div style="text-align:center;margin-bottom:10px">
@@ -147,6 +147,11 @@
           <div style="font-weight:800;color:var(--primary)">${bi('تقرير إغلاق اليومية (Z-Report)', 'End-of-Day Closure Report')}</div>
           <div style="font-size:0.8rem;color:var(--text-muted)">${esc(c.closureNo)} • ${esc(c.businessDate)} • ${esc(c.closedByNameAr)}</div>
         </div>
+        ${backup && backup.ok ? `
+          <div style="padding:8px 10px;border-radius:8px;background:var(--primary-soft);border:1px solid var(--primary);font-size:0.78rem;margin-bottom:10px">
+            <b>💾 ${bi('تم حفظ نسخة احتياطية لإغلاق اليومية تلقائياً:', 'Daily-Close Backup Saved Automatically:')}</b>
+            <div dir="ltr" style="word-break:break-all;margin-top:2px;color:var(--primary)">${esc(backup.filePath || backup.fileName)}</div>
+          </div>` : ''}
         <div class="totals-box" style="margin-bottom:10px">
           <div class="totals-row"><span>${bi('الفواتير المعلقة التي تم إغلاقها', 'Pending Orders Closed')}</span><b>${c.closedOpenOrdersCount}</b></div>
           <div class="totals-row"><span>${bi('فواتير المطبخ التي تم إغلاقها', 'Kitchen Orders Closed')}</span><b>${c.closedKitchenOrdersCount}</b></div>
@@ -184,6 +189,7 @@
             <span class="badge ${p.pendingPrintJobsCount > 0 ? 'badge-warning' : 'badge-success'}">🖨️ ${bi('طباعة معلقة', 'Pending Prints')}: <b>${p.pendingPrintJobsCount}</b></span>
             <span class="badge ${p.openShiftsCount > 0 ? 'badge-primary' : 'badge-success'}">⏱️ ${bi('ورديات مفتوحة', 'Open Shifts')}: <b>${p.openShiftsCount}</b></span>
           </div>
+          ${p.autoBackupOnDailyClose ? `<div style="margin-top:8px;font-size:0.78rem;color:var(--primary);font-weight:700">💾 ${bi('سيتم حفظ نسخة احتياطية دائمة تلقائياً داخل:', 'Automatic backup will be saved to:')} <span dir="ltr">${esc(p.backupFolder || '')}</span></div>` : ''}
         </div>
 
         <div class="grid-3" style="margin-bottom:12px">
@@ -235,8 +241,10 @@
             body: { openOrdersAction, actualCash, notes }
           });
           await refreshCoreData();
-          toast(bi('تم إغلاق اليومية وإغلاق كل فواتير المطبخ والفواتير المعلقة والورديات بنجاح!', 'End-of-Day closed successfully!'), 'success');
-          showDailyClosureSummaryModal(res.closure);
+          toast(res.backup?.ok
+            ? bi(`تم إغلاق اليومية وحفظ النسخة الاحتياطية بنجاح (${res.backup.fileName})!`, `End-of-Day closed & backup saved (${res.backup.fileName})!`)
+            : bi('تم إغلاق اليومية وإغلاق كل فواتير المطبخ والفواتير المعلقة والورديات بنجاح!', 'End-of-Day closed successfully!'), 'success');
+          showDailyClosureSummaryModal(res.closure, res.backup);
           if (typeof onDone === 'function') onDone(res.closure);
         } catch (e) {
           toast(e.message, 'error');

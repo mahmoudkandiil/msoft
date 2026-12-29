@@ -383,8 +383,108 @@ try
         "Trial Balance & Balance Sheet remain 100% balanced after Credit Settlement, Stocktake, Daily Close & Car Orders");
 
     var dbHealthJson = System.Text.Json.JsonSerializer.Serialize(store.VerifyDatabaseIntegrity());
-    Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":2"),
-        "Database integrity audit reports ok=true and Schema v2 compliant");
+    Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":3") && dbHealthJson.Contains("\"sqlServerSchemaV3Ready\":true"),
+        "Database integrity audit reports ok=true and Schema v3 compliant");
+
+    // 17. v1.5.0: Schema v3 tables, Local PC Backup Folder (Instant + Daily Close + Restore), DB Repair & Audited Bug Fixes
+    Assert(schemaSql.Contains("dbo.Categories") && schemaSql.Contains("dbo.Customers") && schemaSql.Contains("dbo.CreditPayments")
+        && schemaSql.Contains("dbo.Stocktakes") && schemaSql.Contains("dbo.DailyClosures") && schemaSql.Contains("dbo.BackupLogs")
+        && schemaSql.Contains("CreditSettledAmount"),
+        "SQL Server Schema v3 includes all relational tables (Categories, Customers, CreditPayments, Stocktakes, DailyClosures, BackupLogs)");
+
+    // Configure a custom user-selected base directory on disk for local PC auto-backup
+    var customBackupParent = Path.Combine(tmpDir, "UserChosenDrive");
+    store.Write(s =>
+    {
+        s.Settings.AutoBackupEnabled = true;
+        s.Settings.AutoBackupDir = customBackupParent;
+        s.Settings.AutoBackupFolderName = "Msoft_Backups";
+        s.Settings.AutoBackupOnOperation = true;
+        s.Settings.AutoBackupOnDailyClose = true;
+    }, triggerAutoBackup: false);
+
+    // Open a new shift -> triggers instant background operation backup into UserChosenDrive/Msoft_Backups/instant/
+    store.Write(s =>
+    {
+        var shId = MsoftStore.NextId(s, "shift");
+        s.Shifts.Add(new Shift { Id = shId, ShiftNo = $"SH-V150-{shId}", CashierId = 1, CashierNameAr = "المدير", Status = "open", OpeningCash = 200m, ExpectedCash = 200m });
+    });
+    store.FlushAutoBackup(4000);
+
+    var expectedBackupRoot = Path.Combine(customBackupParent, "Msoft_Backups");
+    Assert(Directory.Exists(expectedBackupRoot) && File.Exists(Path.Combine(expectedBackupRoot, "msoft-latest.json"))
+        && Directory.GetFiles(Path.Combine(expectedBackupRoot, "instant"), "msoft-op-*.json").Length >= 1,
+        "Local PC Auto-Backup creates Msoft_Backups folder and writes instant backup automatically after an operation");
+
+    // Bug Fix Verification: Open dining table order settled via Credit with CustomerId + partial settlement + full refund
+    var holdTbl = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "dine_in",
+        TableId = 3,
+        PayNow = false,
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1));
+    var settledTbl = store.Write(s => OrderService.SettleOpenOrder(s, holdTbl.Order.Id, new SettleOrderRequest
+    {
+        PaymentMethod = "credit",
+        CustomerId = 1
+    }, cashierId: 1));
+    Assert(settledTbl.Order.Status == "paid" && settledTbl.Order.CustomerId == 1 && !string.IsNullOrWhiteSpace(settledTbl.Order.CustomerName)
+        && settledTbl.Order.CreditPaid == settledTbl.Order.TotalAmount,
+        "Open dining table order settles cleanly via Credit with CustomerId and populates customer info");
+
+    // Partial credit settlement then refund -> verify customer CreditBalance returns to 0 and GL stays balanced
+    var partPay = AccountingService.Round2(settledTbl.Order.CreditPaid / 2m);
+    store.Write(s => OrderService.SettleCreditOrder(s, settledTbl.Order.Id, partPay, "cash", 1, "المدير", "دفعة قبل المرتجع"));
+    var refundedCreditOrd = store.Write(s => OrderService.RefundOrder(s, settledTbl.Order.Id, 1, "إلغاء فاتورة آجل"));
+    Assert(refundedCreditOrd.Status == "refunded" && refundedCreditOrd.KitchenStatus == "served"
+        && store.Read(s => s.Customers.First(c => c.Id == 1).CreditBalance == 0m),
+        "Refunding partially settled credit invoice reverses settlements, clears KDS status & restores customer CreditBalance to 0");
+
+    // Bug Fix Verification: Delivery fee splits cleanly to account 4104
+    var delOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "delivery",
+        DeliveryFee = 15m,
+        PayNow = true,
+        PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1));
+    Assert(store.Read(s => s.JournalEntries.Any(j => j.ReferenceId == delOrder.Order.OrderNo && j.Lines.Any(l => l.AccountCode == "4104"))),
+        "Delivery order allocates delivery fee net revenue cleanly to account 4104");
+
+    // Daily close + synchronous daily-close permanent backup in UserChosenDrive/Msoft_Backups/daily-close/
+    var eod2 = store.Write(s => OrderService.ExecuteDailyClose(s, "void", null, 1, "المدير", "إغلاق مع نسخ احتياطي"), triggerAutoBackup: false);
+    var eodBackup = store.RunLocalBackupNow("daily_close", eod2.ClosureNo);
+    Assert(eodBackup.Ok && File.Exists(eodBackup.FilePath) && eodBackup.FilePath.Contains("daily-close"),
+        "End-of-Day Daily Close creates permanent timestamped backup inside Msoft_Backups/daily-close/");
+
+    var localFiles = store.ListLocalBackupFiles();
+    Assert(localFiles.Any(f => f.Category == "daily_close") && localFiles.Any(f => f.Category == "operation"),
+        "Local backup browser lists both daily-close and instant operation backups");
+
+    // Path traversal guard on RestoreFromLocalBackupFile
+    var traversalBlocked = false;
+    try { store.RestoreFromLocalBackupFile("../../etc/passwd"); } catch (InvalidOperationException) { traversalBlocked = true; }
+    Assert(traversalBlocked, "Local backup restore strictly blocks path traversal attempts");
+
+    // Database Auto-Repair test: inject stale occupied table & orphan item category, then auto-repair
+    store.Write(s =>
+    {
+        s.Tables[0].Status = "occupied";
+        s.Tables[0].ActiveOrderId = 999999;
+        s.MenuItems[0].CategoryId = 999999;
+    }, triggerAutoBackup: false);
+    var healthBeforeRepair = System.Text.Json.JsonSerializer.Serialize(store.VerifyDatabaseIntegrity());
+    var repairResultJson = System.Text.Json.JsonSerializer.Serialize(store.RepairDatabaseIntegrity());
+    var healthAfterRepair = System.Text.Json.JsonSerializer.Serialize(store.VerifyDatabaseIntegrity());
+    Assert(healthBeforeRepair.Contains("\"ok\":false") && repairResultJson.Contains("\"totalFixed\":2") && healthAfterRepair.Contains("\"ok\":true"),
+        "Database integrity audit detects orphaned links & RepairDatabaseIntegrity fixes them atomically");
+
+    var tbFinalV150 = store.Read(AccountingService.GetTrialBalance);
+    var bsFinalV150 = store.Read(AccountingService.GetBalanceSheet);
+    Assert(tbFinalV150.IsBalanced && bsFinalV150.IsBalanced,
+        "Trial Balance & Balance Sheet remain 100% balanced across all v1.5.0 transactions & reversals");
 
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;

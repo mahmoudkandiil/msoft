@@ -63,7 +63,7 @@ public sealed class SqlServerSyncProvider
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT @@VERSION";
             var ver = Convert.ToString(cmd.ExecuteScalar())?.Split('\n')[0] ?? "SQL Server";
-            return new(true, "SqlServer", $"تم الاتصال بنجاح بـ SQL Server وتم التحقق من جداول Schema v2: {ver}");
+            return new(true, "SqlServer", $"تم الاتصال بنجاح بـ SQL Server وتم التحقق من جداول Schema v3 الكاملة: {ver}");
         }
         catch (Exception ex)
         {
@@ -214,7 +214,28 @@ public sealed class SqlServerSyncProvider
         using (var del = conn.CreateCommand())
         {
             del.Transaction = tx;
-            del.CommandText = "DELETE FROM dbo.JournalLines; DELETE FROM dbo.JournalEntries; DELETE FROM dbo.PrintJobs; DELETE FROM dbo.Orders; DELETE FROM dbo.MenuItems; DELETE FROM dbo.KitchenPrinters; DELETE FROM dbo.Accounts; DELETE FROM dbo.Countries;";
+            del.CommandText = """
+                DELETE FROM dbo.JournalLines;
+                DELETE FROM dbo.JournalEntries;
+                DELETE FROM dbo.StocktakeLines;
+                DELETE FROM dbo.Stocktakes;
+                DELETE FROM dbo.BackupLogs;
+                DELETE FROM dbo.DailyClosures;
+                DELETE FROM dbo.CreditPayments;
+                DELETE FROM dbo.Expenses;
+                DELETE FROM dbo.Purchases;
+                DELETE FROM dbo.PrintJobs;
+                DELETE FROM dbo.Orders;
+                DELETE FROM dbo.Shifts;
+                DELETE FROM dbo.InventoryItems;
+                DELETE FROM dbo.Suppliers;
+                DELETE FROM dbo.Customers;
+                DELETE FROM dbo.MenuItems;
+                DELETE FROM dbo.Categories;
+                DELETE FROM dbo.KitchenPrinters;
+                DELETE FROM dbo.Accounts;
+                DELETE FROM dbo.Countries;
+                """;
             del.ExecuteNonQuery();
         }
 
@@ -284,6 +305,20 @@ public sealed class SqlServerSyncProvider
             cmd.ExecuteNonQuery();
         }
 
+        foreach (var cat in snap.Categories)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Categories (Id, NameAr, NameEn, Color, SortOrder, KitchenPrinterId) VALUES (@Id, @Ar, @En, @Col, @Sort, @Kp)";
+            cmd.Parameters.AddWithValue("@Id", cat.Id);
+            cmd.Parameters.AddWithValue("@Ar", cat.NameAr);
+            cmd.Parameters.AddWithValue("@En", cat.NameEn);
+            cmd.Parameters.AddWithValue("@Col", cat.Color);
+            cmd.Parameters.AddWithValue("@Sort", cat.SortOrder);
+            cmd.Parameters.AddWithValue("@Kp", (object?)cat.KitchenPrinterId ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+
         foreach (var m in snap.MenuItems)
         {
             using var cmd = conn.CreateCommand();
@@ -301,21 +336,95 @@ public sealed class SqlServerSyncProvider
             cmd.ExecuteNonQuery();
         }
 
+        foreach (var cust in snap.Customers)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Customers (Id, Name, Phone, Address, WalletBalance, CreditBalance, OrdersCount, TotalSpent) VALUES (@Id, @Nm, @Ph, @Ad, @Wb, @Cb, @Oc, @Ts)";
+            cmd.Parameters.AddWithValue("@Id", cust.Id);
+            cmd.Parameters.AddWithValue("@Nm", cust.Name);
+            cmd.Parameters.AddWithValue("@Ph", cust.Phone);
+            cmd.Parameters.AddWithValue("@Ad", cust.Address);
+            cmd.Parameters.AddWithValue("@Wb", cust.WalletBalance);
+            cmd.Parameters.AddWithValue("@Cb", cust.CreditBalance);
+            cmd.Parameters.AddWithValue("@Oc", cust.OrdersCount);
+            cmd.Parameters.AddWithValue("@Ts", cust.TotalSpent);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var sup in snap.Suppliers)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Suppliers (Id, NameAr, NameEn, Phone, Balance) VALUES (@Id, @Ar, @En, @Ph, @Bal)";
+            cmd.Parameters.AddWithValue("@Id", sup.Id);
+            cmd.Parameters.AddWithValue("@Ar", sup.NameAr);
+            cmd.Parameters.AddWithValue("@En", sup.NameEn);
+            cmd.Parameters.AddWithValue("@Ph", sup.Phone);
+            cmd.Parameters.AddWithValue("@Bal", sup.Balance);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var inv in snap.Inventory)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.InventoryItems (Id, Sku, NameAr, NameEn, Unit, Quantity, AvgCost, ReorderLevel) VALUES (@Id, @Sku, @Ar, @En, @Un, @Qty, @Cost, @Reo)";
+            cmd.Parameters.AddWithValue("@Id", inv.Id);
+            cmd.Parameters.AddWithValue("@Sku", inv.Sku);
+            cmd.Parameters.AddWithValue("@Ar", inv.NameAr);
+            cmd.Parameters.AddWithValue("@En", inv.NameEn);
+            cmd.Parameters.AddWithValue("@Un", inv.Unit);
+            cmd.Parameters.AddWithValue("@Qty", inv.Quantity);
+            cmd.Parameters.AddWithValue("@Cost", inv.AvgCost);
+            cmd.Parameters.AddWithValue("@Reo", inv.ReorderLevel);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var sh in snap.Shifts)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Shifts (Id, ShiftNo, CashierId, CashierNameAr, Status, OpenedAt, ClosedAt, OpeningCash, TotalSales, CashSales, CardSales, CreditSales, TotalVat, CashExpenses, ExpectedCash, ActualCash, Variance) VALUES (@Id, @No, @Cid, @Cnm, @St, @Op, @Cl, @Oc, @Ts, @Cs, @Crds, @Crs, @Vat, @Exp, @ExC, @AcC, @Var)";
+            cmd.Parameters.AddWithValue("@Id", sh.Id);
+            cmd.Parameters.AddWithValue("@No", sh.ShiftNo);
+            cmd.Parameters.AddWithValue("@Cid", sh.CashierId);
+            cmd.Parameters.AddWithValue("@Cnm", sh.CashierNameAr);
+            cmd.Parameters.AddWithValue("@St", sh.Status);
+            cmd.Parameters.AddWithValue("@Op", sh.OpenedAt);
+            cmd.Parameters.AddWithValue("@Cl", (object?)sh.ClosedAt ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Oc", sh.OpeningCash);
+            cmd.Parameters.AddWithValue("@Ts", sh.TotalSales);
+            cmd.Parameters.AddWithValue("@Cs", sh.CashSales);
+            cmd.Parameters.AddWithValue("@Crds", sh.CardSales);
+            cmd.Parameters.AddWithValue("@Crs", sh.CreditSales);
+            cmd.Parameters.AddWithValue("@Vat", sh.TotalVat);
+            cmd.Parameters.AddWithValue("@Exp", sh.CashExpenses);
+            cmd.Parameters.AddWithValue("@ExC", sh.ExpectedCash);
+            cmd.Parameters.AddWithValue("@AcC", (object?)sh.ActualCash ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Var", sh.Variance);
+            cmd.ExecuteNonQuery();
+        }
+
         foreach (var o in snap.Orders)
         {
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, OrderSource, Status, BranchId, ShiftId, CountryCode, InvoiceTemplateStyle, CarPlate, CarModelColor, CarLane, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, DeliveryPaid, ZatcaPhase1QrTlv, PrintedCashier, PrintedKitchen)
-                VALUES (@Id, @No, @Type, @Src, @St, @Br, @Sh, @Cc, @Style, @Plate, @Car, @Lane, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @DelP, @Qr, @PrC, @PrK)
+                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, OrderSource, Status, KitchenStatus, BranchId, ShiftId, CustomerId, CustomerName, CustomerPhone, CountryCode, InvoiceTemplateStyle, CarPlate, CarModelColor, CarLane, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, CreditSettledAmount, CreditSettledAt, CreditSettlementMethod, DeliveryPaid, ZatcaPhase1QrTlv, PrintedCashier, PrintedKitchen, PaidAt)
+                VALUES (@Id, @No, @Type, @Src, @St, @Kst, @Br, @Sh, @Cid, @Cnm, @Cph, @Cc, @Style, @Plate, @Car, @Lane, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @Cset, @CsetAt, @CsetM, @DelP, @Qr, @PrC, @PrK, @PaidAt)
                 """;
             cmd.Parameters.AddWithValue("@Id", o.Id);
             cmd.Parameters.AddWithValue("@No", o.OrderNo);
             cmd.Parameters.AddWithValue("@Type", o.OrderType);
             cmd.Parameters.AddWithValue("@Src", o.OrderSource);
             cmd.Parameters.AddWithValue("@St", o.Status);
+            cmd.Parameters.AddWithValue("@Kst", o.KitchenStatus);
             cmd.Parameters.AddWithValue("@Br", o.BranchId);
             cmd.Parameters.AddWithValue("@Sh", (object?)o.ShiftId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Cid", (object?)o.CustomerId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Cnm", o.CustomerName);
+            cmd.Parameters.AddWithValue("@Cph", o.CustomerPhone);
             cmd.Parameters.AddWithValue("@Cc", o.CountryCode);
             cmd.Parameters.AddWithValue("@Style", o.InvoiceTemplateStyle);
             cmd.Parameters.AddWithValue("@Plate", o.CarPlate);
@@ -335,10 +444,147 @@ public sealed class SqlServerSyncProvider
             cmd.Parameters.AddWithValue("@Card", o.CardPaid);
             cmd.Parameters.AddWithValue("@Wal", o.WalletPaid);
             cmd.Parameters.AddWithValue("@Cred", o.CreditPaid);
+            cmd.Parameters.AddWithValue("@Cset", o.CreditSettledAmount);
+            cmd.Parameters.AddWithValue("@CsetAt", (object?)o.CreditSettledAt ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@CsetM", o.CreditSettlementMethod);
             cmd.Parameters.AddWithValue("@DelP", o.DeliveryPaid);
             cmd.Parameters.AddWithValue("@Qr", o.ZatcaPhase1QrTlv);
             cmd.Parameters.AddWithValue("@PrC", o.PrintedCashier);
             cmd.Parameters.AddWithValue("@PrK", o.PrintedKitchen);
+            cmd.Parameters.AddWithValue("@PaidAt", (object?)o.PaidAt ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var pur in snap.Purchases)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Purchases (Id, InvoiceNo, SupplierId, InvoiceDate, PaymentStatus, Subtotal, TaxAmount, TotalAmount, Notes) VALUES (@Id, @No, @Sid, @Dt, @Ps, @Sub, @Tax, @Tot, @Nt)";
+            cmd.Parameters.AddWithValue("@Id", pur.Id);
+            cmd.Parameters.AddWithValue("@No", pur.InvoiceNo);
+            cmd.Parameters.AddWithValue("@Sid", pur.SupplierId);
+            cmd.Parameters.AddWithValue("@Dt", pur.InvoiceDate);
+            cmd.Parameters.AddWithValue("@Ps", pur.PaymentStatus);
+            cmd.Parameters.AddWithValue("@Sub", pur.Subtotal);
+            cmd.Parameters.AddWithValue("@Tax", pur.TaxAmount);
+            cmd.Parameters.AddWithValue("@Tot", pur.TotalAmount);
+            cmd.Parameters.AddWithValue("@Nt", pur.Notes);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var ex in snap.Expenses)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Expenses (Id, ExpenseNo, ExpenseDate, CategoryCode, DescriptionAr, Amount, TaxAmount, TotalAmount, PaymentSource, ShiftId) VALUES (@Id, @No, @Dt, @Cat, @Desc, @Amt, @Tax, @Tot, @Ps, @Sh)";
+            cmd.Parameters.AddWithValue("@Id", ex.Id);
+            cmd.Parameters.AddWithValue("@No", ex.ExpenseNo);
+            cmd.Parameters.AddWithValue("@Dt", ex.ExpenseDate);
+            cmd.Parameters.AddWithValue("@Cat", ex.CategoryCode);
+            cmd.Parameters.AddWithValue("@Desc", ex.DescriptionAr);
+            cmd.Parameters.AddWithValue("@Amt", ex.Amount);
+            cmd.Parameters.AddWithValue("@Tax", ex.TaxAmount);
+            cmd.Parameters.AddWithValue("@Tot", ex.TotalAmount);
+            cmd.Parameters.AddWithValue("@Ps", ex.PaymentSource);
+            cmd.Parameters.AddWithValue("@Sh", (object?)ex.ShiftId ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var cp in snap.CreditPayments)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.CreditPayments (Id, PaymentNo, OrderId, OrderNo, CustomerId, CustomerName, Amount, PaymentMethod, ShiftId, UserNameAr, Notes, CreatedAt) VALUES (@Id, @No, @Oid, @Ono, @Cid, @Cnm, @Amt, @Pm, @Sh, @Un, @Nt, @Dt)";
+            cmd.Parameters.AddWithValue("@Id", cp.Id);
+            cmd.Parameters.AddWithValue("@No", cp.PaymentNo);
+            cmd.Parameters.AddWithValue("@Oid", (object?)cp.OrderId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Ono", cp.OrderNo);
+            cmd.Parameters.AddWithValue("@Cid", (object?)cp.CustomerId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Cnm", cp.CustomerName);
+            cmd.Parameters.AddWithValue("@Amt", cp.Amount);
+            cmd.Parameters.AddWithValue("@Pm", cp.PaymentMethod);
+            cmd.Parameters.AddWithValue("@Sh", (object?)cp.ShiftId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Un", cp.UserNameAr);
+            cmd.Parameters.AddWithValue("@Nt", cp.Notes);
+            cmd.Parameters.AddWithValue("@Dt", cp.CreatedAt);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var st in snap.Stocktakes)
+        {
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT INTO dbo.Stocktakes (Id, StocktakeNo, CountDate, PerformedBy, ItemsCount, TotalVarianceValue, Notes, CreatedAt) VALUES (@Id, @No, @Dt, @By, @Cnt, @Val, @Nt, @Cr)";
+                cmd.Parameters.AddWithValue("@Id", st.Id);
+                cmd.Parameters.AddWithValue("@No", st.StocktakeNo);
+                cmd.Parameters.AddWithValue("@Dt", st.CountDate);
+                cmd.Parameters.AddWithValue("@By", st.PerformedBy);
+                cmd.Parameters.AddWithValue("@Cnt", st.ItemsCount);
+                cmd.Parameters.AddWithValue("@Val", st.TotalVarianceValue);
+                cmd.Parameters.AddWithValue("@Nt", st.Notes);
+                cmd.Parameters.AddWithValue("@Cr", st.CreatedAt);
+                cmd.ExecuteNonQuery();
+            }
+            foreach (var ln in st.Lines)
+            {
+                using var lcmd = conn.CreateCommand();
+                lcmd.Transaction = tx;
+                lcmd.CommandText = "INSERT INTO dbo.StocktakeLines (StocktakeId, InventoryItemId, ItemNameAr, SystemQty, ActualQty, VarianceQty, UnitCost, VarianceValue) VALUES (@St, @Inv, @Nm, @Sys, @Act, @Var, @Cost, @Val)";
+                lcmd.Parameters.AddWithValue("@St", st.Id);
+                lcmd.Parameters.AddWithValue("@Inv", ln.InventoryItemId);
+                lcmd.Parameters.AddWithValue("@Nm", ln.ItemNameAr);
+                lcmd.Parameters.AddWithValue("@Sys", ln.SystemQty);
+                lcmd.Parameters.AddWithValue("@Act", ln.ActualQty);
+                lcmd.Parameters.AddWithValue("@Var", ln.VarianceQty);
+                lcmd.Parameters.AddWithValue("@Cost", ln.UnitCost);
+                lcmd.Parameters.AddWithValue("@Val", ln.VarianceValue);
+                lcmd.ExecuteNonQuery();
+            }
+        }
+
+        foreach (var dc in snap.DailyClosures)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.DailyClosures (Id, ClosureNo, BusinessDate, ClosedAt, ClosedByNameAr, ClosedOpenOrdersCount, ClosedKitchenOrdersCount, ClearedPrintJobsCount, FreedTablesCount, ClosedShiftsCount, OpenOrdersAction, PaidOrdersCount, TotalSales, CashSales, CardSales, CreditSales, CreditCollected, TotalVat, TotalPurchases, TotalExpenses, Notes) VALUES (@Id, @No, @Bd, @Ca, @By, @Co, @Ck, @Cp, @Ft, @Cs, @Act, @Po, @Ts, @Cash, @Card, @Cred, @Ccol, @Vat, @Pur, @Exp, @Nt)";
+            cmd.Parameters.AddWithValue("@Id", dc.Id);
+            cmd.Parameters.AddWithValue("@No", dc.ClosureNo);
+            cmd.Parameters.AddWithValue("@Bd", dc.BusinessDate);
+            cmd.Parameters.AddWithValue("@Ca", dc.ClosedAt);
+            cmd.Parameters.AddWithValue("@By", dc.ClosedByNameAr);
+            cmd.Parameters.AddWithValue("@Co", dc.ClosedOpenOrdersCount);
+            cmd.Parameters.AddWithValue("@Ck", dc.ClosedKitchenOrdersCount);
+            cmd.Parameters.AddWithValue("@Cp", dc.ClearedPrintJobsCount);
+            cmd.Parameters.AddWithValue("@Ft", dc.FreedTablesCount);
+            cmd.Parameters.AddWithValue("@Cs", dc.ClosedShiftsCount);
+            cmd.Parameters.AddWithValue("@Act", dc.OpenOrdersAction);
+            cmd.Parameters.AddWithValue("@Po", dc.PaidOrdersCount);
+            cmd.Parameters.AddWithValue("@Ts", dc.TotalSales);
+            cmd.Parameters.AddWithValue("@Cash", dc.CashSales);
+            cmd.Parameters.AddWithValue("@Card", dc.CardSales);
+            cmd.Parameters.AddWithValue("@Cred", dc.CreditSales);
+            cmd.Parameters.AddWithValue("@Ccol", dc.CreditCollected);
+            cmd.Parameters.AddWithValue("@Vat", dc.TotalVat);
+            cmd.Parameters.AddWithValue("@Pur", dc.TotalPurchases);
+            cmd.Parameters.AddWithValue("@Exp", dc.TotalExpenses);
+            cmd.Parameters.AddWithValue("@Nt", dc.Notes);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var bl in snap.BackupLogs)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.BackupLogs (Id, TriggerType, FileName, FilePath, SizeBytes, Succeeded, ErrorMessage, CreatedAt) VALUES (@Id, @Tr, @Fn, @Fp, @Sz, @Ok, @Err, @Dt)";
+            cmd.Parameters.AddWithValue("@Id", bl.Id);
+            cmd.Parameters.AddWithValue("@Tr", bl.TriggerType);
+            cmd.Parameters.AddWithValue("@Fn", bl.FileName);
+            cmd.Parameters.AddWithValue("@Fp", bl.FilePath);
+            cmd.Parameters.AddWithValue("@Sz", bl.SizeBytes);
+            cmd.Parameters.AddWithValue("@Ok", bl.Succeeded);
+            cmd.Parameters.AddWithValue("@Err", bl.ErrorMessage);
+            cmd.Parameters.AddWithValue("@Dt", bl.CreatedAt);
             cmd.ExecuteNonQuery();
         }
 

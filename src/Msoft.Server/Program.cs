@@ -67,7 +67,7 @@ var store = new MsoftStore(dataDir, defaultSqlCs, defaultProvider);
 builder.Services.AddSingleton(store);
 
 var app = builder.Build();
-app.Lifetime.ApplicationStopping.Register(() => store.FlushSqlSync());
+app.Lifetime.ApplicationStopping.Register(() => { store.FlushAutoBackup(); store.FlushSqlSync(); });
 
 app.UseCors();
 app.UseDefaultFiles();
@@ -233,13 +233,15 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.4.1",
+        version = "1.5.0",
+        schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
         sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled,
         lastSqlError = store.LastSqlError,
         dataFile = store.DataFilePath,
+        backupFolder = store.ResolveEffectiveBackupFolder(),
         settings = snap
     });
 });
@@ -407,6 +409,7 @@ app.MapGet("/api/network-info", () =>
 });
 
 app.MapGet("/api/database/health", () => Results.Ok(store.VerifyDatabaseIntegrity()));
+app.MapPost("/api/database/repair", () => Results.Ok(store.RepairDatabaseIntegrity()));
 
 // ==================== AUTH ====================
 app.MapPost("/api/auth/login", (LoginReq req) =>
@@ -482,10 +485,22 @@ app.MapPut("/api/settings", (AppSettings updated) =>
     var prevCs = store.Read(s => (s.Settings.DatabaseProvider, s.Settings.SqlServerConnectionString));
     var saved = store.Write(s =>
     {
+        var prev = s.Settings;
         updated.AppBrand = "msoft";
+        if (prev.SetupCompleted) updated.SetupCompleted = true;
         if (updated.TaxRate < 0) updated.TaxRate = 0;
         if (updated.TaxRate > 100) updated.TaxRate = 100;
         if (string.IsNullOrWhiteSpace(updated.DeploymentMode)) updated.DeploymentMode = "server";
+        if (string.IsNullOrWhiteSpace(updated.ThemeAccent)) updated.ThemeAccent = prev.ThemeAccent;
+        if (string.IsNullOrWhiteSpace(updated.AutoBackupFolderName))
+            updated.AutoBackupFolderName = string.IsNullOrWhiteSpace(prev.AutoBackupFolderName) ? "Msoft_Backups" : prev.AutoBackupFolderName;
+        else
+            updated.AutoBackupFolderName = MsoftStore.SanitizeFolderName(updated.AutoBackupFolderName);
+        updated.AutoBackupMaxKeep = Math.Clamp(updated.AutoBackupMaxKeep <= 0 ? prev.AutoBackupMaxKeep : updated.AutoBackupMaxKeep, 5, 500);
+        if (string.IsNullOrWhiteSpace(updated.LastBackupAt)) updated.LastBackupAt = prev.LastBackupAt;
+        if (string.IsNullOrWhiteSpace(updated.LastBackupPath)) updated.LastBackupPath = prev.LastBackupPath;
+        if (string.IsNullOrWhiteSpace(updated.LastBackupTrigger)) updated.LastBackupTrigger = prev.LastBackupTrigger;
+        if (string.IsNullOrWhiteSpace(updated.LastBackupError)) updated.LastBackupError = prev.LastBackupError;
         s.Settings = updated;
         return s.Settings;
     });
@@ -1594,7 +1609,9 @@ app.MapGet("/api/daily-close/preview", () =>
             pendingPrintJobsCount = pendingPrints.Count,
             occupiedTablesCount = occupiedTables.Count,
             openShiftsCount = openShifts.Count,
-            expectedCash = openShifts.FirstOrDefault()?.ExpectedCash ?? 0m,
+            expectedCash = AccountingService.Round2(openShifts.Sum(sh => sh.ExpectedCash)),
+            autoBackupOnDailyClose = s.Settings.AutoBackupEnabled && s.Settings.AutoBackupOnDailyClose,
+            backupFolder = store.ResolveEffectiveBackupFolder(s.Settings),
             todayPaidOrdersCount = todayPaid.Count,
             todaySales = AccountingService.Round2(todayPaid.Sum(o => o.TotalAmount)),
             todayCash = AccountingService.Round2(todayPaid.Sum(o => o.CashPaid)),
@@ -1618,8 +1635,16 @@ app.MapPost("/api/daily-close/execute", (HttpContext ctx, DailyCloseReq? req) =>
         req?.ActualCash,
         user.Id,
         user.NameAr,
-        req?.Notes ?? ""));
-    return Results.Ok(new { ok = true, closure });
+        req?.Notes ?? ""), triggerAutoBackup: false);
+
+    BackupRunResult? backup = null;
+    var shouldBackup = store.Read(s => s.Settings.AutoBackupEnabled && s.Settings.AutoBackupOnDailyClose);
+    if (shouldBackup)
+    {
+        backup = store.RunLocalBackupNow("daily_close", closure.ClosureNo);
+    }
+
+    return Results.Ok(new { ok = true, closure, backup });
 });
 
 app.MapGet("/api/daily-close/history", () =>
@@ -2120,11 +2145,138 @@ app.MapPost("/api/public/feedback", (CustomerFeedback req) =>
     return Results.Ok(created);
 });
 
-// ==================== BACKUP & RESTORE ====================
+// ==================== BACKUP & RESTORE (LOCAL PC FOLDER: INSTANT + DAILY CLOSE + MANUAL) ====================
+app.MapGet("/api/backup/status", () => Results.Ok(store.GetBackupStatusSummary()));
+
+app.MapPut("/api/backup/settings", (BackupSettingsReq req) =>
+{
+    var dir = (req.AutoBackupDir ?? "").Trim();
+    var folderName = MsoftStore.SanitizeFolderName(req.AutoBackupFolderName);
+    var maxKeep = Math.Clamp(req.AutoBackupMaxKeep <= 0 ? 50 : req.AutoBackupMaxKeep, 5, 500);
+
+    // Pre-validate & create target Msoft_Backups folder and test write permissions immediately
+    var probeSettings = new AppSettings
+    {
+        AutoBackupDir = dir,
+        AutoBackupFolderName = folderName
+    };
+    var effectiveFolder = store.ResolveEffectiveBackupFolder(probeSettings);
+    try
+    {
+        Directory.CreateDirectory(effectiveFolder);
+        Directory.CreateDirectory(Path.Combine(effectiveFolder, "instant"));
+        Directory.CreateDirectory(Path.Combine(effectiveFolder, "daily-close"));
+        Directory.CreateDirectory(Path.Combine(effectiveFolder, "manual"));
+        var probeFile = Path.Combine(effectiveFolder, ".msoft-write-test");
+        File.WriteAllText(probeFile, "ok");
+        File.Delete(probeFile);
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new { error = $"تعذر إنشاء مجلد النسخ الاحتياطي أو الكتابة فيه ({effectiveFolder}): {ex.Message}" });
+    }
+
+    store.Write(s =>
+    {
+        s.Settings.AutoBackupEnabled = req.AutoBackupEnabled;
+        s.Settings.AutoBackupDir = dir;
+        s.Settings.AutoBackupFolderName = folderName;
+        s.Settings.AutoBackupOnOperation = req.AutoBackupOnOperation;
+        s.Settings.AutoBackupOnDailyClose = req.AutoBackupOnDailyClose;
+        s.Settings.AutoBackupMaxKeep = maxKeep;
+        s.Settings.LastBackupError = "";
+    }, triggerAutoBackup: false);
+
+    // Immediately create an initial snapshot in the newly selected folder so the user sees it right away
+    BackupRunResult? initialBackup = null;
+    if (req.AutoBackupEnabled)
+        initialBackup = store.RunLocalBackupNow("manual", "init");
+
+    return Results.Ok(new
+    {
+        ok = true,
+        effectiveBackupFolder = effectiveFolder,
+        initialBackup,
+        status = store.GetBackupStatusSummary()
+    });
+});
+
+app.MapPost("/api/backup/pick-folder", () =>
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        return Results.Ok(new
+        {
+            ok = false,
+            supported = false,
+            cancelled = true,
+            path = "",
+            message = "يمكنك كتابة مسار المجلد مباشرة أو اختيار أحد المسارات السريعة / Enter folder path directly or choose a quick path"
+        });
+    }
+
+    try
+    {
+        var psScript = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = 'اختر مكان حفظ مجلد النسخ الاحتياطي (Msoft_Backups)'; $f.ShowNewFolderButton = $true; $top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }";
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(psScript));
+        using var proc = Process.Start(new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = $"-NoProfile -STA -WindowStyle Hidden -EncodedCommand {encoded}",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        });
+        if (proc is null)
+            return Results.Ok(new { ok = false, supported = true, cancelled = true, path = "" });
+
+        var selected = proc.StandardOutput.ReadToEnd().Trim();
+        proc.WaitForExit(60000);
+        if (string.IsNullOrWhiteSpace(selected))
+            return Results.Ok(new { ok = true, supported = true, cancelled = true, path = "" });
+
+        return Results.Ok(new { ok = true, supported = true, cancelled = false, path = selected });
+    }
+    catch (Exception ex)
+    {
+        return Results.Ok(new { ok = false, supported = true, cancelled = true, path = "", message = ex.Message });
+    }
+});
+
+app.MapPost("/api/backup/open-folder", () =>
+{
+    var folder = store.ResolveEffectiveBackupFolder();
+    Directory.CreateDirectory(folder);
+    if (OperatingSystem.IsWindows())
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true }); } catch { }
+    }
+    return Results.Ok(new { ok = true, folder });
+});
+
+app.MapPost("/api/backup/run-now", () =>
+{
+    var res = store.RunLocalBackupNow("manual");
+    return res.Ok
+        ? Results.Ok(new { ok = true, backup = res, status = store.GetBackupStatusSummary() })
+        : Results.BadRequest(new { error = res.Error ?? "فشل إنشاء النسخة الاحتياطية" });
+});
+
+app.MapPost("/api/backup/restore-local", (RestoreLocalReq req) =>
+{
+    store.RestoreFromLocalBackupFile(req.RelativePath);
+    return Results.Ok(new { ok = true, message = "تمت استعادة النسخة الاحتياطية من الجهاز بنجاح!" });
+});
+
 app.MapGet("/api/backup/export", () =>
 {
     var json = store.ExportSnapshotJson();
-    store.Write(s => s.Settings.LastBackupAt = DateTime.UtcNow.ToString("O"));
+    store.Write(s =>
+    {
+        s.Settings.LastBackupAt = DateTime.UtcNow.ToString("O");
+        s.Settings.LastBackupTrigger = "download";
+    }, triggerAutoBackup: false);
     var fileName = $"msoft-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json";
     return Results.File(Encoding.UTF8.GetBytes(json), "application/json", fileName);
 });
@@ -2152,7 +2304,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.4.1 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.5.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -2226,3 +2378,11 @@ sealed record SettleCreditReq(decimal Amount, string? PaymentMethod, string? Not
 sealed record StocktakeLineReq(int InventoryItemId, decimal ActualQty);
 sealed record StocktakeReq(List<StocktakeLineReq> Lines, string? Notes);
 sealed record DailyCloseReq(string? OpenOrdersAction, decimal? ActualCash, string? Notes);
+sealed record BackupSettingsReq(
+    bool AutoBackupEnabled,
+    string? AutoBackupDir,
+    string? AutoBackupFolderName,
+    bool AutoBackupOnOperation,
+    bool AutoBackupOnDailyClose,
+    int AutoBackupMaxKeep);
+sealed record RestoreLocalReq(string RelativePath);

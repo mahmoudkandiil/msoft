@@ -5,15 +5,37 @@ using Msoft.Core.Services;
 
 namespace Msoft.Core.Data;
 
+public sealed record BackupRunResult(
+    bool Ok,
+    string TriggerType,
+    string FileName,
+    string FilePath,
+    string FolderPath,
+    long SizeBytes,
+    string CreatedAt,
+    string? Error = null);
+
+public sealed record LocalBackupFileInfo(
+    string FileName,
+    string RelativePath,
+    string FullPath,
+    string Category,
+    long SizeBytes,
+    string ModifiedAtUtc);
+
 /// <summary>
-/// Thread-safe transactional persistence store for msoft.
-/// Uses atomic local UTF-8 JSON persistence for sub-5ms writes, plus a non-blocking coalesced
-/// background SQL Server / LocalDB sync worker with automatic circuit-breaker fallback.
+/// Thread-safe transactional persistence store for msoft v1.5.0.
+/// Uses atomic local UTF-8 JSON persistence for sub-5ms writes, plus:
+/// 1) Non-blocking coalesced background SQL Server / LocalDB Schema v3 sync worker
+/// 2) Non-blocking coalesced background Instant Local Folder Backup worker (per operation)
+/// 3) Synchronous permanent backup on every End-of-Day close & manual backup trigger
 /// </summary>
 public sealed class MsoftStore : IDisposable
 {
     private readonly object _sync = new();
     private readonly object _sqlPendingLock = new();
+    private readonly object _backupPendingLock = new();
+    private readonly string _dataDir;
     private readonly string _dataFilePath;
     private readonly string? _defaultSqlCs;
     private readonly string? _defaultProvider;
@@ -23,11 +45,16 @@ public sealed class MsoftStore : IDisposable
     private volatile string? _lastSqlError;
     private long _sqlCooldownUntilTicks;
     private (string ConnectionString, byte[] Utf8Bytes)? _pendingSqlWork;
+    private (string EffectiveBackupFolder, int MaxKeep, byte[] Utf8Bytes)? _pendingBackupWork;
     private readonly AutoResetEvent _sqlSyncWake = new(false);
     private readonly ManualResetEventSlim _sqlSyncIdle = new(true);
+    private readonly AutoResetEvent _backupWake = new(false);
+    private readonly ManualResetEventSlim _backupIdle = new(true);
     private volatile bool _flushing;
+    private volatile bool _flushingBackup;
     private volatile bool _disposed;
     private readonly Thread? _sqlSyncThread;
+    private readonly Thread _backupThread;
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -45,8 +72,9 @@ public sealed class MsoftStore : IDisposable
 
     public MsoftStore(string dataDir, string? defaultSqlConnectionString = null, string? defaultProvider = null, bool seedDemoData = false)
     {
-        Directory.CreateDirectory(dataDir);
-        _dataFilePath = Path.Combine(dataDir, "msoft-data.json");
+        _dataDir = Path.GetFullPath(dataDir);
+        Directory.CreateDirectory(_dataDir);
+        _dataFilePath = Path.Combine(_dataDir, "msoft-data.json");
         _defaultSqlCs = defaultSqlConnectionString;
         _defaultProvider = defaultProvider;
         _state = LoadInitialState(defaultSqlConnectionString, defaultProvider, seedDemoData);
@@ -61,7 +89,14 @@ public sealed class MsoftStore : IDisposable
             _sqlSyncThread.Start();
         }
 
-        SaveLocked();
+        _backupThread = new Thread(BackupWorkerLoop)
+        {
+            IsBackground = true,
+            Name = "MsoftAutoBackupWorker"
+        };
+        _backupThread.Start();
+
+        SaveLocked(triggerAutoBackup: false);
     }
 
     public void ResetToFreshInstall()
@@ -69,13 +104,42 @@ public sealed class MsoftStore : IDisposable
         lock (_sync)
         {
             _state = CreateFreshEmptySnapshot(_defaultSqlCs, _defaultProvider);
-            SaveLocked();
+            SaveLocked(triggerAutoBackup: false);
         }
     }
 
+    public string DataDir => _dataDir;
     public string DataFilePath => _dataFilePath;
     public string ActiveProvider => _activeProvider;
     public string? LastSqlError => _lastSqlError;
+
+    public string ResolveEffectiveBackupFolder(AppSettings? settings = null)
+    {
+        var s = settings ?? Read(x => x.Settings);
+        var folderName = SanitizeFolderName(s.AutoBackupFolderName);
+        var rawBase = string.IsNullOrWhiteSpace(s.AutoBackupDir) ? _dataDir : s.AutoBackupDir.Trim();
+        try
+        {
+            var fullBase = Path.GetFullPath(rawBase).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var leaf = Path.GetFileName(fullBase);
+            if (string.Equals(leaf, folderName, StringComparison.OrdinalIgnoreCase))
+                return fullBase;
+            return Path.Combine(fullBase, folderName);
+        }
+        catch
+        {
+            return Path.Combine(_dataDir, folderName);
+        }
+    }
+
+    public static string SanitizeFolderName(string? name)
+    {
+        var trimmed = (name ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)) return "Msoft_Backups";
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(trimmed.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim('.', ' ');
+        return string.IsNullOrWhiteSpace(cleaned) ? "Msoft_Backups" : cleaned;
+    }
 
     public void ResetSqlCircuitBreaker(bool triggerSync = true)
     {
@@ -96,14 +160,26 @@ public sealed class MsoftStore : IDisposable
         _flushing = false;
     }
 
+    public void FlushAutoBackup(int timeoutMs = 4000)
+    {
+        _flushingBackup = true;
+        _backupWake.Set();
+        _backupIdle.Wait(timeoutMs);
+        _flushingBackup = false;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
+        FlushAutoBackup(2000);
         FlushSqlSync(2000);
         _disposed = true;
         _sqlSyncWake.Set();
+        _backupWake.Set();
         _sqlSyncWake.Dispose();
         _sqlSyncIdle.Dispose();
+        _backupWake.Dispose();
+        _backupIdle.Dispose();
     }
 
     public T Read<T>(Func<DataSnapshot, T> reader)
@@ -114,14 +190,14 @@ public sealed class MsoftStore : IDisposable
         }
     }
 
-    public T Write<T>(Func<DataSnapshot, T> mutator)
+    public T Write<T>(Func<DataSnapshot, T> mutator, bool triggerAutoBackup = true)
     {
         lock (_sync)
         {
             try
             {
                 var result = mutator(_state);
-                SaveLocked();
+                SaveLocked(triggerAutoBackup);
                 return result;
             }
             catch
@@ -134,13 +210,13 @@ public sealed class MsoftStore : IDisposable
         }
     }
 
-    public void Write(Action<DataSnapshot> mutator)
+    public void Write(Action<DataSnapshot> mutator, bool triggerAutoBackup = true)
     {
         Write(s =>
         {
             mutator(s);
             return true;
-        });
+        }, triggerAutoBackup);
     }
 
     public string ExportSnapshotJson()
@@ -164,7 +240,213 @@ public sealed class MsoftStore : IDisposable
         lock (_sync)
         {
             _state = parsed;
-            SaveLocked();
+            SaveLocked(triggerAutoBackup: false);
+        }
+    }
+
+    /// <summary>
+    /// Synchronously writes a full backup inside the user-selected folder's Msoft_Backups subfolder
+    /// (used for Daily Close backups and Manual "Backup Now" triggers).
+    /// </summary>
+    public BackupRunResult RunLocalBackupNow(string triggerType = "manual", string? tag = null)
+    {
+        string folderPath;
+        int maxKeep;
+        byte[] bytes;
+        lock (_sync)
+        {
+            folderPath = ResolveEffectiveBackupFolder(_state.Settings);
+            maxKeep = Math.Clamp(_state.Settings.AutoBackupMaxKeep <= 0 ? 50 : _state.Settings.AutoBackupMaxKeep, 5, 500);
+            bytes = _lastSavedUtf8.Length > 0
+                ? _lastSavedUtf8
+                : JsonSerializer.SerializeToUtf8Bytes(_state, StorageJsonOptions);
+        }
+
+        var nowUtc = DateTime.UtcNow;
+        var nowIso = nowUtc.ToString("O");
+        var subFolderName = triggerType switch
+        {
+            "daily_close" => "daily-close",
+            "operation" => "instant",
+            _ => "manual"
+        };
+
+        try
+        {
+            var subDir = Path.Combine(folderPath, subFolderName);
+            Directory.CreateDirectory(subDir);
+
+            var stamp = nowUtc.ToString("yyyyMMdd-HHmmss");
+            var safeTag = string.IsNullOrWhiteSpace(tag) ? "" : "-" + new string(tag.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());
+            var prefix = triggerType == "daily_close" ? "msoft-daily-close" : (triggerType == "operation" ? "msoft-op" : "msoft-manual");
+            var fileName = $"{prefix}-{stamp}{safeTag}.json";
+            var fullPath = Path.Combine(subDir, fileName);
+
+            WriteBytesAtomic(fullPath, bytes);
+
+            // Also keep an always-up-to-date msoft-latest.json at root of Msoft_Backups for instant recovery
+            WriteBytesAtomic(Path.Combine(folderPath, "msoft-latest.json"), bytes);
+
+            var keepLimit = triggerType == "daily_close" ? Math.Max(90, maxKeep * 2) : maxKeep;
+            TrimOldBackups(subDir, $"{prefix}-*.json", keepLimit);
+
+            RecordBackupOutcome(triggerType, fileName, fullPath, bytes.LongLength, true, "", nowIso);
+            return new BackupRunResult(true, triggerType, fileName, fullPath, folderPath, bytes.LongLength, nowIso);
+        }
+        catch (Exception ex)
+        {
+            RecordBackupOutcome(triggerType, "", folderPath, 0, false, ex.Message, nowIso);
+            return new BackupRunResult(false, triggerType, "", folderPath, folderPath, 0, nowIso, ex.Message);
+        }
+    }
+
+    public List<LocalBackupFileInfo> ListLocalBackupFiles()
+    {
+        var folder = ResolveEffectiveBackupFolder();
+        var list = new List<LocalBackupFileInfo>();
+        if (!Directory.Exists(folder)) return list;
+
+        void Scan(string dir, string category)
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var fp in Directory.EnumerateFiles(dir, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    var fi = new FileInfo(fp);
+                    var rel = Path.GetRelativePath(folder, fp).Replace('\\', '/');
+                    list.Add(new LocalBackupFileInfo(
+                        fi.Name,
+                        rel,
+                        fi.FullName,
+                        category,
+                        fi.Length,
+                        fi.LastWriteTimeUtc.ToString("O")));
+                }
+                catch { }
+            }
+        }
+
+        Scan(Path.Combine(folder, "daily-close"), "daily_close");
+        Scan(Path.Combine(folder, "manual"), "manual");
+        Scan(Path.Combine(folder, "instant"), "operation");
+        Scan(folder, "latest");
+
+        return list.OrderByDescending(x => x.ModifiedAtUtc).Take(120).ToList();
+    }
+
+    public void RestoreFromLocalBackupFile(string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+            throw new InvalidOperationException("اختر ملف نسخة احتياطية للاستعادة / Select a backup file");
+
+        var root = Path.GetFullPath(ResolveEffectiveBackupFolder());
+        var target = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+        if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("مسار ملف النسخة الاحتياطية غير مسموح به / Invalid backup path");
+
+        if (!File.Exists(target))
+            throw new InvalidOperationException("ملف النسخة الاحتياطية غير موجود / Backup file not found");
+
+        var json = File.ReadAllText(target, Encoding.UTF8);
+        RestoreSnapshotJson(json);
+    }
+
+    public object GetBackupStatusSummary()
+    {
+        return Read(s =>
+        {
+            var effective = ResolveEffectiveBackupFolder(s.Settings);
+            var exists = Directory.Exists(effective);
+            var files = exists ? ListLocalBackupFiles() : new List<LocalBackupFileInfo>();
+            var docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
+            return new
+            {
+                autoBackupEnabled = s.Settings.AutoBackupEnabled,
+                autoBackupDir = s.Settings.AutoBackupDir,
+                autoBackupFolderName = s.Settings.AutoBackupFolderName,
+                effectiveBackupFolder = effective,
+                folderExists = exists,
+                autoBackupOnOperation = s.Settings.AutoBackupOnOperation,
+                autoBackupOnDailyClose = s.Settings.AutoBackupOnDailyClose,
+                autoBackupMaxKeep = s.Settings.AutoBackupMaxKeep,
+                lastBackupAt = s.Settings.LastBackupAt,
+                lastBackupPath = s.Settings.LastBackupPath,
+                lastBackupTrigger = s.Settings.LastBackupTrigger,
+                lastBackupError = s.Settings.LastBackupError,
+                isWindows = OperatingSystem.IsWindows(),
+                quickPaths = new
+                {
+                    documents = string.IsNullOrWhiteSpace(docsDir) ? _dataDir : docsDir,
+                    desktop = string.IsNullOrWhiteSpace(desktopDir) ? _dataDir : desktopDir,
+                    appData = _dataDir
+                },
+                filesCount = files.Count,
+                files = files.Take(40).ToList(),
+                recentLogs = s.BackupLogs.OrderByDescending(b => b.Id).Take(25).ToList()
+            };
+        });
+    }
+
+    private static void WriteBytesAtomic(string path, byte[] bytes)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllBytes(tmp, bytes);
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    private static void TrimOldBackups(string directory, string pattern, int maxKeep)
+    {
+        try
+        {
+            var files = Directory.GetFiles(directory, pattern)
+                .Select(p => new FileInfo(p))
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .Skip(maxKeep)
+                .ToList();
+            foreach (var old in files)
+            {
+                try { old.Delete(); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    private void RecordBackupOutcome(string triggerType, string fileName, string filePath, long sizeBytes, bool ok, string error, string nowIso)
+    {
+        lock (_sync)
+        {
+            if (ok)
+            {
+                _state.Settings.LastBackupAt = nowIso;
+                _state.Settings.LastBackupPath = filePath;
+                _state.Settings.LastBackupTrigger = triggerType;
+                _state.Settings.LastBackupError = "";
+            }
+            else
+            {
+                _state.Settings.LastBackupError = error;
+            }
+
+            _state.BackupLogs.Add(new BackupLogEntry
+            {
+                Id = NextId(_state, "backup_log"),
+                TriggerType = triggerType,
+                FileName = fileName,
+                FilePath = filePath,
+                SizeBytes = sizeBytes,
+                Succeeded = ok,
+                ErrorMessage = error,
+                CreatedAt = nowIso
+            });
+
+            if (_state.BackupLogs.Count > 100)
+                _state.BackupLogs.RemoveRange(0, _state.BackupLogs.Count - 100);
+
+            SaveLocked(triggerAutoBackup: false);
         }
     }
 
@@ -236,15 +518,106 @@ public sealed class MsoftStore : IDisposable
         return loaded;
     }
 
-    private void SaveLocked()
+    private void SaveLocked(bool triggerAutoBackup = true)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(_state, StorageJsonOptions);
-        var tmp = _dataFilePath + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
-        File.Move(tmp, _dataFilePath, overwrite: true);
+        WriteBytesAtomic(_dataFilePath, bytes);
         _lastSavedUtf8 = bytes;
 
         QueueBackgroundSqlSyncLocked(bytes);
+
+        if (triggerAutoBackup && _state.Settings.AutoBackupEnabled && _state.Settings.AutoBackupOnOperation)
+        {
+            QueueBackgroundAutoBackupLocked(bytes);
+        }
+    }
+
+    private void QueueBackgroundAutoBackupLocked(byte[] utf8Bytes)
+    {
+        var folder = ResolveEffectiveBackupFolder(_state.Settings);
+        var maxKeep = Math.Clamp(_state.Settings.AutoBackupMaxKeep <= 0 ? 50 : _state.Settings.AutoBackupMaxKeep, 5, 500);
+        lock (_backupPendingLock)
+        {
+            _pendingBackupWork = (folder, maxKeep, utf8Bytes);
+            _backupIdle.Reset();
+        }
+        _backupWake.Set();
+    }
+
+    private void BackupWorkerLoop()
+    {
+        while (!_disposed)
+        {
+            _backupWake.WaitOne(500);
+            if (_disposed) break;
+
+            // Coalesce bursts of rapid POS/menu edits into a single zero-lag instant backup write
+            if (!_flushingBackup)
+                Thread.Sleep(220);
+
+            (string EffectiveBackupFolder, int MaxKeep, byte[] Utf8Bytes)? work;
+            lock (_backupPendingLock)
+            {
+                work = _pendingBackupWork;
+                _pendingBackupWork = null;
+            }
+
+            if (work is null)
+            {
+                _backupIdle.Set();
+                continue;
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var nowIso = nowUtc.ToString("O");
+            try
+            {
+                var instantDir = Path.Combine(work.Value.EffectiveBackupFolder, "instant");
+                Directory.CreateDirectory(instantDir);
+
+                var fileName = $"msoft-op-{nowUtc:yyyyMMdd-HHmmss}.json";
+                var fullPath = Path.Combine(instantDir, fileName);
+
+                WriteBytesAtomic(fullPath, work.Value.Utf8Bytes);
+                WriteBytesAtomic(Path.Combine(work.Value.EffectiveBackupFolder, "msoft-latest.json"), work.Value.Utf8Bytes);
+                TrimOldBackups(instantDir, "msoft-op-*.json", work.Value.MaxKeep);
+
+                lock (_sync)
+                {
+                    _state.Settings.LastBackupAt = nowIso;
+                    _state.Settings.LastBackupPath = fullPath;
+                    _state.Settings.LastBackupTrigger = "operation";
+                    _state.Settings.LastBackupError = "";
+                    _state.BackupLogs.Add(new BackupLogEntry
+                    {
+                        Id = NextId(_state, "backup_log"),
+                        TriggerType = "operation",
+                        FileName = fileName,
+                        FilePath = fullPath,
+                        SizeBytes = work.Value.Utf8Bytes.LongLength,
+                        Succeeded = true,
+                        CreatedAt = nowIso
+                    });
+                    if (_state.BackupLogs.Count > 100)
+                        _state.BackupLogs.RemoveRange(0, _state.BackupLogs.Count - 100);
+                }
+            }
+            catch (Exception ex)
+            {
+                lock (_sync)
+                {
+                    _state.Settings.LastBackupError = ex.Message;
+                }
+            }
+            finally
+            {
+                lock (_backupPendingLock)
+                {
+                    if (_pendingBackupWork is null)
+                        _backupIdle.Set();
+                }
+            }
+        }
     }
 
     private void QueueBackgroundSqlSyncLocked(byte[] utf8Bytes)
@@ -337,13 +710,17 @@ public sealed class MsoftStore : IDisposable
 
     private static void EnsureDefaults(DataSnapshot s)
     {
-        s.SchemaVersion = 2;
+        s.SchemaVersion = 3;
         s.PrintJobs ??= new();
         s.Categories ??= new();
         s.MenuItems ??= new();
         s.KitchenPrinters ??= new();
         s.Suppliers ??= new();
         s.Customers ??= new();
+        s.CreditPayments ??= new();
+        s.Stocktakes ??= new();
+        s.DailyClosures ??= new();
+        s.BackupLogs ??= new();
 
         var defaults = CountryCatalog.CreateDefaultCountries();
         var defaultArabCodes = defaults.Select(d => d.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -394,7 +771,7 @@ public sealed class MsoftStore : IDisposable
             CountryCatalog.ApplyProfileToSettings(s.Settings, s.Countries[0]);
         }
 
-        // Ensure Chart of Accounts includes 4105 Car Orders Revenue (Schema v2 migration)
+        // Ensure Chart of Accounts includes all standard accounts (including 4105 Car Orders Revenue)
         foreach (var stdAcc in CreateStandardChartOfAccounts())
         {
             if (!s.Accounts.Any(a => a.Code == stdAcc.Code))
@@ -418,10 +795,10 @@ public sealed class MsoftStore : IDisposable
             s.Settings.AppBrand = "msoft";
         if (string.IsNullOrWhiteSpace(s.Settings.ThemeAccent))
             s.Settings.ThemeAccent = "emerald";
-
-        s.CreditPayments ??= new();
-        s.Stocktakes ??= new();
-        s.DailyClosures ??= new();
+        if (string.IsNullOrWhiteSpace(s.Settings.AutoBackupFolderName))
+            s.Settings.AutoBackupFolderName = "Msoft_Backups";
+        if (s.Settings.AutoBackupMaxKeep < 5)
+            s.Settings.AutoBackupMaxKeep = 50;
 
         if (s.Branches.Count == 0)
         {
@@ -465,6 +842,7 @@ public sealed class MsoftStore : IDisposable
         SyncSeq(s, "credit_payment", s.CreditPayments.Select(x => x.Id));
         SyncSeq(s, "stocktake", s.Stocktakes.Select(x => x.Id));
         SyncSeq(s, "daily_closure", s.DailyClosures.Select(x => x.Id));
+        SyncSeq(s, "backup_log", s.BackupLogs.Select(x => x.Id));
     }
 
     public object VerifyDatabaseIntegrity()
@@ -474,19 +852,49 @@ public sealed class MsoftStore : IDisposable
             var tb = AccountingService.GetTrialBalance(s);
             var bs = AccountingService.GetBalanceSheet(s);
             var sqlSchema = SqlServerSyncProvider.LoadSchemaSql();
-            var hasSchemaV2Tables =
+            var hasSchemaV3Tables =
+                sqlSchema.Contains("dbo.Categories") &&
+                sqlSchema.Contains("dbo.Customers") &&
+                sqlSchema.Contains("dbo.InventoryItems") &&
+                sqlSchema.Contains("dbo.CreditPayments") &&
+                sqlSchema.Contains("dbo.Stocktakes") &&
+                sqlSchema.Contains("dbo.DailyClosures") &&
+                sqlSchema.Contains("dbo.BackupLogs") &&
                 sqlSchema.Contains("dbo.PrintJobs") &&
-                sqlSchema.Contains("dbo.KitchenPrinters") &&
-                sqlSchema.Contains("dbo.MenuItems") &&
-                sqlSchema.Contains("CarPlate") &&
-                sqlSchema.Contains("InvoiceTemplateStyle");
+                sqlSchema.Contains("CreditSettledAmount") &&
+                sqlSchema.Contains("CarPlate");
+
+            var catIds = s.Categories.Select(c => c.Id).ToHashSet();
+            var printerIds = s.KitchenPrinters.Select(p => p.Id).ToHashSet();
+            var openOrderIds = s.Orders.Where(o => o.Status == "open").Select(o => o.Id).ToHashSet();
+
+            var orphanMenuItems = s.MenuItems.Count(m => m.CategoryId > 0 && !catIds.Contains(m.CategoryId));
+            var orphanPrinterLinks = s.Categories.Count(c => c.KitchenPrinterId.HasValue && !printerIds.Contains(c.KitchenPrinterId.Value))
+                                   + s.MenuItems.Count(m => m.KitchenPrinterId.HasValue && !printerIds.Contains(m.KitchenPrinterId.Value));
+            var staleTables = s.Tables.Count(t => (t.Status == "occupied" || t.ActiveOrderId.HasValue) && (!t.ActiveOrderId.HasValue || !openOrderIds.Contains(t.ActiveOrderId.Value)));
+
+            var creditMismatches = 0;
+            foreach (var cust in s.Customers)
+            {
+                var unpaidSum = AccountingService.Round2(s.Orders
+                    .Where(o => o.Status == "paid" && o.CustomerId == cust.Id && o.RemainingCredit > 0.009m)
+                    .Sum(o => o.RemainingCredit));
+                if (Math.Abs(cust.CreditBalance - unpaidSum) > 0.02m)
+                    creditMismatches++;
+            }
 
             var issues = new List<string>();
             if (!tb.IsBalanced) issues.Add($"ميزان المراجعة غير متوازن (Dr={tb.TotalDebit}, Cr={tb.TotalCredit})");
             if (!bs.IsBalanced) issues.Add($"الميزانية العمومية غير متوازنة (Assets={bs.TotalAssets}, L+E={bs.LiabilitiesAndEquity})");
             if (s.Countries.Count < 20) issues.Add($"عدد الدول العربية أقل من 20 ({s.Countries.Count})");
             if (!s.Accounts.Any(a => a.Code == "4105")) issues.Add("حساب 4105 (إيرادات طلبات السيارة) مفقود");
-            if (!hasSchemaV2Tables) issues.Add("مخطط SQL Server Schema v2 غير مكتمل");
+            if (!hasSchemaV3Tables) issues.Add("مخطط SQL Server Schema v3 غير مكتمل");
+            if (orphanMenuItems > 0) issues.Add($"يوجد {orphanMenuItems} صنف مرتبط بتصنيف محذوف (يمكن إصلاحه تلقائياً)");
+            if (orphanPrinterLinks > 0) issues.Add($"يوجد {orphanPrinterLinks} ارتباط بطابعة فرعية محذوفة (يمكن إصلاحه تلقائياً)");
+            if (staleTables > 0) issues.Add($"يوجد {staleTables} طاولة مشغولة بدون فاتورة مفتوحة (يمكن إصلاحها تلقائياً)");
+            if (creditMismatches > 0) issues.Add($"يوجد {creditMismatches} عميل رصيده الآجل يحتاج مزامنة مع فواتيره (يمكن إصلاحه تلقائياً)");
+
+            var backupFolder = ResolveEffectiveBackupFolder(s.Settings);
 
             return new
             {
@@ -495,10 +903,14 @@ public sealed class MsoftStore : IDisposable
                 activeProvider = _activeProvider,
                 configuredProvider = s.Settings.DatabaseProvider,
                 sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled,
-                sqlServerSchemaV2Ready = hasSchemaV2Tables,
+                sqlServerSchemaV2Ready = hasSchemaV3Tables,
+                sqlServerSchemaV3Ready = hasSchemaV3Tables,
                 lastSqlError = _lastSqlError,
                 trialBalanceBalanced = tb.IsBalanced,
                 balanceSheetBalanced = bs.IsBalanced,
+                backupFolder,
+                lastBackupAt = s.Settings.LastBackupAt,
+                repairableIssuesCount = orphanMenuItems + orphanPrinterLinks + staleTables + creditMismatches,
                 counts = new
                 {
                     countries = s.Countries.Count,
@@ -506,14 +918,84 @@ public sealed class MsoftStore : IDisposable
                     users = s.Users.Count,
                     categories = s.Categories.Count,
                     menuItems = s.MenuItems.Count,
+                    customers = s.Customers.Count,
+                    inventory = s.Inventory.Count,
                     tables = s.Tables.Count,
                     printers = s.KitchenPrinters.Count,
                     orders = s.Orders.Count,
                     carOrders = s.Orders.Count(o => o.OrderType == "car"),
+                    creditPayments = s.CreditPayments.Count,
+                    stocktakes = s.Stocktakes.Count,
+                    dailyClosures = s.DailyClosures.Count,
                     pendingPrintJobs = s.PrintJobs.Count(p => p.Status == "pending"),
-                    journalEntries = s.JournalEntries.Count
+                    journalEntries = s.JournalEntries.Count,
+                    backupLogs = s.BackupLogs.Count
                 },
                 issues
+            };
+        });
+    }
+
+    public object RepairDatabaseIntegrity()
+    {
+        return Write(s =>
+        {
+            EnsureDefaults(s);
+
+            var catIds = s.Categories.Select(c => c.Id).ToHashSet();
+            var printerIds = s.KitchenPrinters.Select(p => p.Id).ToHashSet();
+            var openOrderIds = s.Orders.Where(o => o.Status == "open").Select(o => o.Id).ToHashSet();
+
+            var fixedItems = 0;
+            foreach (var m in s.MenuItems)
+            {
+                if (m.CategoryId > 0 && !catIds.Contains(m.CategoryId)) { m.CategoryId = 0; fixedItems++; }
+                if (m.KitchenPrinterId.HasValue && !printerIds.Contains(m.KitchenPrinterId.Value)) { m.KitchenPrinterId = null; fixedItems++; }
+            }
+
+            var fixedCats = 0;
+            foreach (var c in s.Categories)
+            {
+                if (c.KitchenPrinterId.HasValue && !printerIds.Contains(c.KitchenPrinterId.Value)) { c.KitchenPrinterId = null; fixedCats++; }
+            }
+
+            var fixedTables = 0;
+            foreach (var t in s.Tables)
+            {
+                if ((t.Status == "occupied" || t.ActiveOrderId.HasValue) && (!t.ActiveOrderId.HasValue || !openOrderIds.Contains(t.ActiveOrderId.Value)))
+                {
+                    t.Status = "available";
+                    t.ActiveOrderId = null;
+                    fixedTables++;
+                }
+            }
+
+            var fixedCustomers = 0;
+            foreach (var cust in s.Customers)
+            {
+                var unpaidSum = AccountingService.Round2(s.Orders
+                    .Where(o => o.Status == "paid" && o.CustomerId == cust.Id && o.RemainingCredit > 0.009m)
+                    .Sum(o => o.RemainingCredit));
+                if (Math.Abs(cust.CreditBalance - unpaidSum) > 0.02m)
+                {
+                    cust.CreditBalance = unpaidSum;
+                    fixedCustomers++;
+                }
+            }
+
+            // Re-recalculate any open shift so ExpectedCash stays strictly synced
+            foreach (var sh in s.Shifts.Where(x => x.Status == "open"))
+                OrderService.RecalculateShift(s, sh);
+
+            return new
+            {
+                ok = true,
+                schemaVersion = s.SchemaVersion,
+                fixedItems,
+                fixedCats,
+                fixedTables,
+                fixedCustomers,
+                totalFixed = fixedItems + fixedCats + fixedTables + fixedCustomers
             };
         });
     }

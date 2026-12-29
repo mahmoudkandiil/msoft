@@ -61,7 +61,7 @@
             <!-- Mobile Safari Sticky Top Header -->
             <header style="position:sticky;top:0;z-index:20;background:var(--sidebar-bg);color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,0.2)">
               <div style="display:flex;align-items:center;gap:10px">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=1.4.1'}" style="width:40px;height:40px;border-radius:10px;object-fit:contain;background:#fff" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=1.5.0'}" style="width:40px;height:40px;border-radius:10px;object-fit:contain;background:#fff" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-weight:900;font-size:1rem">🚗 ${esc(isEn() ? (data.businessNameEn || data.businessNameAr || 'msoft') : (data.businessNameAr || 'msoft'))}</div>
                   <div style="font-size:0.74rem;color:#4ade80;font-weight:700">🟢 ${bi('طلبات السيارة — متصل بالكاشير والمطبخ', 'Car Orders — Live Cashier & Kitchen Sync')}</div>

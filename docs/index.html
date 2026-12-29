@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>msoft v1.4.1 — نظام إدارة ومحاسبة المطاعم والكافيهات (.NET 10 &amp; SQL Server)</title>
-  <meta name="description" content="تحميل برنامج msoft v1.4.1 المجاني لإدارة ومحاسبة المطاعم والكافيهات على .NET 10 و SQL Server — واجهة بيضاء وأخضر زمردي مع 8 ألوان، سداد فواتير الآجل، مركز التقارير والجرد الفعلي، إغلاق اليومية الشامل، طلبات السيارة عبر Safari، و20 دولة عربية." />
-  <meta name="keywords" content="msoft, برنامج كاشير مطاعم, سداد فواتير الآجل, جرد المخزون, إغلاق اليومية, طلبات السيارة, محاسبة مطاعم, نظام مطاعم مجاني, .NET 10, SQL Server, فاتورة ضريبية, POS" />
+  <title>msoft v1.5.0 — نظام إدارة ومحاسبة المطاعم والكافيهات (.NET 10 &amp; SQL Server Schema v3)</title>
+  <meta name="description" content="تحميل برنامج msoft v1.5.0 المجاني لإدارة ومحاسبة المطاعم والكافيهات على .NET 10 و SQL Server Schema v3 — نسخ احتياطي فوري على الجهاز وعند كل إغلاق يوم، الهوية البيضاء والأخضر الزمردي مع 8 ألوان، سداد الآجل، مركز التقارير والجرد الفعلي، وطلبات السيارة." />
+  <meta name="keywords" content="msoft, برنامج كاشير مطاعم, نسخ احتياطي تلقائي, سداد فواتير الآجل, جرد المخزون, إغلاق اليومية, طلبات السيارة, محاسبة مطاعم, نظام مطاعم مجاني, .NET 10, SQL Server, فاتورة ضريبية, POS" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://mahmoudkandiil.github.io/msoft/" />
-  <link rel="icon" type="image/png" href="logo.png?v=1.4.1" />
+  <link rel="icon" type="image/png" href="logo.png?v=1.5.0" />
 
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://mahmoudkandiil.github.io/msoft/" />
-  <meta property="og:title" content="msoft v1.4.1 — نظام إدارة ومحاسبة المطاعم والتقارير والجرد (.NET 10 &amp; SQL Server)" />
-  <meta property="og:description" content="نظام كاشير ومحاسبة مزدوجة مجاني بالهوية البيضاء والأخضر الزمردي: سداد فواتير الآجل، تقارير المبيعات والمشتريات والمخزون والجرد الفعلي، إغلاق اليومية الشامل، طلبات السيارة عبر Safari، و20 دولة عربية." />
-  <meta property="og:image" content="https://mahmoudkandiil.github.io/msoft/screenshots/pos-with-photos.png?v=1.4.1" />
+  <meta property="og:title" content="msoft v1.5.0 — نظام إدارة ومحاسبة المطاعم والنسخ الاحتياطي الفوري (.NET 10 &amp; SQL Server)" />
+  <meta property="og:description" content="نظام كاشير ومحاسبة مزدوجة مجاني بالهوية البيضاء والأخضر الزمردي: نسخ احتياطي فوري على الجهاز وعند إغلاق اليوم، SQL Server Schema v3، سداد فواتير الآجل، تقارير وجرد فعلي، وإغلاق اليومية الشامل." />
+  <meta property="og:image" content="https://mahmoudkandiil.github.io/msoft/screenshots/pos-with-photos.png?v=1.5.0" />
 
   <script type="application/ld+json">
   {
@@ -23,10 +23,10 @@
     "name": "msoft Restaurant POS & Accounting ERP",
     "operatingSystem": "Windows 10, Windows 11",
     "applicationCategory": "BusinessApplication",
-    "softwareVersion": "1.4.1",
+    "softwareVersion": "1.5.0",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "downloadUrl": "https://github.com/mahmoudkandiil/msoft/releases/download/v1.4.1/Msoft-Setup-1.4.1.exe",
-    "screenshot": "https://mahmoudkandiil.github.io/msoft/screenshots/pos-with-photos.png?v=1.4.1",
+    "downloadUrl": "https://github.com/mahmoudkandiil/msoft/releases/download/v1.5.0/Msoft-Setup-1.5.0.exe",
+    "screenshot": "https://mahmoudkandiil.github.io/msoft/screenshots/pos-with-photos.png?v=1.5.0",
     "url": "https://mahmoudkandiil.github.io/msoft/"
   }
   </script>
@@ -35,17 +35,20 @@
     :root {
       --bg: #ffffff;
       --surface: #ffffff;
-      --surface-alt: #f8fafc;
-      --dark: #0f172a;
+      --surface-alt: #f4fbf8;
+      --mint-soft: #ecfdf5;
+      --mint-border: #bbf7d0;
+      --forest: #064e3b;
+      --forest-deep: #022c22;
       --text: #0f172a;
       --muted: #475569;
-      --border: #e2e8f0;
+      --border: #d8ece3;
       --primary: #059669;
       --primary-hover: #047857;
       --primary-soft: rgba(5, 150, 105, 0.11);
       --accent: #0d9488;
       --radius: 16px;
-      --shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+      --shadow: 0 12px 32px rgba(6, 78, 59, 0.07);
       --font: 'Segoe UI', 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -62,7 +65,7 @@
     /* Navbar */
     .navbar {
       position: sticky; top: 0; z-index: 100;
-      background: rgba(255, 255, 255, 0.94);
+      background: rgba(255, 255, 255, 0.95);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
     }
@@ -71,7 +74,8 @@
     .brand img { width: 42px; height: 42px; border-radius: 11px; object-fit: contain; background: #fff; border: 2px solid var(--primary); }
     .nav-links { display: flex; align-items: center; gap: 18px; font-weight: 700; font-size: 0.92rem; color: var(--muted); }
     .nav-links a:hover { color: var(--primary); }
-    .nav-actions { display: flex; align-items: center; gap: 8px; }
+    .nav-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .nav-actions .btn { white-space: nowrap; }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -80,53 +84,75 @@
       font-size: 0.94rem; font-weight: 700; cursor: pointer; transition: all 0.14s;
     }
     .btn:hover { border-color: var(--primary); color: var(--primary); transform: translateY(-1px); }
-    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 8px 22px rgba(5, 150, 105, 0.25); }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 8px 22px rgba(5, 150, 105, 0.24); }
     .btn-primary:hover { background: var(--primary-hover); color: #fff; border-color: var(--primary-hover); }
-    .btn-accent { background: var(--accent); color: #fff; border-color: var(--accent); }
-    .btn-accent:hover { filter: brightness(0.92); color: #fff; }
+    .btn-accent { background: var(--mint-soft); color: var(--primary-hover); border-color: var(--mint-border); }
+    .btn-accent:hover { background: #d1fae5; color: var(--forest); border-color: var(--primary); }
+    .btn-white { background: #ffffff; color: var(--forest); border-color: #ffffff; box-shadow: 0 10px 24px rgba(2, 44, 34, 0.18); }
+    .btn-white:hover { background: var(--mint-soft); color: var(--forest-deep); border-color: var(--mint-border); }
+    .btn-outline-white { background: rgba(255, 255, 255, 0.12); color: #ffffff; border-color: rgba(255, 255, 255, 0.36); }
+    .btn-outline-white:hover { background: rgba(255, 255, 255, 0.22); color: #ffffff; border-color: #ffffff; }
     .btn-lg { padding: 14px 24px; font-size: 1.02rem; border-radius: 13px; }
     .btn-sm { padding: 7px 13px; font-size: 0.85rem; }
 
     /* Hero */
     .hero {
       padding: 58px 0 50px;
-      background: radial-gradient(circle at 85% 15%, rgba(5, 150, 105, 0.12), transparent 42%),
-                  radial-gradient(circle at 12% 85%, rgba(13, 148, 136, 0.11), transparent 44%),
-                  var(--bg);
+      background: radial-gradient(circle at 85% 15%, rgba(5, 150, 105, 0.10), transparent 44%),
+                  radial-gradient(circle at 12% 85%, rgba(16, 185, 129, 0.08), transparent 46%),
+                  linear-gradient(180deg, #ffffff 0%, #f6fdf9 100%);
       border-bottom: 1px solid var(--border);
     }
-    .hero-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 36px; align-items: center; }
+    .hero-grid { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 36px; align-items: center; }
     .pill {
       display: inline-flex; align-items: center; gap: 8px;
       padding: 6px 14px; border-radius: 999px;
-      background: var(--primary-soft); color: var(--primary);
+      background: var(--mint-soft); color: var(--primary-hover);
+      border: 1px solid var(--mint-border);
       font-size: 0.84rem; font-weight: 800; margin-bottom: 14px;
     }
-    h1 { font-size: clamp(2rem, 3.8vw, 2.95rem); font-weight: 900; line-height: 1.22; letter-spacing: -0.02em; margin-bottom: 16px; }
+    h1 { font-size: clamp(2rem, 3.8vw, 2.95rem); font-weight: 900; line-height: 1.22; letter-spacing: -0.02em; margin-bottom: 16px; color: var(--forest-deep); }
     h1 span { color: var(--primary); }
-    .hero-desc { font-size: 1.06rem; color: var(--muted); margin-bottom: 24px; max-width: 600px; }
+    .hero-desc { font-size: 1.05rem; color: var(--muted); margin-bottom: 24px; max-width: 600px; }
     .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
     .meta-strip { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.86rem; color: var(--muted); font-weight: 700; }
 
+    /* Harmonious White & Emerald Hero Spec Card */
     .hero-card {
-      background: var(--dark); color: #f5efe6; border-radius: 22px;
-      padding: 24px; box-shadow: 0 24px 54px rgba(23, 19, 17, 0.22);
-      border: 1px solid rgba(255,255,255,0.08);
+      background: #ffffff;
+      color: var(--text);
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: 0 20px 50px rgba(6, 78, 59, 0.10);
+      border: 1px solid var(--mint-border);
+      border-top: 5px solid var(--primary);
     }
-    .hero-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-    .hero-card-badge { background: rgba(234, 88, 12, 0.22); color: #fb923c; padding: 4px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 800; }
+    .hero-card-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .hero-card-top strong { color: var(--forest); font-weight: 900; }
+    .hero-card-badge {
+      background: var(--mint-soft); color: var(--primary-hover);
+      border: 1px solid var(--mint-border);
+      padding: 4px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 800;
+      direction: ltr; unicode-bidi: isolate;
+    }
     .spec-list { display: grid; gap: 9px; }
     .spec-row {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.07); font-size: 0.88rem;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 10px 13px; border-radius: 12px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.88rem;
     }
-    .spec-row strong { color: #fb923c; }
+    .spec-row span { color: var(--muted); font-weight: 700; flex-shrink: 0; }
+    .spec-row strong { color: var(--forest); font-weight: 800; text-align: end; }
 
     /* Sections */
     section.block { padding: 58px 0; }
     .sec-head { text-align: center; max-width: 740px; margin: 0 auto 36px; }
-    .sec-head h2 { font-size: clamp(1.6rem, 2.8vw, 2.2rem); font-weight: 900; margin-bottom: 10px; }
+    .sec-head h2 { font-size: clamp(1.6rem, 2.8vw, 2.2rem); font-weight: 900; margin-bottom: 10px; color: var(--forest-deep); }
     .sec-head p { color: var(--muted); font-size: 1rem; }
 
     /* Real Screenshots Gallery */
@@ -137,23 +163,23 @@
       transition: transform 0.16s, border-color 0.16s, box-shadow 0.16s;
       display: flex; flex-direction: column;
     }
-    .shot-card:hover { transform: translateY(-4px); border-color: var(--primary); box-shadow: 0 20px 44px rgba(23, 19, 17, 0.14); }
-    .shot-img-wrap { background: #141210; overflow: hidden; aspect-ratio: 16 / 9; border-bottom: 1px solid var(--border); }
+    .shot-card:hover { transform: translateY(-4px); border-color: var(--primary); box-shadow: 0 20px 44px rgba(6, 78, 59, 0.14); }
+    .shot-img-wrap { background: var(--surface-alt); overflow: hidden; aspect-ratio: 16 / 9; border-bottom: 1px solid var(--border); }
     .shot-img-wrap img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; transition: transform 0.25s; }
     .shot-card:hover .shot-img-wrap img { transform: scale(1.02); }
     .shot-caption { padding: 15px 18px; }
-    .shot-caption h3 { font-size: 1.03rem; font-weight: 800; margin-bottom: 4px; color: var(--text); }
+    .shot-caption h3 { font-size: 1.03rem; font-weight: 800; margin-bottom: 4px; color: var(--forest-deep); }
     .shot-caption p { font-size: 0.87rem; color: var(--muted); }
 
     /* Lightbox */
     .lightbox {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.86); z-index: 9999;
+      position: fixed; inset: 0; background: rgba(2, 44, 34, 0.88); z-index: 9999;
       display: none; align-items: center; justify-content: center; padding: 20px;
     }
     .lightbox.open { display: flex; }
     .lightbox-inner { max-width: 1120px; width: 100%; text-align: center; }
-    .lightbox-inner img { max-width: 100%; max-height: 82vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); border: 2px solid rgba(255,255,255,0.18); }
-    .lightbox-title { color: #fff; font-weight: 800; margin-top: 12px; font-size: 1rem; }
+    .lightbox-inner img { max-width: 100%; max-height: 82vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.45); border: 2px solid rgba(167, 243, 208, 0.4); }
+    .lightbox-title { color: #ffffff; font-weight: 800; margin-top: 12px; font-size: 1rem; }
 
     .features-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
     .feat-card {
@@ -162,10 +188,11 @@
     }
     .feat-card:hover { transform: translateY(-3px); border-color: var(--primary); }
     .feat-icon {
-      width: 46px; height: 46px; border-radius: 12px; background: var(--primary-soft);
+      width: 46px; height: 46px; border-radius: 12px; background: var(--mint-soft);
+      border: 1px solid var(--mint-border);
       display: grid; place-items: center; font-size: 1.45rem; margin-bottom: 14px;
     }
-    .feat-card h3 { font-size: 1.08rem; font-weight: 800; margin-bottom: 8px; }
+    .feat-card h3 { font-size: 1.08rem; font-weight: 800; margin-bottom: 8px; color: var(--forest-deep); }
     .feat-card p { font-size: 0.92rem; color: var(--muted); }
 
     /* Interactive Country Law Demo */
@@ -173,26 +200,33 @@
     .country-tabs { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 22px; }
     .ctab {
       padding: 9px 15px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--surface-alt); font-weight: 800; font-size: 0.88rem; cursor: pointer; color: var(--text);
+      background: var(--surface-alt); font-weight: 800; font-size: 0.88rem; cursor: pointer; color: var(--forest);
+      transition: all 0.14s;
     }
+    .ctab:hover { border-color: var(--primary); background: var(--mint-soft); }
     .ctab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .country-demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: center; }
-    .inv-preview { background: #fff; color: #111; border: 1px dashed #999; border-radius: 12px; padding: 18px; font-size: 0.86rem; box-shadow: 0 8px 24px rgba(0,0,0,0.06); }
+    .inv-preview { background: #fff; color: #0f172a; border: 1px dashed var(--mint-border); border-radius: 12px; padding: 18px; font-size: 0.86rem; box-shadow: 0 8px 24px rgba(6, 78, 59, 0.07); }
     .inv-row { display: flex; justify-content: space-between; padding: 3px 0; }
     .law-list { list-style: none; display: grid; gap: 10px; }
-    .law-list li { padding: 11px 14px; border-radius: 12px; background: var(--surface-alt); border: 1px solid var(--border); font-weight: 700; font-size: 0.93rem; }
+    .law-list li { padding: 11px 14px; border-radius: 12px; background: var(--surface-alt); border: 1px solid var(--border); font-weight: 700; font-size: 0.93rem; color: var(--forest-deep); }
 
-    /* Download CTA */
+    /* Download CTA — Rich Harmonious Emerald Gradient */
     .download-banner {
-      background: var(--dark); color: #fff; border-radius: 24px; padding: 38px 30px;
-      text-align: center; box-shadow: 0 24px 60px rgba(23, 19, 17, 0.2);
+      background: linear-gradient(135deg, #065f46 0%, #059669 60%, #0d9488 100%);
+      color: #ffffff;
+      border-radius: 24px;
+      padding: 40px 30px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(5, 150, 105, 0.24);
+      border: 1px solid rgba(167, 243, 208, 0.25);
     }
-    .download-banner h2 { font-size: 1.9rem; margin-bottom: 10px; }
-    .download-banner p { color: #d6cec4; max-width: 680px; margin: 0 auto 24px; }
+    .download-banner h2 { font-size: 1.9rem; margin-bottom: 10px; color: #ffffff; }
+    .download-banner p { color: #ecfdf5; max-width: 680px; margin: 0 auto 24px; }
     .pin-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
-    .pin-chip { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); padding: 7px 14px; border-radius: 10px; font-size: 0.86rem; font-weight: 700; }
+    .pin-chip { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.28); color: #ffffff; padding: 7px 14px; border-radius: 10px; font-size: 0.86rem; font-weight: 700; }
 
-    footer { border-top: 1px solid var(--border); padding: 28px 0; text-align: center; color: var(--muted); font-size: 0.88rem; margin-top: 40px; }
+    footer { border-top: 1px solid var(--border); background: var(--surface-alt); padding: 28px 0; text-align: center; color: var(--muted); font-size: 0.88rem; margin-top: 40px; }
 
     @media (max-width: 920px) {
       .hero-grid, .country-demo-grid, .gallery-grid { grid-template-columns: 1fr; }
@@ -201,6 +235,8 @@
     }
     @media (max-width: 600px) {
       .features-grid { grid-template-columns: 1fr; }
+      .spec-row { flex-direction: column; align-items: flex-start; gap: 3px; }
+      .spec-row strong { text-align: start; }
     }
   </style>
 </head>
@@ -208,7 +244,7 @@
   <header class="navbar">
     <div class="container nav-inner">
       <a class="brand" href="#">
-        <img src="logo.png?v=1.4.1" alt="msoft logo" />
+        <img src="logo.png?v=1.5.0" alt="msoft logo" />
         <span>msoft</span>
       </a>
       <nav class="nav-links">
@@ -219,7 +255,7 @@
       </nav>
       <div class="nav-actions">
         <button class="btn btn-sm" id="btn-lang">English</button>
-        <a class="btn btn-primary btn-sm" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.4.1/Msoft-Setup-1.4.1.exe" data-i18n="btnNavDownload">⬇️ تحميل v1.4.1</a>
+        <a class="btn btn-primary btn-sm" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.5.0/Msoft-Setup-1.5.0.exe" data-i18n="btnNavDownload">⬇️ تحميل v1.5.0</a>
       </div>
     </div>
   </header>
@@ -229,34 +265,34 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <div class="pill" data-i18n="heroBadge">🚀 الإصدار v1.4.1 • الهوية البيضاء والأخضر الزمردي • تقارير وجرد • إغلاق اليومية • سداد الآجل</div>
+          <div class="pill" data-i18n="heroBadge">🚀 الإصدار v1.5.0 • SQL Server Schema v3 • نسخ احتياطي فوري وعند إغلاق اليوم • تقارير وجرد</div>
           <h1 data-i18n="heroTitle">نظام <span>msoft</span> المتكامل لإدارة ومحاسبة المطاعم والكافيهات</h1>
           <p class="hero-desc" data-i18n="heroDesc">
-            برنامج كاشير ونقطة بيع ومحاسبة مزدوجة مجاني 100% بالهوية البيضاء والأخضر الزمردي مع 8 ألوان — يشمل سداد فواتير الآجل، مركز التقارير الشامل (مبيعات، مشتريات، مخزون، جرد فعلي)، إغلاق اليومية الشامل، طلبات السيارة عبر Safari، وفواتير قانونية لـ 20 دولة عربية على .NET 10 و SQL Server.
+            برنامج كاشير ونقطة بيع ومحاسبة مزدوجة مجاني 100% بالهوية البيضاء والأخضر الزمردي مع 8 ألوان — يشمل نسخ احتياطي تلقائي في مجلد تختاره على جهازك (فوري بعد كل عملية + عند كل إغلاق يوم)، قاعدة بيانات SQL Server Schema v3 متطورة، سداد فواتير الآجل، مركز التقارير والجرد الفعلي، وإغلاق اليومية الشامل.
           </p>
           <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.4.1/Msoft-Setup-1.4.1.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
-            <a class="btn btn-accent btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.4.1/Msoft-1.4.1-win-x64.zip" data-i18n="ctaZip">📦 النسخة المحمولة (ZIP)</a>
+            <a class="btn btn-primary btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.5.0/Msoft-Setup-1.5.0.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
+            <a class="btn btn-accent btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.5.0/Msoft-1.5.0-win-x64.zip" data-i18n="ctaZip">📦 النسخة المحمولة (ZIP)</a>
             <a class="btn btn-lg" href="https://github.com/mahmoudkandiil/msoft" target="_blank" rel="noopener" data-i18n="ctaGithub">⭐ مستودع GitHub</a>
           </div>
           <div class="meta-strip">
             <span data-i18n="metaFree">✅ مجاني 100% بدون اشتراكات</span>
             <span data-i18n="metaClean">✅ بداية نظيفة 100% بدون بيانات تجريبية</span>
-            <span id="live-dl-count">⬇️ GitHub Release v1.4.1</span>
+            <span id="live-dl-count">⬇️ GitHub Release v1.5.0</span>
           </div>
         </div>
 
         <div class="hero-card">
           <div class="hero-card-top">
-            <strong style="font-size:1.15rem">msoft v1.4.1</strong>
-            <span class="hero-card-badge">.NET 10 + SQL Server v2</span>
+            <strong style="font-size:1.15rem">msoft v1.5.0</strong>
+            <span class="hero-card-badge">.NET 10 + SQL Server Schema v3</span>
           </div>
           <div class="spec-list">
+            <div class="spec-row"><span data-i18n="spBackup">النسخ الاحتياطي التلقائي</span><strong data-i18n="spBackupVal">اختيار مكان على الجهاز + مجلد تلقائي (فوري بعد كل عملية + إغلاق اليوم)</strong></div>
             <div class="spec-row"><span data-i18n="spTheme">الهوية والألوان</span><strong data-i18n="spThemeVal">أبيض وأخضر زمردي + اختيار فوري من 8 ألوان</strong></div>
             <div class="spec-row"><span data-i18n="spReports">التقارير والجرد</span><strong data-i18n="spReportsVal">مبيعات • مشتريات • مخزون • جرد فعلي • فواتير آجل</strong></div>
-            <div class="spec-row"><span data-i18n="spClose">إغلاق اليومية الشامل</span><strong data-i18n="spCloseVal">إغلاق المطبخ والمعلق والطاولات والورديات بضغطة واحدة</strong></div>
+            <div class="spec-row"><span data-i18n="spClose">إغلاق اليومية الشامل</span><strong data-i18n="spCloseVal">إغلاق المطبخ والمعلق والطاولات والورديات + نسخة احتياطية فورية</strong></div>
             <div class="spec-row"><span data-i18n="spCars">طلبات السيارة (Safari)</span><strong data-i18n="spCarsVal">رابط شبكة محلية + طباعة كاشير ومطبخ معاً</strong></div>
-            <div class="spec-row"><span data-i18n="spInvoice">الفاتورة الضريبية</span><strong data-i18n="spInvoiceVal">بيانات المحل أعلى • العميل أسفل • QR أسفل الفاتورة</strong></div>
             <div class="spec-row"><span data-i18n="spCountries">الدول وقوانين الفاتورة</span><strong data-i18n="spCountriesVal">20 دولة عربية • عربي + إنجليزي</strong></div>
             <div class="spec-row"><span data-i18n="spNet">الشبكة والطابعات</span><strong>Server / Client + طابعات فرعية غير محدودة</strong></div>
           </div>
@@ -268,7 +304,7 @@
     <section class="block" id="screenshots">
       <div class="container">
         <div class="sec-head">
-          <h2 data-i18n="secShotsTitle">📸 صور حقيقية من داخل برنامج msoft v1.4.1</h2>
+          <h2 data-i18n="secShotsTitle">📸 صور حقيقية من داخل برنامج msoft v1.5.0</h2>
           <p data-i18n="secShotsDesc">اضغط على أي صورة لتكبيرها ومشاهدة الواجهة البيضاء والأخضر الزمردي الجديدة، معالج الإعداد، صور المنتجات، مركز التقارير والجرد، إغلاق اليومية، والفواتير القانونية.</p>
         </div>
         <div class="gallery-grid" id="gallery-grid"></div>
@@ -296,7 +332,7 @@
     <section class="block" id="features">
       <div class="container">
         <div class="sec-head">
-          <h2 data-i18n="secFeatTitle">✨ كل خصائص برنامج msoft v1.4.1 في مكان واحد</h2>
+          <h2 data-i18n="secFeatTitle">✨ كل خصائص برنامج msoft v1.5.0 في مكان واحد</h2>
           <p data-i18n="secFeatDesc">مصمم للاستخدام التجاري اليومي المكثّف في المطاعم، الكافيهات، محلات الشاورما والمشويات، والحلويات، وخدمة طلبات السيارة.</p>
         </div>
         <div class="features-grid" id="features-grid"></div>
@@ -307,16 +343,16 @@
     <section class="block" id="download">
       <div class="container">
         <div class="download-banner">
-          <h2 data-i18n="dlTitle">ابدأ العمل على msoft v1.4.1 الآن مجاناً</h2>
-          <p data-i18n="dlDesc">يعمل على Windows 10 و Windows 11 (64-bit) فوراً دون الحاجة لتثبيت أي ملفات خارجية — مع أيقونة البرنامج البيضاء والخضراء الجديدة، شاشة إعداد ترحيبية ببيانات نظيفة، ومركز التقارير وإغلاق اليومية الشامل.</p>
+          <h2 data-i18n="dlTitle">ابدأ العمل على msoft v1.5.0 الآن مجاناً</h2>
+          <p data-i18n="dlDesc">يعمل على Windows 10 و Windows 11 (64-bit) فوراً دون الحاجة لتثبيت أي ملفات خارجية — مع النسخ الاحتياطي التلقائي في مجلد تختاره على جهازك، قاعدة بيانات SQL Server Schema v3، ومركز التقارير وإغلاق اليومية الشامل.</p>
           <div class="hero-cta" style="justify-content:center">
-            <a class="btn btn-primary btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.4.1/Msoft-Setup-1.4.1.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
-            <a class="btn btn-accent btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.4.1/Msoft-1.4.1-win-x64.zip" data-i18n="ctaZip">📦 النسخة المحمولة (ZIP)</a>
+            <a class="btn btn-white btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.5.0/Msoft-Setup-1.5.0.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
+            <a class="btn btn-outline-white btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.5.0/Msoft-1.5.0-win-x64.zip" data-i18n="ctaZip">📦 النسخة المحمولة (ZIP)</a>
           </div>
           <div class="pin-chips">
-            <span class="pin-chip" data-i18n="chip1">🎨 أبيض وأخضر زمردي + 8 ألوان</span>
-            <span class="pin-chip" data-i18n="chip2">📈 تقارير شاملة + جرد فعلي + سداد آجل</span>
-            <span class="pin-chip" data-i18n="chip3">🔒 إغلاق اليومية الشامل + طلبات السيارة Safari</span>
+            <span class="pin-chip" data-i18n="chip1">💾 نسخ احتياطي فوري + إغلاق اليوم</span>
+            <span class="pin-chip" data-i18n="chip2">🗄️ SQL Server Schema v3 + فحص وإصلاح فوري</span>
+            <span class="pin-chip" data-i18n="chip3">📈 تقارير وجرد + سداد آجل + 8 ألوان</span>
           </div>
         </div>
       </div>
@@ -332,7 +368,7 @@
 
   <footer>
     <div class="container">
-      <p><strong>msoft v1.4.1</strong> — .NET 10 &amp; SQL Server Restaurant POS, Reports, Stocktake &amp; Accounting Suite • <a href="https://github.com/mahmoudkandiil/msoft" target="_blank" rel="noopener" style="color:var(--primary);font-weight:700">GitHub</a></p>
+      <p><strong>msoft v1.5.0</strong> — .NET 10 &amp; SQL Server Schema v3 Restaurant POS, Auto-Backup, Reports &amp; Accounting Suite • <a href="https://github.com/mahmoudkandiil/msoft" target="_blank" rel="noopener" style="color:var(--primary);font-weight:700">GitHub</a></p>
     </div>
   </footer>
 
@@ -342,42 +378,42 @@
 
     const shots = [
       {
-        src: 'screenshots/setup-wizard.png?v=1.4.1',
+        src: 'screenshots/setup-wizard.png?v=1.5.0',
         arT: '1. معالج الإعداد لأول مرة بالهوية البيضاء والأخضر الزمردي',
         enT: '1. First-Run Setup Wizard — New White & Emerald Identity',
         arD: 'شاشة ترحيب نظيفة بلوجو msoft الجديد تأخذك خطوة بخطوة: نوع النشاط، بيانات ولوجو المحل، الدولة العربية والضريبة، الطابعات الفرعية (أو تخطي)، وحساب المدير — ببيانات فارغة 100%.',
         enD: 'Clean 5-step onboarding with the new White & Emerald msoft logo: Business Type, Shop Profile & Logo, 20 Arab Countries Tax Law, Optional Sub-Printers, and Manager PIN — starting 100% clean.'
       },
       {
-        src: 'screenshots/pos-with-photos.png?v=1.4.1',
+        src: 'screenshots/pos-with-photos.png?v=1.5.0',
         arT: '2. نقطة البيع (POS) بصور المنتجات واختيار اللون (8 ألوان)',
         enT: '2. White & Emerald POS with Product Photos & 8-Color Switcher',
         arD: 'قائمة جانبية بيضاء أنيقة، بطاقات أصناف بالصور الحقيقية، زر تبديل فوري من 8 ألوان في الشريط العلوي، وشريط دفع مثبّت أسفل السلة (نقدي / شبكة / آجل).',
         enD: 'Crisp white sidebar, real dish photography cards, instant 8-color accent theme switcher in the top bar, and an always-pinned checkout bar (Cash / Card / Credit).'
       },
       {
-        src: 'screenshots/reports-stocktake.png?v=1.4.1',
+        src: 'screenshots/reports-stocktake.png?v=1.5.0',
         arT: '3. مركز التقارير الشامل والجرد الفعلي وسداد الآجل',
         enT: '3. Complete Reports Center, Physical Stocktake & Credit Settlement',
         arD: '5 تبويبات احترافية بتصفية تاريخ وطباعة وتصدير Excel: المبيعات، المشتريات والمصروفات، تقييم المخزون، الجرد الفعلي بترحيل الفروقات محاسبياً، ومتابعة وسداد فواتير الآجل.',
         enD: '5 date-filtered, printable & CSV-exportable tabs: Sales, Purchases & Expenses, Inventory Valuation, Interactive Physical Stocktake with GL variance posting, and Credit Receivables Settlement.'
       },
       {
-        src: 'screenshots/daily-close.png?v=1.4.1',
-        arT: '4. إغلاق اليومية الشامل وتقرير Z اليومي',
-        enT: '4. Complete End-of-Day Close & Printable Z-Report',
-        arD: 'معاينة فورية لكل فواتير المطبخ المفتوحة، الفواتير المعلقة، الطاولات المشغولة، والورديات المفتوحة — مع إغلاق وتصفير شامل بضغطة واحدة وإصدار تقرير Z جاهز للطباعة.',
-        enD: 'Live preview of all open kitchen KDS orders, pending invoices, occupied tables, print queue, and open shifts — closes everything atomically in one click with a printable Z-Report.'
+        src: 'screenshots/daily-close.png?v=1.5.0',
+        arT: '4. إغلاق اليومية الشامل + نسخة احتياطية تلقائية وتقرير Z',
+        enT: '4. Complete End-of-Day Close + Automatic Backup & Z-Report',
+        arD: 'معاينة فورية لكل فواتير المطبخ المفتوحة، الفواتير المعلقة، الطاولات المشغولة، والورديات المفتوحة — مع إغلاق شامل بضغطة واحدة وحفظ نسخة احتياطية فورية في مجلدك المختار على الجهاز.',
+        enD: 'Live preview of open kitchen tickets, pending invoices, occupied tables, and open shifts — closes everything atomically and saves an instant daily-close backup to your chosen PC folder.'
       },
       {
-        src: 'screenshots/legal-invoice-logo.png?v=1.4.1',
+        src: 'screenshots/legal-invoice-logo.png?v=1.5.0',
         arT: '5. الفاتورة القانونية: المحل أعلى، العميل أسفل، ورمز QR في الأسفل',
         enT: '5. Clean Legal Invoice: Shop Top, Customer Bottom & Bottom QR',
         arD: 'تصميم نظيف ومنظّم للفاتورة الضريبية: شعار وبيانات المحل في الأعلى، تفاصيل الأصناف والضريبة، بيانات العميل في الأسفل، وباركود QR قابل للمسح في أسفل الفاتورة.',
         enD: 'Clean structured tax invoice: shop logo & details at the top, itemized tax totals, customer details at the bottom, and a genuine scannable QR code at the very bottom.'
       },
       {
-        src: 'screenshots/countries-egypt-eta.png?v=1.4.1',
+        src: 'screenshots/countries-egypt-eta.png?v=1.5.0',
         arT: '6. نظام 20 دولة عربية ومعاينة فورية لفاتورة مصر (14%)',
         enT: '6. 20 Arab Countries Tax Engine & Live Egypt Invoice Preview',
         arD: 'بنقرة واحدة على مصر أو السعودية أو الإمارات أو الكويت أو أي دولة عربية يتحول البرنامج والفاتورة فوراً لعملة وضريبة وقانون الدولة المختارة مع معاينة حية باللوجو.',
@@ -388,63 +424,63 @@
     const copy = {
       ar: {
         navShots: 'صور البرنامج', navFeatures: 'المميزات', navCountries: 'قوانين 20 دولة عربية', navDownload: 'التحميل',
-        btnNavDownload: '⬇️ تحميل v1.4.1',
-        heroBadge: '🚀 الإصدار v1.4.1 • الهوية البيضاء والأخضر الزمردي • تقارير وجرد • إغلاق اليومية • سداد الآجل',
+        btnNavDownload: '⬇️ تحميل v1.5.0',
+        heroBadge: '🚀 الإصدار v1.5.0 • SQL Server Schema v3 • نسخ احتياطي فوري وعند إغلاق اليوم • تقارير وجرد',
         heroTitle: 'نظام <span>msoft</span> المتكامل لإدارة ومحاسبة المطاعم والكافيهات',
-        heroDesc: 'برنامج كاشير ونقطة بيع ومحاسبة مزدوجة مجاني 100% بالهوية البيضاء والأخضر الزمردي مع 8 ألوان — يشمل سداد فواتير الآجل، مركز التقارير الشامل (مبيعات، مشتريات، مخزون، جرد فعلي)، إغلاق اليومية الشامل، طلبات السيارة عبر Safari، وفواتير قانونية لـ 20 دولة عربية على .NET 10 و SQL Server.',
+        heroDesc: 'برنامج كاشير ونقطة بيع ومحاسبة مزدوجة مجاني 100% بالهوية البيضاء والأخضر الزمردي مع 8 ألوان — يشمل نسخ احتياطي تلقائي في مجلد تختاره على جهازك (فوري بعد كل عملية + عند كل إغلاق يوم)، قاعدة بيانات SQL Server Schema v3 متطورة، سداد فواتير الآجل، مركز التقارير والجرد الفعلي، وإغلاق اليومية الشامل.',
         ctaExe: '⬇️ تحميل المثبّت لويندوز (EXE)', ctaZip: '📦 النسخة المحمولة (ZIP)', ctaGithub: '⭐ مستودع GitHub',
         metaFree: '✅ مجاني 100% بدون اشتراكات', metaClean: '✅ بداية نظيفة 100% بدون بيانات تجريبية',
+        spBackup: 'النسخ الاحتياطي التلقائي', spBackupVal: 'اختيار مكان على الجهاز + مجلد تلقائي (فوري بعد كل عملية + إغلاق اليوم)',
         spTheme: 'الهوية والألوان', spThemeVal: 'أبيض وأخضر زمردي + اختيار فوري من 8 ألوان',
         spReports: 'التقارير والجرد', spReportsVal: 'مبيعات • مشتريات • مخزون • جرد فعلي • فواتير آجل',
-        spClose: 'إغلاق اليومية الشامل', spCloseVal: 'إغلاق المطبخ والمعلق والطاولات والورديات بضغطة واحدة',
+        spClose: 'إغلاق اليومية الشامل', spCloseVal: 'إغلاق المطبخ والمعلق والطاولات والورديات + نسخة احتياطية فورية',
         spCars: 'طلبات السيارة (Safari)', spCarsVal: 'رابط شبكة محلية + طباعة كاشير ومطبخ معاً',
-        spInvoice: 'الفاتورة الضريبية', spInvoiceVal: 'بيانات المحل أعلى • العميل أسفل • QR أسفل الفاتورة',
         spCountries: 'الدول وقوانين الفاتورة', spCountriesVal: '20 دولة عربية • عربي + إنجليزي',
         spNet: 'الشبكة والطابعات',
-        secShotsTitle: '📸 صور حقيقية من داخل برنامج msoft v1.4.1',
+        secShotsTitle: '📸 صور حقيقية من داخل برنامج msoft v1.5.0',
         secShotsDesc: 'اضغط على أي صورة لتكبيرها ومشاهدة الواجهة البيضاء والأخضر الزمردي الجديدة، معالج الإعداد، صور المنتجات، مركز التقارير والجرد، إغلاق اليومية، والفواتير القانونية.',
         secCountryTitle: '🌍 اختر الدولة — يتحول البرنامج والفاتورة تلقائياً لقانونها',
         secCountryDesc: 'بمجرد اختيار الدولة داخل msoft تتغيّر العملة والخانات العشرية، نسبة الضريبة، شامل/غير شامل، مسمى الرقم الضريبي، وشكل الفاتورة المطبوعة تلقائياً (مع إمكانية تعديل أو إضافة أي دولة وضريبة).',
-        secFeatTitle: '✨ كل خصائص برنامج msoft v1.4.1 في مكان واحد',
+        secFeatTitle: '✨ كل خصائص برنامج msoft v1.5.0 في مكان واحد',
         secFeatDesc: 'مصمم للاستخدام التجاري اليومي المكثّف في المطاعم، الكافيهات، محلات الشاورما والمشويات، والحلويات، وخدمة طلبات السيارة.',
-        dlTitle: 'ابدأ العمل على msoft v1.4.1 الآن مجاناً',
-        dlDesc: 'يعمل على Windows 10 و Windows 11 (64-bit) فوراً دون الحاجة لتثبيت أي ملفات خارجية — مع أيقونة البرنامج البيضاء والخضراء الجديدة، شاشة إعداد ترحيبية ببيانات نظيفة، ومركز التقارير وإغلاق اليومية الشامل.',
-        chip1: '🎨 أبيض وأخضر زمردي + 8 ألوان', chip2: '📈 تقارير شاملة + جرد فعلي + سداد آجل', chip3: '🔒 إغلاق اليومية الشامل + طلبات السيارة Safari'
+        dlTitle: 'ابدأ العمل على msoft v1.5.0 الآن مجاناً',
+        dlDesc: 'يعمل على Windows 10 و Windows 11 (64-bit) فوراً دون الحاجة لتثبيت أي ملفات خارجية — مع النسخ الاحتياطي التلقائي في مجلد تختاره على جهازك، قاعدة بيانات SQL Server Schema v3، ومركز التقارير وإغلاق اليومية الشامل.',
+        chip1: '💾 نسخ احتياطي فوري + إغلاق اليوم', chip2: '🗄️ SQL Server Schema v3 + فحص وإصلاح فوري', chip3: '📈 تقارير وجرد + سداد آجل + 8 ألوان'
       },
       en: {
         navShots: 'Screenshots', navFeatures: 'Features', navCountries: '20 Arab Countries', navDownload: 'Download',
-        btnNavDownload: '⬇️ Download v1.4.1',
-        heroBadge: '🚀 Release v1.4.1 • White & Emerald UI • Reports & Stocktake • End-of-Day Close • Credit Settlement',
+        btnNavDownload: '⬇️ Download v1.5.0',
+        heroBadge: '🚀 Release v1.5.0 • SQL Server Schema v3 • Instant & Daily-Close PC Backup • Full Reports',
         heroTitle: '<span>msoft</span> — Complete Restaurant POS &amp; Accounting ERP',
-        heroDesc: '100% free bilingual (Arabic + English) POS & double-entry accounting suite on .NET 10 + SQL Server Schema v2 — featuring a fresh White & Emerald Green theme with 8 accent colors, Credit Invoice Settlement, Complete Reports & Physical Stocktake, Atomic End-of-Day Close, Safari LAN Car Orders, and 20 Arab Countries invoicing.',
+        heroDesc: '100% free bilingual (Arabic + English) POS & double-entry accounting suite on .NET 10 + SQL Server Schema v3 — featuring automatic local PC folder backup (instant after every operation + on every end-of-day close), White & Emerald Green UI with 8 colors, Credit Settlement, Reports & Stocktake, and Atomic Daily Close.',
         ctaExe: '⬇️ Windows Installer (EXE)', ctaZip: '📦 Portable Edition (ZIP)', ctaGithub: '⭐ GitHub Repository',
         metaFree: '✅ 100% Free — No Subscriptions', metaClean: '✅ 100% Clean Start — Zero Demo Data',
+        spBackup: 'Local Auto-Backup', spBackupVal: 'Pick Any PC Folder -> Auto-creates Msoft_Backups (Instant + Daily Close)',
         spTheme: 'Theme & Branding', spThemeVal: 'White & Emerald Green + 8 Live Accent Colors',
         spReports: 'Reports & Stocktake', spReportsVal: 'Sales • Purchases • Inventory • Physical Count • Credit AR',
-        spClose: 'End-of-Day Close', spCloseVal: 'Closes Kitchen, Pending Orders, Tables & Shifts in 1 Click',
+        spClose: 'End-of-Day Close', spCloseVal: 'Closes Kitchen, Pending Orders, Tables & Shifts + Saves Backup',
         spCars: 'Car Orders (Safari)', spCarsVal: 'LAN Web App + Simultaneous Cashier & Kitchen Print',
-        spInvoice: 'Tax Invoice Layout', spInvoiceVal: 'Shop Details Top • Customer Bottom • Scannable QR Bottom',
         spCountries: 'Countries & Invoice Laws', spCountriesVal: '20 Arab Countries • AR + EN',
         spNet: 'LAN & Printers',
-        secShotsTitle: '📸 Real Screenshots from Inside msoft v1.4.1',
-        secShotsDesc: 'Click any screenshot to zoom in and explore the new White & Emerald Green interface, First-Run Wizard, POS with product photos, Reports & Stocktake, End-of-Day Close, and Legal Invoices.',
+        secShotsTitle: '📸 Real Screenshots from Inside msoft v1.5.0',
+        secShotsDesc: 'Click any screenshot to zoom in and explore the White & Emerald Green interface, First-Run Wizard, POS with product photos, Reports & Stocktake, End-of-Day Close, and Legal Invoices.',
         secCountryTitle: '🌍 Pick Any Arab Country — Entire App & Invoice Obeys Its Law',
         secCountryDesc: 'Selecting an Arab country automatically updates currency, decimal precision, tax rate, inclusive/exclusive mode, official Tax ID label, and legal receipt layout.',
-        secFeatTitle: '✨ Everything You Need in msoft v1.4.1',
+        secFeatTitle: '✨ Everything You Need in msoft v1.5.0',
         secFeatDesc: 'Engineered for high-volume daily service across restaurants, cafes, grill houses, shawarma shops, bakeries, and drive-up car service.',
-        dlTitle: 'Download msoft v1.4.1 for Windows — Free',
-        dlDesc: 'Runs silently on Windows 10 & 11 (64-bit) with zero black console window, new White & Emerald Windows app icon, clean first-run setup, complete reports & stocktake, and atomic daily close.',
-        chip1: '🎨 White & Emerald + 8 Colors', chip2: '📈 Full Reports + Stocktake + Credit AR', chip3: '🔒 Atomic Daily Close + Safari Car Orders'
+        dlTitle: 'Download msoft v1.5.0 for Windows — Free',
+        dlDesc: 'Runs silently on Windows 10 & 11 (64-bit) with zero black console window, local PC instant & daily-close folder backup, SQL Server Schema v3, and complete reports & stocktake.',
+        chip1: '💾 Instant + Daily-Close PC Backup', chip2: '🗄️ SQL Server Schema v3 + Auto-Repair', chip3: '📈 Reports + Stocktake + 8 Colors'
       }
     };
 
     const features = [
+      { icon: '💾', arT: 'نسخ احتياطي تلقائي على الجهاز (فوري + إغلاق اليوم)', enT: 'Local PC Auto-Backup (Instant + Daily Close)', arD: 'اختر أي مكان على جهازك أو فلاش USB ليقوم msoft بإنشاء مجلد Msoft_Backups تلقائياً وحفظ نسخة فورية بعد كل عملية ونسخة دائمة عند كل إغلاق يوم مع استعادة بضغطة واحدة.', enD: 'Pick any location on your PC or USB drive — msoft automatically creates Msoft_Backups and saves an instant backup after every operation plus a permanent snapshot on every End-of-Day close.' },
+      { icon: '🗄️', arT: 'قاعدة بيانات SQL Server Schema v3 + فحص وإصلاح فوري', enT: 'SQL Server Schema v3 + 1-Click DB Repair', arD: 'جداول علائقية كاملة ومتوافقة مع كل شاشات النظام (المبيعات، الآجل، العملاء، المخزون، الجرد، المشتريات، المصروفات، إغلاق اليومية، والنسخ الاحتياطي) مع فحص وإصلاح تلقائي فوري.', enD: 'Complete relational SQL Server Schema v3 synced with every module (Orders, Credit, Customers, Inventory, Stocktakes, Purchases, Expenses, Daily Closures & Backup Logs) with 1-click auto-repair.' },
       { icon: '💳', arT: 'سداد فواتير الآجل (كلي أو جزئي)', enT: 'Credit Invoice Settlement (Full / Partial)', arD: 'سدد فواتير الآجل نقداً أو شبكة بضغطة واحدة من شاشة الطلبات أو العملاء أو التقارير، مع تحديث رصيد العميل تلقائياً وترحيل قيد محاسبي متوازن وتحديث عهدة الوردية.', enD: 'Settle credit invoices in full or partial installments via Cash or Card from Orders, Customers, or Reports — auto-updating customer balances, balanced GL entries, and shift cash.' },
       { icon: '📈', arT: 'مركز التقارير الشامل والجرد الفعلي للمخزون', enT: 'Complete Reports Center & Physical Stocktake', arD: 'تقارير المبيعات، المشتريات والمصروفات، تقييم المخزون، وجرد فعلي تفاعلي يحسب العجز والزيادة ويرحّل التسوية مباشرة للقيود المحاسبية مع طباعة وتصدير Excel/CSV.', enD: 'Date-filtered Sales, Purchases & Expenses, Inventory Valuation, and interactive Physical Stocktake with automatic GL variance adjustment, printing, and Excel/CSV export.' },
-      { icon: '🔒', arT: 'إغلاق اليومية الشامل وتقرير Z اليومي', enT: 'Atomic End-of-Day Close & Z-Report', arD: 'عند عمل إغلاق يومية يغلق النظام تلقائياً كل طلبات المطبخ النشطة، الفواتير المعلقة، الطاولات المشغولة، طابور الطباعة، والورديات المفتوحة، ويصدر تقرير Z يومي محفوظ للطباعة.', enD: 'Atomically closes all active KDS kitchen orders, pending invoices, occupied tables, print queue jobs, and open shifts in one click, generating an archived printable Z-Report.' },
-      { icon: '🎨', arT: 'الهوية البيضاء والأخضر الزمردي + 8 ألوان', enT: 'White & Emerald Identity + 8 Accent Colors', arD: 'تصميم عصري مريح للعين بأيقونة ولوجو أبيض وأخضر زمردي جديد، مع زر تبديل فوري بين 8 ألوان احترافية (أخضر، أزرق، نيلي، بنفسجي، تركواز، عنابي، برتقالي، رمادي).', enD: 'Modern high-contrast White & Emerald Green design with a brand-new Windows icon & logo, plus an instant 8-color accent palette switcher saved automatically.' },
-      { icon: '🚗', arT: 'طلبات السيارة على Safari + طباعة فورية معاً', enT: 'Safari LAN Car Orders & Dual Printing', arD: 'افتح رابط الشبكة المحلية (/?car=1) من الآيفون أو الأندرويد على نفس الواي فاي، أدخل رقم اللوحة والأصناف لتُطبع فاتورة الكاشير وبونات المطبخ معاً في نفس اللحظة.', enD: 'Open the LAN link (/?car=1) in Safari on the same Wi-Fi, enter plate number & items, and simultaneously print the Cashier receipt and Kitchen tickets in one tap.' },
-      { icon: '🖨️', arT: '20 دولة عربية + طابعات فرعية + سيرفر وكلاينت', enT: '20 Arab Countries, Sub-Printers & Server/Client', arD: 'فواتير قانونية نظيفة (المحل أعلى، العميل أسفل، وQR أسفل الفاتورة)، توزيع تلقائي على طابعات المطبخ الفرعية، ربط Server/Client، وأداء فائق السرعة على .NET 10 و SQL Server.', enD: 'Clean legal invoices (Shop top, Customer bottom, QR bottom), automatic kitchen sub-printer routing, Server/Client LAN sync, and instant response on .NET 10 + SQL Server.' }
+      { icon: '🔒', arT: 'إغلاق اليومية الشامل وتقرير Z اليومي', enT: 'Atomic End-of-Day Close & Z-Report', arD: 'عند عمل إغلاق يومية يغلق النظام تلقائياً كل طلبات المطبخ النشطة، الفواتير المعلقة، الطاولات المشغولة، والورديات المفتوحة، ويحفظ نسخة احتياطية فورية ويصدر تقرير Z جاهز للطباعة.', enD: 'Atomically closes all active KDS kitchen orders, pending invoices, occupied tables, and open shifts in one click, saves an immediate backup, and generates a printable Z-Report.' },
+      { icon: '🎨', arT: 'الهوية البيضاء + 8 ألوان + طلبات السيارة + 20 دولة عربية', enT: 'White Theme + 8 Colors + Safari Car Orders + 20 Arab Countries', arD: 'تصميم أبيض وأخضر زمردي مريح للعين مع 8 ألوان قابلة للتبديل، طلبات السيارة عبر Safari بطباعة متزامنة للكاشير والمطبخ، طابعات فرعية غير محدودة، وربط Server/Client.', enD: 'Clean White & Emerald Green UI with 8 selectable accent colors, Safari LAN Car Orders with simultaneous Cashier & Kitchen printing, unlimited sub-printers, and Server/Client sync.' }
     ];
 
     const demoCountries = {
@@ -566,7 +602,7 @@
       document.getElementById('country-inv-preview').innerHTML = `
         <div style="border-top:4px solid ${dc.color};padding-top:10px">
           <div style="text-align:center;margin-bottom:10px">
-            <img src="logo.png?v=1.4.1" alt="shop logo" style="width:48px;height:48px;border-radius:10px;object-fit:contain;margin:0 auto 6px;display:block" />
+            <img src="logo.png?v=1.5.0" alt="shop logo" style="width:48px;height:48px;border-radius:10px;object-fit:contain;margin:0 auto 6px;display:block" />
             <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${dc.color};color:#fff;font-weight:800;font-size:0.78rem">${dc.title}</span>
             <div style="font-weight:900;font-size:1.05rem;margin-top:6px">msoft Restaurant &amp; Cafe</div>
           </div>

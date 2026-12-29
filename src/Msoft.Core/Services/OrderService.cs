@@ -46,6 +46,7 @@ public sealed class SettleOrderRequest
     public decimal CashPaid { get; set; }
     public decimal CardPaid { get; set; }
     public decimal? DiscountAmount { get; set; }
+    public int? CustomerId { get; set; }
     public bool IsB2bInvoice { get; set; }
     public string BuyerCompanyName { get; set; } = "";
     public string BuyerVatNumber { get; set; } = "";
@@ -242,6 +243,18 @@ public static class OrderService
         if (req.DiscountAmount.HasValue)
             order.DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount.Value));
 
+        if (req.CustomerId.HasValue)
+        {
+            order.CustomerId = req.CustomerId.Value;
+            var cust = s.Customers.FirstOrDefault(c => c.Id == req.CustomerId.Value);
+            if (cust is not null)
+            {
+                if (string.IsNullOrWhiteSpace(order.CustomerName)) order.CustomerName = cust.Name;
+                if (string.IsNullOrWhiteSpace(order.CustomerPhone)) order.CustomerPhone = cust.Phone;
+                if (string.IsNullOrWhiteSpace(order.CustomerAddress)) order.CustomerAddress = cust.Address;
+            }
+        }
+
         if (req.IsB2bInvoice)
         {
             order.IsB2bInvoice = true;
@@ -280,9 +293,19 @@ public static class OrderService
         if (order.Status != "paid")
             throw new InvalidOperationException("يمكن استرداد الفواتير المدفوعة فقط / Only paid orders can be refunded");
 
+        var remainingCreditBeforeRefund = order.RemainingCredit;
+
         order.Status = "refunded";
+        order.KitchenStatus = "served";
         if (!string.IsNullOrWhiteSpace(reason))
             order.Notes = string.IsNullOrWhiteSpace(order.Notes) ? $"مرتجع: {reason}" : $"{order.Notes} | مرتجع: {reason}";
+
+        // Cancel any pending print jobs linked to the refunded order
+        foreach (var pj in s.PrintJobs.Where(p => p.OrderId == order.Id && p.Status == "pending"))
+        {
+            pj.Status = "cancelled";
+            pj.PrintedAt = DateTime.UtcNow.ToString("O");
+        }
 
         // Restore recipe inventory
         RestoreInventoryForItems(s, order.Items);
@@ -314,14 +337,43 @@ public static class OrderService
                 reversedLines);
         }
 
-        // Restore customer wallet / credit balance if applicable
+        // If any credit settlements were already collected on this order, reverse their GL entries cleanly
+        var linkedSettlements = s.CreditPayments.Where(cp => cp.OrderId == order.Id).ToList();
+        foreach (var cp in linkedSettlements)
+        {
+            var settleEntries = s.JournalEntries
+                .Where(j => j.ReferenceType == "credit_settlement" && j.ReferenceId == cp.PaymentNo)
+                .ToList();
+            foreach (var se in settleEntries)
+            {
+                var revLines = se.Lines.Select(l => new JournalLine
+                {
+                    AccountCode = l.AccountCode,
+                    Debit = l.Credit,
+                    Credit = l.Debit,
+                    Memo = $"عكس تحصيل آجل لمرتجع {order.OrderNo}"
+                }).ToList();
+                AccountingService.PostJournalEntry(
+                    s,
+                    $"عكس سداد آجل لمرتجع {order.OrderNo}",
+                    $"Credit settlement reversal for refunded {order.OrderNo}",
+                    "refund",
+                    cp.PaymentNo,
+                    userId,
+                    revLines);
+            }
+        }
+        order.CreditSettledAmount = 0m;
+
+        // Restore customer wallet / remaining credit balance accurately
         if (order.CustomerId.HasValue)
         {
             var cust = s.Customers.FirstOrDefault(c => c.Id == order.CustomerId.Value);
             if (cust is not null)
             {
                 if (order.WalletPaid > 0) cust.WalletBalance = AccountingService.Round2(cust.WalletBalance + order.WalletPaid);
-                if (order.CreditPaid > 0) cust.CreditBalance = AccountingService.Round2(Math.Max(0m, cust.CreditBalance - order.CreditPaid));
+                if (remainingCreditBeforeRefund > 0) cust.CreditBalance = AccountingService.Round2(Math.Max(0m, cust.CreditBalance - remainingCreditBeforeRefund));
+                cust.OrdersCount = Math.Max(0, cust.OrdersCount - 1);
                 cust.TotalSpent = AccountingService.Round2(Math.Max(0m, cust.TotalSpent - order.TotalAmount));
             }
         }
@@ -536,7 +588,21 @@ public static class OrderService
         if (order.CreditPaid > 0) lines.Add(new JournalLine { AccountCode = "1103", Debit = order.CreditPaid, Memo = $"مبيعات آجلة {order.OrderNo}" });
         if (order.WalletPaid > 0) lines.Add(new JournalLine { AccountCode = "2103", Debit = order.WalletPaid, Memo = $"خصم محفظة عميل {order.OrderNo}" });
 
-        if (order.Subtotal > 0) lines.Add(new JournalLine { AccountCode = revAccount, Credit = order.Subtotal, Memo = $"إيراد مبيعات {order.OrderNo}" });
+        if (order.Subtotal > 0)
+        {
+            if (order.DeliveryFee > 0m)
+            {
+                var delTax = AccountingService.CalculateTax(order.DeliveryFee, order.TaxRate, order.TaxEnabled, order.TaxInclusive);
+                var delNet = Math.Min(order.Subtotal, delTax.NetAmount);
+                var salesNet = AccountingService.Round2(order.Subtotal - delNet);
+                if (salesNet > 0m) lines.Add(new JournalLine { AccountCode = revAccount, Credit = salesNet, Memo = $"إيراد مبيعات {order.OrderNo}" });
+                if (delNet > 0m) lines.Add(new JournalLine { AccountCode = "4104", Credit = delNet, Memo = $"إيراد رسوم توصيل {order.OrderNo}" });
+            }
+            else
+            {
+                lines.Add(new JournalLine { AccountCode = revAccount, Credit = order.Subtotal, Memo = $"إيراد مبيعات {order.OrderNo}" });
+            }
+        }
         if (order.TaxAmount > 0) lines.Add(new JournalLine { AccountCode = "2102", Credit = order.TaxAmount, Memo = $"ضريبة مخرجات {order.OrderNo}" });
 
         if (order.CogsAmount > 0)

@@ -1,17 +1,20 @@
 -- ============================================================================
--- msoft v1.3.0 (.NET 10) — Production SQL Server / LocalDB Schema v2 (Idempotent)
+-- msoft v1.5.0 (.NET 10) — Production SQL Server / LocalDB Schema v3 (Idempotent)
 -- Database: MsoftDb
--- Automatically creates & migrates tables/columns cleanly for:
---   - 42-Country Legal Invoicing Profiles
---   - Car Orders (Safari LAN) & Simultaneous Dual Print Queue
---   - Product Photos, Custom Commercial Sub-Printers & Double-Entry GL
+-- Automatically creates & migrates ALL tables/columns cleanly for:
+--   - 20 Arab Countries Legal Invoicing Profiles
+--   - Categories, MenuItems (with photos), Custom Commercial Sub-Printers
+--   - Customers, Suppliers, InventoryItems, Shifts, Purchases, Expenses
+--   - Orders (POS, Tables, Delivery, Safari Car Orders, Credit Invoices)
+--   - CreditPayments (سداد فواتير الآجل), Stocktakes & StocktakeLines (الجرد الفعلي)
+--   - DailyClosures (إغلاق اليومية), PrintJobs, BackupLogs & Double-Entry GL
 -- ============================================================================
 
 IF OBJECT_ID('dbo.MsoftSnapshots', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.MsoftSnapshots (
         Id INT NOT NULL PRIMARY KEY,
-        SchemaVersion INT NOT NULL DEFAULT 2,
+        SchemaVersion INT NOT NULL DEFAULT 3,
         PayloadJson NVARCHAR(MAX) NOT NULL,
         UpdatedAtUtc DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
     );
@@ -47,7 +50,7 @@ BEGIN
     );
 END;
 
--- Safe idempotent v1 -> v2 column migrations for dbo.Countries
+-- Safe idempotent v1/v2 -> v3 column migrations for dbo.Countries
 IF COL_LENGTH('dbo.Countries', 'CurrencyDecimals') IS NULL ALTER TABLE dbo.Countries ADD CurrencyDecimals INT NOT NULL DEFAULT 2;
 IF COL_LENGTH('dbo.Countries', 'InvoiceTemplateStyle') IS NULL ALTER TABLE dbo.Countries ADD InvoiceTemplateStyle NVARCHAR(40) NOT NULL DEFAULT 'standard_vat';
 IF COL_LENGTH('dbo.Countries', 'InvoiceLanguageDefault') IS NULL ALTER TABLE dbo.Countries ADD InvoiceLanguageDefault NVARCHAR(20) NOT NULL DEFAULT 'bilingual';
@@ -87,6 +90,18 @@ BEGIN
     );
 END;
 
+IF OBJECT_ID('dbo.Categories', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Categories (
+        Id INT NOT NULL PRIMARY KEY,
+        NameAr NVARCHAR(160) NOT NULL,
+        NameEn NVARCHAR(160) NOT NULL DEFAULT '',
+        Color NVARCHAR(20) NOT NULL DEFAULT '#059669',
+        SortOrder INT NOT NULL DEFAULT 10,
+        KitchenPrinterId INT NULL
+    );
+END;
+
 IF OBJECT_ID('dbo.MenuItems', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.MenuItems (
@@ -102,6 +117,68 @@ BEGIN
     );
 END;
 
+IF OBJECT_ID('dbo.Customers', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Customers (
+        Id INT NOT NULL PRIMARY KEY,
+        Name NVARCHAR(180) NOT NULL,
+        Phone NVARCHAR(40) NOT NULL DEFAULT '',
+        Address NVARCHAR(300) NOT NULL DEFAULT '',
+        WalletBalance DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CreditBalance DECIMAL(18,2) NOT NULL DEFAULT 0,
+        OrdersCount INT NOT NULL DEFAULT 0,
+        TotalSpent DECIMAL(18,2) NOT NULL DEFAULT 0
+    );
+END;
+
+IF OBJECT_ID('dbo.Suppliers', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Suppliers (
+        Id INT NOT NULL PRIMARY KEY,
+        NameAr NVARCHAR(180) NOT NULL,
+        NameEn NVARCHAR(180) NOT NULL DEFAULT '',
+        Phone NVARCHAR(40) NOT NULL DEFAULT '',
+        Balance DECIMAL(18,2) NOT NULL DEFAULT 0
+    );
+END;
+
+IF OBJECT_ID('dbo.InventoryItems', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.InventoryItems (
+        Id INT NOT NULL PRIMARY KEY,
+        Sku NVARCHAR(40) NOT NULL DEFAULT '',
+        NameAr NVARCHAR(180) NOT NULL,
+        NameEn NVARCHAR(180) NOT NULL DEFAULT '',
+        Unit NVARCHAR(30) NOT NULL DEFAULT 'kg',
+        Quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
+        AvgCost DECIMAL(18,2) NOT NULL DEFAULT 0,
+        ReorderLevel DECIMAL(18,3) NOT NULL DEFAULT 5
+    );
+END;
+
+IF OBJECT_ID('dbo.Shifts', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Shifts (
+        Id INT NOT NULL PRIMARY KEY,
+        ShiftNo NVARCHAR(40) NOT NULL,
+        CashierId INT NOT NULL DEFAULT 1,
+        CashierNameAr NVARCHAR(150) NOT NULL DEFAULT '',
+        Status NVARCHAR(20) NOT NULL DEFAULT 'open',
+        OpenedAt NVARCHAR(40) NOT NULL DEFAULT '',
+        ClosedAt NVARCHAR(40) NULL,
+        OpeningCash DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TotalSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CashSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CardSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CreditSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TotalVat DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CashExpenses DECIMAL(18,2) NOT NULL DEFAULT 0,
+        ExpectedCash DECIMAL(18,2) NOT NULL DEFAULT 0,
+        ActualCash DECIMAL(18,2) NULL,
+        Variance DECIMAL(18,2) NOT NULL DEFAULT 0
+    );
+END;
+
 IF OBJECT_ID('dbo.Orders', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.Orders (
@@ -110,8 +187,12 @@ BEGIN
         OrderType NVARCHAR(20) NOT NULL,
         OrderSource NVARCHAR(20) NOT NULL DEFAULT 'pos',
         Status NVARCHAR(20) NOT NULL,
+        KitchenStatus NVARCHAR(20) NOT NULL DEFAULT 'pending',
         BranchId INT NOT NULL DEFAULT 1,
         ShiftId INT NULL,
+        CustomerId INT NULL,
+        CustomerName NVARCHAR(180) NOT NULL DEFAULT '',
+        CustomerPhone NVARCHAR(40) NOT NULL DEFAULT '',
         CountryCode NVARCHAR(10) NOT NULL DEFAULT 'SA',
         InvoiceTemplateStyle NVARCHAR(40) NOT NULL DEFAULT 'zatca_p1',
         CarPlate NVARCHAR(40) NOT NULL DEFAULT '',
@@ -131,26 +212,157 @@ BEGIN
         CardPaid DECIMAL(18,2) NOT NULL DEFAULT 0,
         WalletPaid DECIMAL(18,2) NOT NULL DEFAULT 0,
         CreditPaid DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CreditSettledAmount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CreditSettledAt NVARCHAR(40) NULL,
+        CreditSettlementMethod NVARCHAR(20) NOT NULL DEFAULT '',
         DeliveryPaid DECIMAL(18,2) NOT NULL DEFAULT 0,
         ZatcaPhase1QrTlv NVARCHAR(MAX) NOT NULL DEFAULT '',
         PrintedCashier BIT NOT NULL DEFAULT 0,
         PrintedKitchen BIT NOT NULL DEFAULT 0,
-        CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+        CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        PaidAt NVARCHAR(40) NULL
     );
     CREATE INDEX IX_Orders_CreatedAt ON dbo.Orders (CreatedAt DESC);
     CREATE INDEX IX_Orders_Status ON dbo.Orders (Status);
 END;
 
--- Safe idempotent v1 -> v2 column migrations for dbo.Orders
+-- Safe idempotent v1/v2 -> v3 column migrations for dbo.Orders
 IF COL_LENGTH('dbo.Orders', 'OrderSource') IS NULL ALTER TABLE dbo.Orders ADD OrderSource NVARCHAR(20) NOT NULL DEFAULT 'pos';
+IF COL_LENGTH('dbo.Orders', 'KitchenStatus') IS NULL ALTER TABLE dbo.Orders ADD KitchenStatus NVARCHAR(20) NOT NULL DEFAULT 'pending';
+IF COL_LENGTH('dbo.Orders', 'CustomerId') IS NULL ALTER TABLE dbo.Orders ADD CustomerId INT NULL;
+IF COL_LENGTH('dbo.Orders', 'CustomerName') IS NULL ALTER TABLE dbo.Orders ADD CustomerName NVARCHAR(180) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'CustomerPhone') IS NULL ALTER TABLE dbo.Orders ADD CustomerPhone NVARCHAR(40) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'CountryCode') IS NULL ALTER TABLE dbo.Orders ADD CountryCode NVARCHAR(10) NOT NULL DEFAULT 'SA';
 IF COL_LENGTH('dbo.Orders', 'InvoiceTemplateStyle') IS NULL ALTER TABLE dbo.Orders ADD InvoiceTemplateStyle NVARCHAR(40) NOT NULL DEFAULT 'zatca_p1';
 IF COL_LENGTH('dbo.Orders', 'CarPlate') IS NULL ALTER TABLE dbo.Orders ADD CarPlate NVARCHAR(40) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'CarModelColor') IS NULL ALTER TABLE dbo.Orders ADD CarModelColor NVARCHAR(100) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'CarLane') IS NULL ALTER TABLE dbo.Orders ADD CarLane NVARCHAR(40) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'CreditSettledAmount') IS NULL ALTER TABLE dbo.Orders ADD CreditSettledAmount DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Orders', 'CreditSettledAt') IS NULL ALTER TABLE dbo.Orders ADD CreditSettledAt NVARCHAR(40) NULL;
+IF COL_LENGTH('dbo.Orders', 'CreditSettlementMethod') IS NULL ALTER TABLE dbo.Orders ADD CreditSettlementMethod NVARCHAR(20) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'ZatcaPhase1QrTlv') IS NULL ALTER TABLE dbo.Orders ADD ZatcaPhase1QrTlv NVARCHAR(MAX) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'PrintedCashier') IS NULL ALTER TABLE dbo.Orders ADD PrintedCashier BIT NOT NULL DEFAULT 0;
 IF COL_LENGTH('dbo.Orders', 'PrintedKitchen') IS NULL ALTER TABLE dbo.Orders ADD PrintedKitchen BIT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Orders', 'PaidAt') IS NULL ALTER TABLE dbo.Orders ADD PaidAt NVARCHAR(40) NULL;
+
+IF OBJECT_ID('dbo.Purchases', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Purchases (
+        Id INT NOT NULL PRIMARY KEY,
+        InvoiceNo NVARCHAR(40) NOT NULL,
+        SupplierId INT NOT NULL DEFAULT 0,
+        InvoiceDate NVARCHAR(20) NOT NULL DEFAULT '',
+        PaymentStatus NVARCHAR(20) NOT NULL DEFAULT 'paid_cash',
+        Subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TaxAmount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TotalAmount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        Notes NVARCHAR(400) NOT NULL DEFAULT ''
+    );
+END;
+
+IF OBJECT_ID('dbo.Expenses', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Expenses (
+        Id INT NOT NULL PRIMARY KEY,
+        ExpenseNo NVARCHAR(40) NOT NULL,
+        ExpenseDate NVARCHAR(20) NOT NULL DEFAULT '',
+        CategoryCode NVARCHAR(20) NOT NULL DEFAULT '5201',
+        DescriptionAr NVARCHAR(300) NOT NULL DEFAULT '',
+        Amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TaxAmount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TotalAmount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        PaymentSource NVARCHAR(20) NOT NULL DEFAULT 'cash',
+        ShiftId INT NULL
+    );
+END;
+
+IF OBJECT_ID('dbo.CreditPayments', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CreditPayments (
+        Id INT NOT NULL PRIMARY KEY,
+        PaymentNo NVARCHAR(40) NOT NULL,
+        OrderId INT NULL,
+        OrderNo NVARCHAR(40) NOT NULL DEFAULT '',
+        CustomerId INT NULL,
+        CustomerName NVARCHAR(180) NOT NULL DEFAULT '',
+        Amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        PaymentMethod NVARCHAR(20) NOT NULL DEFAULT 'cash',
+        ShiftId INT NULL,
+        UserNameAr NVARCHAR(150) NOT NULL DEFAULT '',
+        Notes NVARCHAR(300) NOT NULL DEFAULT '',
+        CreatedAt NVARCHAR(40) NOT NULL DEFAULT ''
+    );
+END;
+
+IF OBJECT_ID('dbo.Stocktakes', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Stocktakes (
+        Id INT NOT NULL PRIMARY KEY,
+        StocktakeNo NVARCHAR(40) NOT NULL,
+        CountDate NVARCHAR(20) NOT NULL DEFAULT '',
+        PerformedBy NVARCHAR(150) NOT NULL DEFAULT '',
+        ItemsCount INT NOT NULL DEFAULT 0,
+        TotalVarianceValue DECIMAL(18,2) NOT NULL DEFAULT 0,
+        Notes NVARCHAR(300) NOT NULL DEFAULT '',
+        CreatedAt NVARCHAR(40) NOT NULL DEFAULT ''
+    );
+END;
+
+IF OBJECT_ID('dbo.StocktakeLines', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.StocktakeLines (
+        Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        StocktakeId INT NOT NULL FOREIGN KEY REFERENCES dbo.Stocktakes(Id) ON DELETE CASCADE,
+        InventoryItemId INT NOT NULL,
+        ItemNameAr NVARCHAR(180) NOT NULL DEFAULT '',
+        SystemQty DECIMAL(18,3) NOT NULL DEFAULT 0,
+        ActualQty DECIMAL(18,3) NOT NULL DEFAULT 0,
+        VarianceQty DECIMAL(18,3) NOT NULL DEFAULT 0,
+        UnitCost DECIMAL(18,2) NOT NULL DEFAULT 0,
+        VarianceValue DECIMAL(18,2) NOT NULL DEFAULT 0
+    );
+END;
+
+IF OBJECT_ID('dbo.DailyClosures', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DailyClosures (
+        Id INT NOT NULL PRIMARY KEY,
+        ClosureNo NVARCHAR(40) NOT NULL,
+        BusinessDate NVARCHAR(20) NOT NULL DEFAULT '',
+        ClosedAt NVARCHAR(40) NOT NULL DEFAULT '',
+        ClosedByNameAr NVARCHAR(150) NOT NULL DEFAULT '',
+        ClosedOpenOrdersCount INT NOT NULL DEFAULT 0,
+        ClosedKitchenOrdersCount INT NOT NULL DEFAULT 0,
+        ClearedPrintJobsCount INT NOT NULL DEFAULT 0,
+        FreedTablesCount INT NOT NULL DEFAULT 0,
+        ClosedShiftsCount INT NOT NULL DEFAULT 0,
+        OpenOrdersAction NVARCHAR(20) NOT NULL DEFAULT 'void',
+        PaidOrdersCount INT NOT NULL DEFAULT 0,
+        TotalSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CashSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CardSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CreditSales DECIMAL(18,2) NOT NULL DEFAULT 0,
+        CreditCollected DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TotalVat DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TotalPurchases DECIMAL(18,2) NOT NULL DEFAULT 0,
+        TotalExpenses DECIMAL(18,2) NOT NULL DEFAULT 0,
+        Notes NVARCHAR(400) NOT NULL DEFAULT ''
+    );
+END;
+
+IF OBJECT_ID('dbo.BackupLogs', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.BackupLogs (
+        Id INT NOT NULL PRIMARY KEY,
+        TriggerType NVARCHAR(30) NOT NULL DEFAULT 'operation',
+        FileName NVARCHAR(200) NOT NULL DEFAULT '',
+        FilePath NVARCHAR(500) NOT NULL DEFAULT '',
+        SizeBytes BIGINT NOT NULL DEFAULT 0,
+        Succeeded BIT NOT NULL DEFAULT 1,
+        ErrorMessage NVARCHAR(400) NOT NULL DEFAULT '',
+        CreatedAt NVARCHAR(40) NOT NULL DEFAULT ''
+    );
+END;
 
 IF OBJECT_ID('dbo.PrintJobs', 'U') IS NULL
 BEGIN

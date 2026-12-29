@@ -108,10 +108,17 @@ public sealed class AppSettings
     public string SqlServerConnectionString { get; set; } =
         @"Server=(localdb)\MSSQLLocalDB;Database=MsoftDb;Trusted_Connection=True;TrustServerCertificate=True;";
 
-    // Backup & Owner Summary
+    // Backup & Owner Summary (Local PC Folder Auto-Backup: Instant per operation + Daily Close)
     public bool AutoBackupEnabled { get; set; } = true;
     public string AutoBackupDir { get; set; } = "";
+    public string AutoBackupFolderName { get; set; } = "Msoft_Backups";
+    public bool AutoBackupOnOperation { get; set; } = true;
+    public bool AutoBackupOnDailyClose { get; set; } = true;
+    public int AutoBackupMaxKeep { get; set; } = 50;
     public string LastBackupAt { get; set; } = "";
+    public string LastBackupPath { get; set; } = "";
+    public string LastBackupTrigger { get; set; } = ""; // operation | daily_close | manual | download
+    public string LastBackupError { get; set; } = "";
     public string OwnerWhatsapp { get; set; } = "";
 
     // UI Appearance (White Theme + Customizable Accent Color)
@@ -563,9 +570,21 @@ public sealed class DailyClosure
     public string Notes { get; set; } = "";
 }
 
+public sealed class BackupLogEntry
+{
+    public int Id { get; set; }
+    public string TriggerType { get; set; } = "operation"; // operation | daily_close | manual | download
+    public string FileName { get; set; } = "";
+    public string FilePath { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public bool Succeeded { get; set; } = true;
+    public string ErrorMessage { get; set; } = "";
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+}
+
 public sealed class DataSnapshot
 {
-    public int SchemaVersion { get; set; } = 2;
+    public int SchemaVersion { get; set; } = 3;
     public AppSettings Settings { get; set; } = new();
     public List<CountryTaxProfile> Countries { get; set; } = new();
     public List<User> Users { get; set; } = new();
@@ -592,5 +611,6 @@ public sealed class DataSnapshot
     public List<CreditPayment> CreditPayments { get; set; } = new();
     public List<StocktakeRecord> Stocktakes { get; set; } = new();
     public List<DailyClosure> DailyClosures { get; set; } = new();
+    public List<BackupLogEntry> BackupLogs { get; set; } = new();
     public Dictionary<string, int> Sequences { get; set; } = new();
 }

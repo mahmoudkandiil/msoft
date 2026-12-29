@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Msoft.Core</RootNamespace>
     <AssemblyName>Msoft.Core</AssemblyName>
-    <Version>1.0.0</Version>
+    <Version>1.5.0</Version>
     <Product>msoft</Product>
     <Company>msoft</Company>
     <EnableSqlServer Condition="'$(EnableSqlServer)' == ''">false</EnableSqlServer>
@@ -17,6 +17,7 @@
 
   <ItemGroup Condition="'$(EnableSqlServer)' == 'true'">
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
