@@ -17,6 +17,37 @@ var port = int.TryParse(Environment.GetEnvironmentVariable("MSOFT_PORT"), out va
 var dataDir = Environment.GetEnvironmentVariable("MSOFT_DATA_DIR")
     ?? Path.Combine(AppContext.BaseDirectory, "data");
 
+static void OpenDesktopAppWindow(int listenPort)
+{
+    var url = $"http://127.0.0.1:{listenPort}";
+    foreach (var (exe, arguments) in new[]
+    {
+        ("msedge", $"--app={url} --start-maximized"),
+        ("chrome", $"--app={url} --start-maximized"),
+    })
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = true });
+            return;
+        }
+        catch { }
+    }
+    try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+}
+
+Mutex? singleInstanceMutex = null;
+var isInteractiveDesktop = OperatingSystem.IsWindows() && !args.Contains("--no-browser", StringComparer.OrdinalIgnoreCase);
+if (isInteractiveDesktop)
+{
+    singleInstanceMutex = new Mutex(true, $@"Local\MsoftPosServer_{port}", out var createdNew);
+    if (!createdNew)
+    {
+        OpenDesktopAppWindow(port);
+        return;
+    }
+}
+
 var defaultProvider = builder.Configuration["Msoft:DatabaseProvider"] ?? "SqlServer";
 var defaultSqlCs = builder.Configuration["Msoft:SqlServerConnectionString"]
     ?? @"Server=(localdb)\MSSQLLocalDB;Database=MsoftDb;Trusted_Connection=True;TrustServerCertificate=True;";
@@ -186,7 +217,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.3.0",
+        version = "1.3.1",
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
@@ -1493,24 +1524,34 @@ app.MapPost("/api/backup/restore", async (HttpContext ctx) =>
 app.MapFallbackToFile("index.html");
 
 // Auto-open native app window on Windows desktop when double-clicked (unless --no-browser)
-if (OperatingSystem.IsWindows() && !args.Contains("--no-browser", StringComparer.OrdinalIgnoreCase))
+if (isInteractiveDesktop)
 {
-    app.Lifetime.ApplicationStarted.Register(() =>
-    {
-        try
-        {
-            var url = $"http://127.0.0.1:{port}";
-            Process.Start(new ProcessStartInfo("msedge", $"--app={url}") { UseShellExecute = true });
-        }
-        catch
-        {
-            try { Process.Start(new ProcessStartInfo($"http://127.0.0.1:{port}") { UseShellExecute = true }); } catch { }
-        }
-    });
+    app.Lifetime.ApplicationStarted.Register(() => OpenDesktopAppWindow(port));
 }
 
+try
+{
+    Directory.CreateDirectory(dataDir);
+    var logPath = Path.Combine(dataDir, "msoft-server.log");
+    if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
+        File.WriteAllText(logPath, "");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.1 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+}
+catch { }
+
 Console.WriteLine($"[msoft .NET 10] Server listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider})");
-app.Run();
+try
+{
+    app.Run();
+}
+finally
+{
+    if (singleInstanceMutex is not null)
+    {
+        try { singleInstanceMutex.ReleaseMutex(); } catch { }
+        singleInstanceMutex.Dispose();
+    }
+}
 
 // ==================== REQUEST DTO RECORDS ====================
 sealed record LoginReq(string Pin);

@@ -3,8 +3,8 @@
 
 !include "MUI2.nsh"
 
-Name "msoft v1.3.0 — نظام إدارة ومحاسبة المطاعم (.NET 10)"
-OutFile "..\release\Msoft-Setup-1.3.0.exe"
+Name "msoft v1.3.1 — نظام إدارة ومحاسبة المطاعم (.NET 10)"
+OutFile "..\release\Msoft-Setup-1.3.1.exe"
 InstallDir "$LOCALAPPDATA\msoft"
 RequestExecutionLevel user
 Unicode True
@@ -26,6 +26,11 @@ Unicode True
 !insertmacro MUI_LANGUAGE "English"
 
 Section "msoft (.NET 10)" SecMain
+  ; Stop any running background msoft.exe before upgrading files (keeps data/ intact)
+  nsExec::ExecToLog 'taskkill /F /IM msoft.exe'
+  Pop $0
+  Sleep 500
+
   SetOutPath "$INSTDIR"
   File /r "..\publish\win-x64\*.*"
 
@@ -38,6 +43,10 @@ Section "msoft (.NET 10)" SecMain
 SectionEnd
 
 Section "Uninstall"
+  nsExec::ExecToLog 'taskkill /F /IM msoft.exe'
+  Pop $0
+  Sleep 500
+
   Delete "$DESKTOP\msoft.lnk"
   RMDir /r "$SMPROGRAMS\msoft"
   RMDir /r "$INSTDIR"
