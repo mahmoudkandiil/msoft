@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using Msoft.Core.Models;
@@ -10,18 +11,21 @@ namespace Msoft.Core.Data;
 public sealed record SqlConnectionTestResult(bool Ok, string Provider, string Message);
 
 /// <summary>
-/// Production SQL Server / LocalDB persistence provider for msoft v1.3.0 (.NET 10).
-/// Automatically creates MsoftDb, executes idempotent Schema v2 migrations (MsoftSqlServerSchema.sql),
-/// and syncs both full transactional state and relational reporting tables
-/// (Countries, Accounts, KitchenPrinters, MenuItems, Orders + Car Orders, PrintJobs, JournalEntries/Lines).
+/// Production SQL Server / LocalDB persistence provider for msoft v1.3.4 (.NET 10).
+/// Automatically creates MsoftDb, executes idempotent Schema v2 migrations ONCE per connection string,
+/// and syncs both full transactional state and relational reporting tables without blocking UI requests.
 /// </summary>
 public sealed class SqlServerSyncProvider
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
         WriteIndented = false,
     };
+
+    private static readonly Lazy<string> CachedSchemaSql = new(LoadSchemaSqlCore);
+    private static readonly ConcurrentDictionary<string, bool> InitializedConnections = new(StringComparer.OrdinalIgnoreCase);
 
     public static bool IsSqlServerDriverCompiled =>
 #if ENABLE_SQLSERVER
@@ -30,7 +34,9 @@ public sealed class SqlServerSyncProvider
         false;
 #endif
 
-    public static string LoadSchemaSql()
+    public static string LoadSchemaSql() => CachedSchemaSql.Value;
+
+    private static string LoadSchemaSqlCore()
     {
         var asm = Assembly.GetExecutingAssembly();
         using var stream = asm.GetManifestResourceStream("Msoft.Core.Data.MsoftSqlServerSchema.sql");
@@ -47,10 +53,13 @@ public sealed class SqlServerSyncProvider
 #if ENABLE_SQLSERVER
         try
         {
-            EnsureDatabaseExists(connectionString);
-            using var conn = new SqlConnection(connectionString);
+            var normalized = NormalizeConnectionString(connectionString, defaultTimeoutSeconds: 5);
+            InitializedConnections.TryRemove(normalized, out _);
+            EnsureDatabaseExists(normalized);
+            using var conn = new SqlConnection(normalized);
             conn.Open();
             EnsureSchema(conn);
+            InitializedConnections[normalized] = true;
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT @@VERSION";
             var ver = Convert.ToString(cmd.ExecuteScalar())?.Split('\n')[0] ?? "SQL Server";
@@ -74,15 +83,16 @@ public sealed class SqlServerSyncProvider
 #if ENABLE_SQLSERVER
         try
         {
-            EnsureDatabaseExists(connectionString);
-            using var conn = new SqlConnection(connectionString);
-            conn.Open();
-            EnsureSchema(conn);
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT PayloadJson FROM dbo.MsoftSnapshots WHERE Id = 1";
-            var raw = cmd.ExecuteScalar() as string;
-            if (string.IsNullOrWhiteSpace(raw)) return null;
-            return JsonSerializer.Deserialize<DataSnapshot>(raw, JsonOpts);
+            var normalized = NormalizeConnectionString(connectionString, defaultTimeoutSeconds: 2);
+            EnsureDatabaseAndSchemaOnce(normalized, out var conn);
+            using (conn)
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT PayloadJson FROM dbo.MsoftSnapshots WHERE Id = 1";
+                var raw = cmd.ExecuteScalar() as string;
+                if (string.IsNullOrWhiteSpace(raw)) return null;
+                return JsonSerializer.Deserialize<DataSnapshot>(raw, JsonOpts);
+            }
         }
         catch (Exception ex)
         {
@@ -95,38 +105,45 @@ public sealed class SqlServerSyncProvider
     }
 
     public static bool TrySaveToSqlServer(string connectionString, DataSnapshot snapshot, out string? error)
+        => TrySaveToSqlServer(connectionString, snapshot, null, out error);
+
+    public static bool TrySaveToSqlServer(string connectionString, DataSnapshot snapshot, string? preSerializedJson, out string? error)
     {
         error = null;
 #if ENABLE_SQLSERVER
+        var normalized = NormalizeConnectionString(connectionString, defaultTimeoutSeconds: 3);
         try
         {
-            EnsureDatabaseExists(connectionString);
-            using var conn = new SqlConnection(connectionString);
-            conn.Open();
-            EnsureSchema(conn);
-            var json = JsonSerializer.Serialize(snapshot, JsonOpts);
-            using var tx = conn.BeginTransaction();
-            using (var cmd = conn.CreateCommand())
+            EnsureDatabaseAndSchemaOnce(normalized, out var conn);
+            using (conn)
             {
-                cmd.Transaction = tx;
-                cmd.CommandText = """
-                    MERGE dbo.MsoftSnapshots AS t
-                    USING (SELECT 1 AS Id, @ver AS SchemaVersion, @json AS PayloadJson) AS s
-                    ON t.Id = s.Id
-                    WHEN MATCHED THEN UPDATE SET SchemaVersion = s.SchemaVersion, PayloadJson = s.PayloadJson, UpdatedAtUtc = SYSUTCDATETIME()
-                    WHEN NOT MATCHED THEN INSERT (Id, SchemaVersion, PayloadJson) VALUES (s.Id, s.SchemaVersion, s.PayloadJson);
-                    """;
-                cmd.Parameters.AddWithValue("@ver", snapshot.SchemaVersion);
-                cmd.Parameters.AddWithValue("@json", json);
-                cmd.ExecuteNonQuery();
-            }
+                var json = string.IsNullOrEmpty(preSerializedJson)
+                    ? JsonSerializer.Serialize(snapshot, JsonOpts)
+                    : preSerializedJson;
+                using var tx = conn.BeginTransaction();
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.Transaction = tx;
+                    cmd.CommandText = """
+                        MERGE dbo.MsoftSnapshots AS t
+                        USING (SELECT 1 AS Id, @ver AS SchemaVersion, @json AS PayloadJson) AS s
+                        ON t.Id = s.Id
+                        WHEN MATCHED THEN UPDATE SET SchemaVersion = s.SchemaVersion, PayloadJson = s.PayloadJson, UpdatedAtUtc = SYSUTCDATETIME()
+                        WHEN NOT MATCHED THEN INSERT (Id, SchemaVersion, PayloadJson) VALUES (s.Id, s.SchemaVersion, s.PayloadJson);
+                        """;
+                    cmd.Parameters.AddWithValue("@ver", snapshot.SchemaVersion);
+                    cmd.Parameters.AddWithValue("@json", json);
+                    cmd.ExecuteNonQuery();
+                }
 
-            SyncRelationalTables(conn, tx, snapshot);
-            tx.Commit();
-            return true;
+                SyncRelationalTables(conn, tx, snapshot);
+                tx.Commit();
+                return true;
+            }
         }
         catch (Exception ex)
         {
+            InitializedConnections.TryRemove(normalized, out _);
             error = ex.Message;
             return false;
         }
@@ -136,6 +153,40 @@ public sealed class SqlServerSyncProvider
     }
 
 #if ENABLE_SQLSERVER
+    private static string NormalizeConnectionString(string connectionString, int defaultTimeoutSeconds)
+    {
+        var csb = new SqlConnectionStringBuilder(connectionString);
+        // Avoid hanging for SQL Client's 15-second default timeout when LocalDB/SQL Server is unavailable
+        if (!connectionString.Contains("Timeout", StringComparison.OrdinalIgnoreCase) && csb.ConnectTimeout == 15)
+            csb.ConnectTimeout = defaultTimeoutSeconds;
+        return csb.ConnectionString;
+    }
+
+    private static void EnsureDatabaseAndSchemaOnce(string normalizedCs, out SqlConnection openConn)
+    {
+        var alreadyReady = InitializedConnections.ContainsKey(normalizedCs);
+        if (!alreadyReady)
+            EnsureDatabaseExists(normalizedCs);
+
+        var conn = new SqlConnection(normalizedCs);
+        try
+        {
+            conn.Open();
+            if (!alreadyReady)
+            {
+                EnsureSchema(conn);
+                InitializedConnections[normalizedCs] = true;
+            }
+            openConn = conn;
+        }
+        catch
+        {
+            conn.Dispose();
+            InitializedConnections.TryRemove(normalizedCs, out _);
+            throw;
+        }
+    }
+
     private static void EnsureDatabaseExists(string connectionString)
     {
         var csb = new SqlConnectionStringBuilder(connectionString);

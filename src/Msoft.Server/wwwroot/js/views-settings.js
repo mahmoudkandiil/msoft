@@ -60,7 +60,9 @@
   }
 
   window.MsoftViews.settings = async function (host) {
-    await refreshCoreData();
+    if (!state.settings || !state.countries.length) {
+      await refreshCoreData();
+    }
     const s = state.settings;
     const net = state.network || {};
     const users = await api('/api/users').catch(() => []);

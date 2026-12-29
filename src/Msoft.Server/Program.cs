@@ -67,6 +67,7 @@ var store = new MsoftStore(dataDir, defaultSqlCs, defaultProvider);
 builder.Services.AddSingleton(store);
 
 var app = builder.Build();
+app.Lifetime.ApplicationStopping.Register(() => store.FlushSqlSync());
 
 app.UseCors();
 app.UseDefaultFiles();
@@ -180,25 +181,37 @@ app.Use(async (ctx, next) =>
 
 static User CurrentUser(HttpContext ctx) => (User)ctx.Items["User"]!;
 
-static List<string> GetLanIpAddresses()
+var lanIpCacheLock = new object();
+List<string>? cachedLanIps = null;
+DateTime cachedLanIpsUntilUtc = DateTime.MinValue;
+
+List<string> GetLanIpAddresses()
 {
-    var ips = new List<string>();
-    try
+    lock (lanIpCacheLock)
     {
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        if (cachedLanIps is not null && DateTime.UtcNow < cachedLanIpsUntilUtc)
+            return cachedLanIps;
+
+        var ips = new List<string>();
+        try
         {
-            if (ni.OperationalStatus != OperationalStatus.Up) continue;
-            if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
-                    ips.Add(ua.Address.ToString());
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
+                        ips.Add(ua.Address.ToString());
+                }
             }
         }
+        catch { }
+        if (ips.Count == 0) ips.Add("127.0.0.1");
+        cachedLanIps = ips;
+        cachedLanIpsUntilUtc = DateTime.UtcNow.AddSeconds(30);
+        return ips;
     }
-    catch { }
-    if (ips.Count == 0) ips.Add("127.0.0.1");
-    return ips;
 }
 
 // ==================== HEALTH & SERVER/CLIENT NETWORK INFO ====================
@@ -220,7 +233,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.3.3",
+        version = "1.3.4",
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
@@ -466,6 +479,7 @@ app.MapGet("/api/settings", () => Results.Ok(store.Read(s => s.Settings)));
 
 app.MapPut("/api/settings", (AppSettings updated) =>
 {
+    var prevCs = store.Read(s => (s.Settings.DatabaseProvider, s.Settings.SqlServerConnectionString));
     var saved = store.Write(s =>
     {
         updated.AppBrand = "msoft";
@@ -475,6 +489,11 @@ app.MapPut("/api/settings", (AppSettings updated) =>
         s.Settings = updated;
         return s.Settings;
     });
+    if (!string.Equals(prevCs.DatabaseProvider, saved.DatabaseProvider, StringComparison.OrdinalIgnoreCase)
+        || !string.Equals(prevCs.SqlServerConnectionString, saved.SqlServerConnectionString, StringComparison.Ordinal))
+    {
+        store.ResetSqlCircuitBreaker(triggerSync: true);
+    }
     return Results.Ok(saved);
 });
 
@@ -484,6 +503,8 @@ app.MapPost("/api/database/test-sqlserver", (TestSqlReq req) =>
         ? store.Read(s => s.Settings.SqlServerConnectionString)
         : req.ConnectionString;
     var res = SqlServerSyncProvider.TestConnection(cs);
+    if (res.Ok)
+        store.ResetSqlCircuitBreaker(triggerSync: true);
     return Results.Ok(res);
 });
 
@@ -843,8 +864,22 @@ app.MapPut("/api/menu/items/{id:int}", (int id, MenuItem req) =>
 
 app.MapDelete("/api/menu/items/{id:int}", (int id) =>
 {
-    store.Write(s => s.MenuItems.RemoveAll(m => m.Id == id));
-    return Results.Ok(new { ok = true });
+    var remaining = store.Write(s =>
+    {
+        s.MenuItems.RemoveAll(m => m.Id == id);
+        return s.MenuItems.Count;
+    });
+    return Results.Ok(new { ok = true, remaining });
+});
+
+app.MapPost("/api/menu/items/{id:int}/delete", (int id) =>
+{
+    var remaining = store.Write(s =>
+    {
+        s.MenuItems.RemoveAll(m => m.Id == id);
+        return s.MenuItems.Count;
+    });
+    return Results.Ok(new { ok = true, remaining });
 });
 
 app.MapPost("/api/menu/import-csv", async (HttpContext ctx) =>
@@ -1783,7 +1818,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.3 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.4 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 

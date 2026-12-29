@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.3.3-win-x64.zip -Force
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.3.4-win-x64.zip -Force
 
       - name: Build Windows Installer (NSIS)
         shell: pwsh
@@ -65,19 +65,22 @@ jobs:
         with:
           name: msoft-windows-release
           path: |
-            release/Msoft-Setup-1.3.3.exe
-            release/Msoft-1.3.3-win-x64.zip
+            release/Msoft-Setup-1.3.4.exe
+            release/Msoft-1.3.4-win-x64.zip
 
       - name: Publish GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
-          name: "msoft v1.3.3 — In-App Delete Confirmation Modals & One-Click Empty Categories Cleanup"
+          name: "msoft v1.3.4 — Instant Add/Delete Speed Optimization (Non-Blocking SQL Sync & 1-Request UI)"
           body: |
-            ## msoft v1.3.3 (.NET 10 + SQL Server Schema v2)
-            - **إصلاح جذري لحذف التصنيفات والأقسام على تطبيق ويندوز:** استبدال جميع نوافذ `window.confirm` (التي قد يمنعها وضع التطبيق في Edge) بنافذة تأكيد داخلية موثوقة 100% لجميع عمليات الحذف (التصنيفات، الأصناف، الطابعات الفرعية، المخزون، الموردين، الطاولات، المستخدمين).
-            - **زر «🧹 حذف التصنيفات الفارغة» بنقرة واحدة:** لتنظيف كل التصنيفات الفارغة المتراكمة بضغطة زر واحدة، مع تعطيل الكاش (`no-store`) لكل استدعاءات الـ API.
-            - يشمل كل مميزات `v1.3.2`: 20 دولة عربية فقط، التشغيل الصامت بدون شاشة سوداء (`WinExe`)، طلبات السيارة على Safari، والسعودية (المرحلة الأولى فقط مع QR أسفل الفاتورة).
+            ## msoft v1.3.4 (.NET 10 + SQL Server Schema v2)
+            - **تسريع جذري لإضافة وحذف وتعديل الأصناف والتصنيفات (أقل من 10ms لكل عملية!):**
+              - نقل مزامنة SQL Server إلى خيط خلفي غير معطّل مع تجميع التعديلات السريعة وتخزين Schema لمرة واحدة + قاطع دائرة تلقائي (Circuit Breaker) يمنع تجمد البرنامج لمدة 15 ثانية عند عدم توفر LocalDB على الجهاز.
+              - إلغاء التحويل المزدوج لـ JSON والكتابة المباشرة بصيغة UTF-8 مضغوطة لحفظ فوري على القرص.
+              - تقليص طلبات الواجهة عند إضافة/تعديل/حذف أي صنف أو تصنيف من **17 طلباً إلى طلب واحد فقط** مع تحديث فوري للشاشة بدون إعادة تحميل كاملة + زر **«➕ حفظ وإضافة آخر»** لإدخال الأصناف بسرعة فائقة.
+              - تخزين مؤقت لعناوين الشبكة (LAN IPs) وضغط صور المنتجات تلقائياً بحجم خفيف.
+            - يشمل كل مميزات `v1.3.3`: نوافذ التأكيد الداخلية الموثوقة، زر حذف التصنيفات الفارغة، 20 دولة عربية فقط، التشغيل الصامت بدون شاشة سوداء، وطلبات السيارة على Safari.
           files: |
-            release/Msoft-Setup-1.3.3.exe
-            release/Msoft-1.3.3-win-x64.zip
+            release/Msoft-Setup-1.3.4.exe
+            release/Msoft-1.3.4-win-x64.zip

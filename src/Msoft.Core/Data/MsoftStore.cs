@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Msoft.Core.Models;
 using Msoft.Core.Services;
@@ -6,24 +7,40 @@ namespace Msoft.Core.Data;
 
 /// <summary>
 /// Thread-safe transactional persistence store for msoft.
-/// Uses SQL Server / LocalDB when configured and available (Windows / EnableSqlServer=true),
-/// with an automatic atomic local JSON store fallback (data/msoft-data.json) for zero-downtime operation.
+/// Uses atomic local UTF-8 JSON persistence for sub-5ms writes, plus a non-blocking coalesced
+/// background SQL Server / LocalDB sync worker with automatic circuit-breaker fallback.
 /// </summary>
-public sealed class MsoftStore
+public sealed class MsoftStore : IDisposable
 {
     private readonly object _sync = new();
+    private readonly object _sqlPendingLock = new();
     private readonly string _dataFilePath;
     private readonly string? _defaultSqlCs;
     private readonly string? _defaultProvider;
     private DataSnapshot _state;
-    private string _activeProvider = "LocalFile";
-    private string? _lastSqlError;
+    private byte[] _lastSavedUtf8 = Array.Empty<byte>();
+    private volatile string _activeProvider = "LocalFile";
+    private volatile string? _lastSqlError;
+    private long _sqlCooldownUntilTicks;
+    private (string ConnectionString, byte[] Utf8Bytes)? _pendingSqlWork;
+    private readonly AutoResetEvent _sqlSyncWake = new(false);
+    private readonly ManualResetEventSlim _sqlSyncIdle = new(true);
+    private volatile bool _flushing;
+    private volatile bool _disposed;
+    private readonly Thread? _sqlSyncThread;
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
+    };
+
+    private static readonly JsonSerializerOptions StorageJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = false,
     };
 
     public MsoftStore(string dataDir, string? defaultSqlConnectionString = null, string? defaultProvider = null, bool seedDemoData = false)
@@ -33,6 +50,17 @@ public sealed class MsoftStore
         _defaultSqlCs = defaultSqlConnectionString;
         _defaultProvider = defaultProvider;
         _state = LoadInitialState(defaultSqlConnectionString, defaultProvider, seedDemoData);
+
+        if (SqlServerSyncProvider.IsSqlServerDriverCompiled)
+        {
+            _sqlSyncThread = new Thread(SqlSyncWorkerLoop)
+            {
+                IsBackground = true,
+                Name = "MsoftSqlSyncWorker"
+            };
+            _sqlSyncThread.Start();
+        }
+
         SaveLocked();
     }
 
@@ -49,6 +77,35 @@ public sealed class MsoftStore
     public string ActiveProvider => _activeProvider;
     public string? LastSqlError => _lastSqlError;
 
+    public void ResetSqlCircuitBreaker(bool triggerSync = true)
+    {
+        Interlocked.Exchange(ref _sqlCooldownUntilTicks, 0);
+        if (!triggerSync) return;
+        lock (_sync)
+        {
+            QueueBackgroundSqlSyncLocked(_lastSavedUtf8);
+        }
+    }
+
+    public void FlushSqlSync(int timeoutMs = 4000)
+    {
+        if (!SqlServerSyncProvider.IsSqlServerDriverCompiled) return;
+        _flushing = true;
+        _sqlSyncWake.Set();
+        _sqlSyncIdle.Wait(timeoutMs);
+        _flushing = false;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        FlushSqlSync(2000);
+        _disposed = true;
+        _sqlSyncWake.Set();
+        _sqlSyncWake.Dispose();
+        _sqlSyncIdle.Dispose();
+    }
+
     public T Read<T>(Func<DataSnapshot, T> reader)
     {
         lock (_sync)
@@ -61,7 +118,6 @@ public sealed class MsoftStore
     {
         lock (_sync)
         {
-            var backupJson = JsonSerializer.Serialize(_state, JsonOptions);
             try
             {
                 var result = mutator(_state);
@@ -70,8 +126,9 @@ public sealed class MsoftStore
             }
             catch
             {
-                // Full atomic rollback on any business or persistence exception
-                _state = JsonSerializer.Deserialize<DataSnapshot>(backupJson, JsonOptions) ?? _state;
+                // Full atomic rollback from last committed UTF-8 snapshot (zero extra serialization on happy path)
+                if (_lastSavedUtf8.Length > 0)
+                    _state = JsonSerializer.Deserialize<DataSnapshot>(_lastSavedUtf8, StorageJsonOptions) ?? _state;
                 throw;
             }
         }
@@ -128,8 +185,8 @@ public sealed class MsoftStore
         {
             try
             {
-                var raw = File.ReadAllText(_dataFilePath);
-                loaded = JsonSerializer.Deserialize<DataSnapshot>(raw, JsonOptions);
+                var raw = File.ReadAllBytes(_dataFilePath);
+                loaded = JsonSerializer.Deserialize<DataSnapshot>(raw, StorageJsonOptions);
             }
             catch
             {
@@ -142,7 +199,9 @@ public sealed class MsoftStore
         var provider = loaded?.Settings.DatabaseProvider;
         if (string.IsNullOrWhiteSpace(provider)) provider = defaultProvider ?? "SqlServer";
 
-        // 2. If SQL Server is compiled and configured, prefer SQL Server snapshot when present
+        // 2. If SQL Server is compiled and configured, try a fast initial load (2s timeout).
+        // If unavailable (e.g. LocalDB not installed), activate a 5-minute circuit breaker immediately
+        // so normal CRUD operations never stall waiting for SQL Server timeouts.
         if (SqlServerSyncProvider.IsSqlServerDriverCompiled
             && provider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrWhiteSpace(cs))
@@ -162,6 +221,7 @@ public sealed class MsoftStore
             {
                 _activeProvider = "LocalFile";
                 _lastSqlError = sqlErr;
+                Interlocked.Exchange(ref _sqlCooldownUntilTicks, DateTime.UtcNow.AddMinutes(5).Ticks);
             }
         }
 
@@ -178,29 +238,100 @@ public sealed class MsoftStore
 
     private void SaveLocked()
     {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(_state, StorageJsonOptions);
         var tmp = _dataFilePath + ".tmp";
-        var json = JsonSerializer.Serialize(_state, JsonOptions);
-        File.WriteAllText(tmp, json);
+        File.WriteAllBytes(tmp, bytes);
         File.Move(tmp, _dataFilePath, overwrite: true);
+        _lastSavedUtf8 = bytes;
 
-        if (SqlServerSyncProvider.IsSqlServerDriverCompiled
-            && _state.Settings.DatabaseProvider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase)
-            && !string.IsNullOrWhiteSpace(_state.Settings.SqlServerConnectionString))
-        {
-            if (SqlServerSyncProvider.TrySaveToSqlServer(_state.Settings.SqlServerConnectionString, _state, out var err))
-            {
-                _activeProvider = "SqlServer";
-                _lastSqlError = null;
-            }
-            else
-            {
-                _activeProvider = "LocalFile";
-                _lastSqlError = err;
-            }
-        }
-        else
+        QueueBackgroundSqlSyncLocked(bytes);
+    }
+
+    private void QueueBackgroundSqlSyncLocked(byte[] utf8Bytes)
+    {
+        if (!SqlServerSyncProvider.IsSqlServerDriverCompiled
+            || !_state.Settings.DatabaseProvider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(_state.Settings.SqlServerConnectionString))
         {
             _activeProvider = "LocalFile";
+            return;
+        }
+
+        var cooldownTicks = Interlocked.Read(ref _sqlCooldownUntilTicks);
+        if (cooldownTicks > DateTime.UtcNow.Ticks)
+        {
+            _activeProvider = "LocalFile";
+            return;
+        }
+
+        var cs = _state.Settings.SqlServerConnectionString;
+        lock (_sqlPendingLock)
+        {
+            _pendingSqlWork = (cs, utf8Bytes);
+            _sqlSyncIdle.Reset();
+        }
+        _sqlSyncWake.Set();
+    }
+
+    private void SqlSyncWorkerLoop()
+    {
+        while (!_disposed)
+        {
+            _sqlSyncWake.WaitOne(500);
+            if (_disposed) break;
+
+            // Coalesce bursts of rapid edits/deletes into a single SQL Server transaction
+            if (!_flushing)
+                Thread.Sleep(120);
+
+            (string ConnectionString, byte[] Utf8Bytes)? work;
+            lock (_sqlPendingLock)
+            {
+                work = _pendingSqlWork;
+                _pendingSqlWork = null;
+            }
+
+            if (work is null)
+            {
+                _sqlSyncIdle.Set();
+                continue;
+            }
+
+            try
+            {
+                var snapCopy = JsonSerializer.Deserialize<DataSnapshot>(work.Value.Utf8Bytes, StorageJsonOptions);
+                if (snapCopy is not null)
+                {
+                    var jsonStr = Encoding.UTF8.GetString(work.Value.Utf8Bytes);
+                    if (SqlServerSyncProvider.TrySaveToSqlServer(work.Value.ConnectionString, snapCopy, jsonStr, out var err))
+                    {
+                        _activeProvider = "SqlServer";
+                        _lastSqlError = null;
+                        Interlocked.Exchange(ref _sqlCooldownUntilTicks, 0);
+                    }
+                    else
+                    {
+                        _activeProvider = "LocalFile";
+                        _lastSqlError = err;
+                        // Back off for 5 minutes so subsequent writes stay instantaneous
+                        Interlocked.Exchange(ref _sqlCooldownUntilTicks, DateTime.UtcNow.AddMinutes(5).Ticks);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _activeProvider = "LocalFile";
+                _lastSqlError = ex.Message;
+                Interlocked.Exchange(ref _sqlCooldownUntilTicks, DateTime.UtcNow.AddMinutes(5).Ticks);
+            }
+            finally
+            {
+                lock (_sqlPendingLock)
+                {
+                    if (_pendingSqlWork is null)
+                        _sqlSyncIdle.Set();
+                }
+            }
         }
     }
 

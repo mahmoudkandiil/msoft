@@ -197,7 +197,14 @@
     state.currentShift = shiftRes.shift || null;
   }
 
-  function resizeImageFile(file, maxSize = 320) {
+  async function refreshMenuData() {
+    const menu = await api('/api/menu');
+    state.categories = menu.categories || [];
+    state.items = menu.items || [];
+    return menu;
+  }
+
+  function resizeImageFile(file, maxSize = 320, forceJpeg = false) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('تعذر قراءة الصورة / Failed to read image'));
@@ -216,8 +223,8 @@
           canvas.height = Math.max(1, h);
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const isPng = file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
-          resolve(canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.84));
+          const isPng = !forceJpeg && (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png'));
+          resolve(canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.78));
         };
         img.src = reader.result;
       };
@@ -671,6 +678,7 @@
     closeModal,
     confirmDialog,
     refreshCoreData,
+    refreshMenuData,
     render,
     showReceiptModal,
     init,
