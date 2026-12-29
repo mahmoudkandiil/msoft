@@ -156,7 +156,6 @@
 
       // Settings
       settingsTitle: '⚙️ إعدادات نظام msoft (.NET 10)',
-      zatcaRemovedBadge: 'السعودية: متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية',
       stabCountries: '🌍 الدول وقوانين الفاتورة والضرائب',
       stabPrinters: '🖨️ الطابعات الفرعية',
       stabNetwork: '🌐 السيرفر والكلاينت و SQL Server',
@@ -335,7 +334,6 @@
 
       // Settings
       settingsTitle: '⚙️ msoft (.NET 10) System Settings',
-      zatcaRemovedBadge: 'Saudi Arabia: Phase 1 Compliant Only (Not Phase 2)',
       stabCountries: '🌍 Countries, Legal Invoices & Tax',
       stabPrinters: '🖨️ Sub-Printers',
       stabNetwork: '🌐 Server/Client & SQL Server',

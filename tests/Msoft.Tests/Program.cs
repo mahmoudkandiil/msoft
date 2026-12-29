@@ -300,9 +300,10 @@ try
     Assert(store.Read(s => s.Settings.InvoiceTemplateStyle == "zatca_p1" && s.Settings.EnableZatcaPhase1Qr),
         "Switching back to Saudi Arabia restores ZATCA Phase 1 QR Simplified Tax Invoice");
 
-    // 15. Saudi Arabia Exact Phase 1 Only Wording & Car Orders (Safari LAN) + Simultaneous Dual Print Queue + Schema v2 DB Audit
-    Assert(saProfile.TaxAuthorityAr.Contains("متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية"),
-        "Saudi Arabia uses exact 'متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية' wording");
+    // 15. Saudi Arabia Clean Wording (no Phase 1/Phase 2 disclaimer inside app) & Car Orders + Dual Print Queue + Schema v2 DB Audit
+    Assert(!saProfile.TaxAuthorityAr.Contains("المرحلة") && !saProfile.LegalNoticeAr.Contains("المرحلة")
+        && !saProfile.TaxAuthorityEn.Contains("Phase") && !saProfile.LegalNoticeEn.Contains("Phase"),
+        "Saudi Arabia profile inside app does not display Phase 1 / Phase 2 disclaimer text");
 
     Assert(schemaSql.Contains("dbo.PrintJobs") && schemaSql.Contains("dbo.KitchenPrinters") && schemaSql.Contains("dbo.MenuItems")
         && schemaSql.Contains("CarPlate") && schemaSql.Contains("COL_LENGTH"),

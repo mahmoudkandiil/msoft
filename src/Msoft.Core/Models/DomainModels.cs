@@ -77,10 +77,10 @@ public sealed class AppSettings
     public string TaxIdHint { get; set; } = "15 digits (3xxxxxxxxxxxxx3)";
     public string RegistryLabelAr { get; set; } = "السجل التجاري";
     public string RegistryLabelEn { get; set; } = "CR Number";
-    public string TaxAuthorityAr { get; set; } = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
-    public string TaxAuthorityEn { get; set; } = "Phase 1 Compliant Only (Not Phase 2)";
-    public string LegalNoticeAr { get; set; } = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
-    public string LegalNoticeEn { get; set; } = "ZATCA Phase 1 Compliant Only (Not Phase 2)";
+    public string TaxAuthorityAr { get; set; } = "هيئة الزكاة والضريبة والجمارك";
+    public string TaxAuthorityEn { get; set; } = "Zakat, Tax and Customs Authority";
+    public string LegalNoticeAr { get; set; } = "فاتورة ضريبية مبسطة — المملكة العربية السعودية";
+    public string LegalNoticeEn { get; set; } = "Simplified Tax Invoice — Kingdom of Saudi Arabia";
     public bool ShowTaxBreakdownTable { get; set; } = true;
     public bool SplitGstCgstSgst { get; set; } = false;
 

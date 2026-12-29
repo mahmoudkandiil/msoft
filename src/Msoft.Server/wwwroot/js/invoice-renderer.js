@@ -195,7 +195,7 @@
         ${showZatcaQr ? `
           <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #999;text-align:center">
             ${renderVisualQrSvg(order.zatcaPhase1QrTlv)}
-            <div style="font-size:0.7rem;font-weight:800;color:#15803d;margin-top:4px">${dual('باركود الزكاة — المرحلة الأولى (غير متوافق مع المرحلة الثانية)', 'ZATCA Phase 1 QR (Not Phase 2)', invLang)}</div>
+            <div style="font-size:0.7rem;font-weight:700;color:#334155;margin-top:4px">${dual('رمز الاستجابة السريعة (QR)', 'QR Code', invLang)}</div>
           </div>` : ''}
       </div>`;
   }

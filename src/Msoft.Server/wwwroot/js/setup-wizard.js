@@ -38,7 +38,7 @@
       currencySymbolAr: 'ر.س', currencyCode: 'SAR', taxRate: 15, taxInclusiveDefault: true,
       taxIdLabelAr: 'الرقم الضريبي', taxIdLabelEn: 'VAT Number', taxIdHint: '15 digits',
       registryLabelAr: 'السجل التجاري', registryLabelEn: 'CR Number',
-      taxAuthorityAr: 'متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية', taxAuthorityEn: 'Phase 1 Compliant Only (Not Phase 2)',
+      taxAuthorityAr: 'هيئة الزكاة والضريبة والجمارك', taxAuthorityEn: 'Zakat, Tax and Customs Authority',
       invoiceLanguageDefault: 'bilingual', enableZatcaPhase1Qr: true
     };
   }

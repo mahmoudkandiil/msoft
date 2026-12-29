@@ -23,10 +23,10 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "الرقم الضريبي", TaxIdLabelEn = "VAT Number", TaxIdHint = "15 digits (3xxxxxxxxxxxxx3)",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR Number",
-            TaxAuthorityAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية",
-            TaxAuthorityEn = "Phase 1 Compliant Only (Not Phase 2)",
-            LegalNoticeAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية",
-            LegalNoticeEn = "ZATCA Phase 1 Compliant Only (Not Phase 2)",
+            TaxAuthorityAr = "هيئة الزكاة والضريبة والجمارك",
+            TaxAuthorityEn = "Zakat, Tax and Customs Authority",
+            LegalNoticeAr = "فاتورة ضريبية مبسطة — المملكة العربية السعودية",
+            LegalNoticeEn = "Simplified Tax Invoice — Kingdom of Saudi Arabia",
             ShowTaxBreakdownTable = true
         },
         new()

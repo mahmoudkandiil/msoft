@@ -403,10 +403,10 @@ public sealed class MsoftStore : IDisposable
 
         if (s.Settings.CountryCode.Equals("SA", StringComparison.OrdinalIgnoreCase))
         {
-            s.Settings.TaxAuthorityAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
-            s.Settings.TaxAuthorityEn = "Phase 1 Compliant Only (Not Phase 2)";
-            s.Settings.LegalNoticeAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
-            s.Settings.LegalNoticeEn = "ZATCA Phase 1 Compliant Only (Not Phase 2)";
+            s.Settings.TaxAuthorityAr = "هيئة الزكاة والضريبة والجمارك";
+            s.Settings.TaxAuthorityEn = "Zakat, Tax and Customs Authority";
+            s.Settings.LegalNoticeAr = "فاتورة ضريبية مبسطة — المملكة العربية السعودية";
+            s.Settings.LegalNoticeEn = "Simplified Tax Invoice — Kingdom of Saudi Arabia";
         }
         else if (string.IsNullOrWhiteSpace(s.Settings.TaxAuthorityAr))
         {

@@ -71,7 +71,6 @@
       <div class="card">
         <div class="card-header">
           <div class="card-title">${esc(t('settingsTitle'))}</div>
-          <span class="badge badge-success">${esc(t('zatcaRemovedBadge'))}</span>
         </div>
 
         <div class="tabs">
@@ -92,7 +91,7 @@
 
     const body = document.getElementById('settings-body');
 
-    // ==================== TAB 1: 42 COUNTRIES & LIVE COUNTRY LEGAL INVOICE COMPLIANCE ====================
+    // ==================== TAB 1: 20 ARAB COUNTRIES & LIVE COUNTRY LEGAL INVOICE COMPLIANCE ====================
     if (settingsTab === 'countries') {
       const filteredCountries = state.countries.filter(c => {
         if (countryRegionFilter !== 'all' && c.region !== countryRegionFilter) return false;
@@ -144,7 +143,7 @@
             </div>
             <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:700;font-size:0.86rem">
               <input type="checkbox" id="chk-zatca-p1" ${s.enableZatcaPhase1Qr ? 'checked' : ''} />
-              ${state.lang === 'en' ? 'ZATCA Phase 1 QR at bottom of invoice (Phase 1 Compliant Only — Not Phase 2)' : 'باركود الزكاة أسفل الفاتورة — متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية'}
+              ${state.lang === 'en' ? 'Show ZATCA QR code at bottom of invoice' : 'إظهار باركود الزكاة (QR) أسفل الفاتورة'}
             </label>
             <button class="btn btn-success" id="btn-save-tax-settings" style="width:100%">${esc(t('saveTaxBtn'))}</button>
           </div>

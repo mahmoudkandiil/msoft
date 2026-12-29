@@ -3,8 +3,8 @@
 
 !include "MUI2.nsh"
 
-Name "msoft v1.3.4 — نظام إدارة ومحاسبة المطاعم (.NET 10)"
-OutFile "..\release\Msoft-Setup-1.3.4.exe"
+Name "msoft v1.3.5 — نظام إدارة ومحاسبة المطاعم (.NET 10)"
+OutFile "..\release\Msoft-Setup-1.3.5.exe"
 InstallDir "$LOCALAPPDATA\msoft"
 RequestExecutionLevel user
 Unicode True
