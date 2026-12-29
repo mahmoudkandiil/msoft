@@ -528,10 +528,17 @@
       };
     });
     host.querySelectorAll('[data-del-table]').forEach(b => {
-      b.onclick = async () => {
-        if (!window.confirm(state.lang === 'en' ? 'Delete this table?' : 'هل تريد حذف هذه الطاولة؟')) return;
-        try { await api(`/api/tables/${b.dataset.delTable}`, { method: 'DELETE' }); await refreshCoreData(); toast('✓', 'success'); render(); }
-        catch (e) { toast(e.message, 'error'); }
+      b.onclick = () => {
+        window.MsoftApp.confirmDialog(
+          state.lang === 'en' ? 'Delete Table' : 'حذف الطاولة',
+          state.lang === 'en' ? 'Are you sure you want to delete this dining table?' : 'هل تريد حذف هذه الطاولة؟',
+          async () => {
+            await api(`/api/tables/${b.dataset.delTable}`, { method: 'DELETE' });
+            await refreshCoreData();
+            toast(state.lang === 'en' ? 'Table deleted' : 'تم حذف الطاولة', 'success');
+            render();
+          }
+        );
       };
     });
   };

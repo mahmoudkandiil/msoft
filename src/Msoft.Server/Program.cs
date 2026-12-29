@@ -125,6 +125,9 @@ app.Use(async (ctx, next) =>
         return;
     }
 
+    ctx.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+    ctx.Response.Headers.Pragma = "no-cache";
+
     var isPublic =
         path.Equals("/api/health", StringComparison.OrdinalIgnoreCase) ||
         path.Equals("/api/network-info", StringComparison.OrdinalIgnoreCase) ||
@@ -217,7 +220,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.3.2",
+        version = "1.3.3",
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
@@ -749,14 +752,50 @@ app.MapPut("/api/menu/categories/{id:int}", (int id, MenuCategory req) =>
 
 app.MapDelete("/api/menu/categories/{id:int}", (int id) =>
 {
-    store.Write(s =>
+    var remaining = store.Write(s =>
     {
         s.Categories.RemoveAll(c => c.Id == id);
         // Cleanly unassign items that referenced the deleted category instead of leaving stale IDs
         foreach (var item in s.MenuItems.Where(m => m.CategoryId == id))
             item.CategoryId = 0;
+        return s.Categories.Count;
     });
-    return Results.Ok(new { ok = true });
+    return Results.Ok(new { ok = true, remaining });
+});
+
+app.MapPost("/api/menu/categories/{id:int}/delete", (int id) =>
+{
+    var remaining = store.Write(s =>
+    {
+        s.Categories.RemoveAll(c => c.Id == id);
+        foreach (var item in s.MenuItems.Where(m => m.CategoryId == id))
+            item.CategoryId = 0;
+        return s.Categories.Count;
+    });
+    return Results.Ok(new { ok = true, remaining });
+});
+
+app.MapDelete("/api/menu/categories", () =>
+{
+    var removed = store.Write(s =>
+    {
+        var cnt = s.Categories.Count;
+        s.Categories.Clear();
+        foreach (var item in s.MenuItems)
+            item.CategoryId = 0;
+        return cnt;
+    });
+    return Results.Ok(new { ok = true, removed });
+});
+
+app.MapPost("/api/menu/categories/clear-empty", () =>
+{
+    var removed = store.Write(s =>
+    {
+        var usedIds = s.MenuItems.Select(m => m.CategoryId).ToHashSet();
+        return s.Categories.RemoveAll(c => !usedIds.Contains(c.Id));
+    });
+    return Results.Ok(new { ok = true, removed });
 });
 
 app.MapPost("/api/menu/items", (MenuItem req) =>
@@ -1744,7 +1783,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.2 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.3 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 

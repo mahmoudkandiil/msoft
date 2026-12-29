@@ -42,12 +42,16 @@
   }
 
   async function api(path, options = {}) {
-    const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+    const headers = Object.assign({}, options.headers || {});
+    if (options.body !== undefined && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
     if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
 
     const res = await fetch(`${getApiBase()}${path}`, {
       method: options.method || 'GET',
       headers,
+      cache: 'no-store',
       body: options.body !== undefined ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
     });
 
@@ -133,6 +137,33 @@
   function closeModal() {
     const root = document.getElementById('modal-root');
     if (root) root.innerHTML = '';
+  }
+
+  function confirmDialog(title, message, onConfirm, confirmLabel = null) {
+    const okTxt = confirmLabel || (state.lang === 'en' ? 'Confirm Delete' : 'تأكيد الحذف');
+    const cancelTxt = state.lang === 'en' ? 'Cancel' : 'إلغاء';
+    openModal(title, `
+      <p style="margin-bottom:16px;font-size:0.95rem;line-height:1.6">${esc(message)}</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn" id="msoft-confirm-cancel">${esc(cancelTxt)}</button>
+        <button type="button" class="btn btn-danger" id="msoft-confirm-ok">${esc(okTxt)}</button>
+      </div>`);
+    document.getElementById('msoft-confirm-cancel').onclick = closeModal;
+    let busy = false;
+    document.getElementById('msoft-confirm-ok').onclick = async () => {
+      if (busy) return;
+      busy = true;
+      const btn = document.getElementById('msoft-confirm-ok');
+      if (btn) btn.disabled = true;
+      try {
+        await onConfirm();
+        closeModal();
+      } catch (e) {
+        toast(e?.message || 'Error', 'error');
+        busy = false;
+        if (btn) btn.disabled = false;
+      }
+    };
   }
 
   function applyThemeAndLang() {
@@ -638,6 +669,7 @@
     resizeImageFile,
     openModal,
     closeModal,
+    confirmDialog,
     refreshCoreData,
     render,
     showReceiptModal,

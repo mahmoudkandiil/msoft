@@ -1,7 +1,7 @@
 // msoft (.NET 10) Settings: 42 Arab & World Countries + Live Legal Invoice Compliance Engine,
 // Full Arabic/English UI, Unlimited Custom Sub-Printers, Server/Client LAN Mode & SQL Server/LocalDB
 (function () {
-  const { state, t, pick, api, toast, esc, openModal, closeModal, refreshCoreData, render } = window.MsoftApp;
+  const { state, t, pick, api, toast, esc, openModal, closeModal, confirmDialog, refreshCoreData, render } = window.MsoftApp;
 
   let settingsTab = 'countries';
   let countryRegionFilter = 'all';
@@ -352,10 +352,17 @@
         } catch (e) { toast(e.message, 'error'); }
       };
       body.querySelectorAll('[data-del-pr]').forEach(b => {
-        b.onclick = async () => {
-          if (!window.confirm(state.lang === 'en' ? 'Delete this sub-printer?' : 'هل تريد حذف هذه الطابعة الفرعية؟')) return;
-          try { await api(`/api/kitchen-printers/${b.dataset.delPr}`, { method: 'DELETE' }); await refreshCoreData(); toast('✓', 'success'); render(); }
-          catch (e) { toast(e.message, 'error'); }
+        b.onclick = () => {
+          confirmDialog(
+            state.lang === 'en' ? 'Delete Sub-Printer' : 'حذف الطابعة الفرعية',
+            state.lang === 'en' ? 'Are you sure you want to delete this kitchen sub-printer?' : 'هل تريد حذف هذه الطابعة الفرعية؟',
+            async () => {
+              await api(`/api/kitchen-printers/${b.dataset.delPr}`, { method: 'DELETE' });
+              await refreshCoreData();
+              toast(state.lang === 'en' ? 'Sub-printer deleted' : 'تم حذف الطابعة الفرعية', 'success');
+              render();
+            }
+          );
         };
       });
       body.querySelectorAll('[data-assign-cat]').forEach(sel => {
@@ -480,17 +487,21 @@
           toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
-      document.getElementById('inp-restore-backup')?.addEventListener('change', async (e) => {
+      document.getElementById('inp-restore-backup')?.addEventListener('change', (e) => {
         const f = e.target.files?.[0];
         if (!f) return;
-        if (!window.confirm(state.lang === 'en' ? 'Restore this backup JSON? Current data will be replaced.' : 'هل تريد استعادة هذه النسخة الاحتياطية؟ سيتم استبدال البيانات الحالية.')) return;
-        try {
-          const json = await f.text();
-          await api('/api/backup/restore', { method: 'POST', body: json });
-          await refreshCoreData();
-          toast(state.lang === 'en' ? 'Backup restored successfully!' : 'تمت استعادة النسخة الاحتياطية بنجاح!', 'success');
-          render();
-        } catch (err) { toast(err.message, 'error'); }
+        confirmDialog(
+          state.lang === 'en' ? 'Restore Backup' : 'استعادة نسخة احتياطية',
+          state.lang === 'en' ? 'Restore this backup JSON? Current data will be replaced.' : 'هل تريد استعادة هذه النسخة الاحتياطية؟ سيتم استبدال البيانات الحالية.',
+          async () => {
+            const json = await f.text();
+            await api('/api/backup/restore', { method: 'POST', body: json });
+            await refreshCoreData();
+            toast(state.lang === 'en' ? 'Backup restored successfully!' : 'تمت استعادة النسخة الاحتياطية بنجاح!', 'success');
+            render();
+          },
+          state.lang === 'en' ? 'Restore Now' : 'استعادة الآن'
+        );
       });
     }
 
@@ -598,19 +609,23 @@
               receiptFooterEn: document.getElementById('bs-foot-en').value,
             })
           });
-          toast('✓', 'success'); render();
+          toast(state.lang === 'en' ? 'Business profile saved!' : 'تم حفظ بيانات المنشأة بنجاح!', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
 
-      document.getElementById('btn-factory-reset').onclick = async () => {
-        if (!window.confirm(state.lang === 'en' ? 'Erase all data and restart First-Run Setup Wizard?' : 'هل أنت متأكد من مسح كل البيانات وإعادة تشغيل شاشة إعداد أول مرة؟')) return;
-        try {
-          await api('/api/setup/factory-reset', { method: 'POST' });
-          localStorage.removeItem('msoft_token');
-          state.token = '';
-          state.user = null;
-          window.MsoftApp.init();
-        } catch (e) { toast(e.message, 'error'); }
+      document.getElementById('btn-factory-reset').onclick = () => {
+        confirmDialog(
+          state.lang === 'en' ? 'Factory Reset' : 'إعادة ضبط المصنع',
+          state.lang === 'en' ? 'Erase all data and restart the First-Run Setup Wizard?' : 'هل أنت متأكد من مسح كل البيانات وإعادة تشغيل شاشة إعداد أول مرة؟',
+          async () => {
+            await api('/api/setup/factory-reset', { method: 'POST' });
+            localStorage.removeItem('msoft_token');
+            state.token = '';
+            state.user = null;
+            window.MsoftApp.init();
+          },
+          state.lang === 'en' ? 'Yes, Reset All' : 'نعم، مسح وإعادة البدء'
+        );
       };
 
       const openUserEditor = (existing = null) => {
@@ -646,10 +661,16 @@
         };
       });
       body.querySelectorAll('[data-del-user]').forEach(b => {
-        b.onclick = async () => {
-          if (!window.confirm(state.lang === 'en' ? 'Delete this user?' : 'حذف هذا المستخدم؟')) return;
-          try { await api(`/api/users/${b.dataset.delUser}`, { method: 'DELETE' }); toast('✓', 'success'); render(); }
-          catch (e) { toast(e.message, 'error'); }
+        b.onclick = () => {
+          confirmDialog(
+            state.lang === 'en' ? 'Delete User' : 'حذف المستخدم',
+            state.lang === 'en' ? 'Are you sure you want to delete this user?' : 'هل تريد حذف هذا المستخدم؟',
+            async () => {
+              await api(`/api/users/${b.dataset.delUser}`, { method: 'DELETE' });
+              toast(state.lang === 'en' ? 'User deleted' : 'تم حذف المستخدم', 'success');
+              render();
+            }
+          );
         };
       });
     }

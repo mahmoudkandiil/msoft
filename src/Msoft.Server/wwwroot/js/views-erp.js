@@ -1,6 +1,6 @@
 // msoft (.NET 10) ERP, Accounting, Shifts, Inventory, Purchases, Expenses, Customers, Branches & HR Views (100% Bilingual AR/EN)
 (function () {
-  const { state, t, pick, api, toast, esc, fmt, openModal, closeModal, refreshCoreData, render } = window.MsoftApp;
+  const { state, t, pick, api, toast, esc, fmt, openModal, closeModal, confirmDialog, refreshCoreData, render } = window.MsoftApp;
   const isEn = () => state.lang === 'en';
   const bi = (ar, en) => isEn() ? en : ar;
 
@@ -129,7 +129,10 @@
       <div class="card" style="margin-bottom:16px">
         <div class="card-header">
           <div class="card-title">📂 ${bi('التصنيفات', 'Categories')} (${state.categories.length})</div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-add-cat">➕ ${bi('إضافة تصنيف جديد', 'Add Category')}</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${state.categories.length > 0 ? `<button type="button" class="btn btn-sm" id="btn-clear-empty-cats">🧹 ${bi('حذف التصنيفات الفارغة', 'Clear Empty')}</button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-cat">➕ ${bi('إضافة تصنيف جديد', 'Add Category')}</button>
+          </div>
         </div>
 
         ${state.categories.length === 0 ? `
@@ -284,19 +287,37 @@
       };
     });
 
+    document.getElementById('btn-clear-empty-cats')?.addEventListener('click', () => {
+      confirmDialog(
+        bi('حذف التصنيفات الفارغة', 'Clear Empty Categories'),
+        bi('سيتم حذف جميع التصنيفات التي لا تحتوي على أصناف فقط. هل تريد المتابعة؟', 'Delete all categories that have 0 items?'),
+        async () => {
+          const res = await api('/api/menu/categories/clear-empty', { method: 'POST', body: {} });
+          state.posCategoryId = 'all';
+          menuFilterCatId = 'all';
+          await refreshCoreData();
+          toast(bi(`تم حذف ${res.removed || 0} تصنيف فارغ بنجاح`, `Removed ${res.removed || 0} empty categories`), 'success');
+          render();
+        }
+      );
+    });
+
     host.querySelectorAll('[data-del-cat]').forEach(b => {
-      b.onclick = async () => {
+      b.onclick = () => {
         const id = Number(b.dataset.delCat);
         const cat = state.categories.find(c => c.id === id);
-        if (!window.confirm(bi(`هل تريد حذف التصنيف «${cat?.nameAr || ''}»؟ (ستبقى الأصناف محفوظة تحت عام)`, `Delete category "${cat?.nameEn || cat?.nameAr || ''}"? (Items will remain under General)`))) return;
-        try {
-          await api(`/api/menu/categories/${id}`, { method: 'DELETE' });
-          if (String(state.posCategoryId) === String(id)) state.posCategoryId = 'all';
-          if (String(menuFilterCatId) === String(id)) menuFilterCatId = 'all';
-          await refreshCoreData();
-          toast(bi('تم حذف التصنيف', 'Category deleted'), 'success');
-          render();
-        } catch (e) { toast(e.message, 'error'); }
+        confirmDialog(
+          bi('حذف التصنيف', 'Delete Category'),
+          bi(`هل تريد حذف التصنيف «${cat?.nameAr || ''}»؟ (ستبقى الأصناف محفوظة تحت عام)`, `Delete category "${cat?.nameEn || cat?.nameAr || ''}"? (Items will remain under General)`),
+          async () => {
+            await api(`/api/menu/categories/${id}/delete`, { method: 'POST', body: {} });
+            if (String(state.posCategoryId) === String(id)) state.posCategoryId = 'all';
+            if (String(menuFilterCatId) === String(id)) menuFilterCatId = 'all';
+            await refreshCoreData();
+            toast(bi('تم حذف التصنيف بنجاح!', 'Category deleted!'), 'success');
+            render();
+          }
+        );
       };
     });
 
@@ -425,14 +446,17 @@
       };
     });
     host.querySelectorAll('[data-del-item]').forEach(b => {
-      b.onclick = async () => {
-        if (!window.confirm(bi('هل تريد حذف هذا الصنف؟', 'Delete this item?'))) return;
-        try {
-          await api(`/api/menu/items/${b.dataset.delItem}`, { method: 'DELETE' });
-          await refreshCoreData();
-          toast(bi('تم حذف الصنف', 'Item deleted'), 'success');
-          render();
-        } catch (e) { toast(e.message, 'error'); }
+      b.onclick = () => {
+        confirmDialog(
+          bi('حذف الصنف', 'Delete Item'),
+          bi('هل تريد حذف هذا الصنف من القائمة؟', 'Are you sure you want to delete this item?'),
+          async () => {
+            await api(`/api/menu/items/${b.dataset.delItem}`, { method: 'DELETE' });
+            await refreshCoreData();
+            toast(bi('تم حذف الصنف بنجاح', 'Item deleted'), 'success');
+            render();
+          }
+        );
       };
     });
   };
@@ -492,7 +516,7 @@
           };
           if (existing) await api(`/api/inventory/${existing.id}`, { method: 'PUT', body: payload });
           else await api('/api/inventory', { method: 'POST', body: payload });
-          closeModal(); toast('✓', 'success'); render();
+          closeModal(); toast(bi('تم حفظ المادة المخزنية', 'Ingredient saved'), 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
     };
@@ -505,17 +529,23 @@
       };
     });
     host.querySelectorAll('[data-del-inv]').forEach(b => {
-      b.onclick = async () => {
-        if (!window.confirm(bi('حذف هذه المادة من المخزون؟', 'Delete this ingredient?'))) return;
-        try { await api(`/api/inventory/${b.dataset.delInv}`, { method: 'DELETE' }); toast('✓', 'success'); render(); }
-        catch (e) { toast(e.message, 'error'); }
+      b.onclick = () => {
+        confirmDialog(
+          bi('حذف مادة مخزنية', 'Delete Ingredient'),
+          bi('هل تريد حذف هذه المادة من المخزون؟', 'Are you sure you want to delete this ingredient?'),
+          async () => {
+            await api(`/api/inventory/${b.dataset.delInv}`, { method: 'DELETE' });
+            toast(bi('تم حذف المادة المخزنية', 'Ingredient deleted'), 'success');
+            render();
+          }
+        );
       };
     });
     host.querySelectorAll('[data-waste]').forEach(b => {
       b.onclick = async () => {
         try {
           await api('/api/inventory/waste', { method: 'POST', body: { inventoryItemId: Number(b.dataset.waste), quantity: 1, reason: 'Kitchen waste' } });
-          toast('✓', 'success'); render();
+          toast(bi('تم تسجيل الهدر', 'Waste logged'), 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
     });
@@ -568,16 +598,22 @@
         if (!name) return toast(bi('أدخل اسم المورد', 'Enter supplier name'), 'error');
         try {
           await api('/api/suppliers', { method: 'POST', body: { nameAr: name, nameEn: name, phone: document.getElementById('sup-phone').value.trim() } });
-          closeModal(); toast('✓', 'success'); render();
+          closeModal(); toast(bi('تم إضافة المورد بنجاح!', 'Supplier added!'), 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
     };
 
     host.querySelectorAll('[data-del-sup]').forEach(b => {
-      b.onclick = async () => {
-        if (!window.confirm(bi('حذف هذا المورد؟', 'Delete this supplier?'))) return;
-        try { await api(`/api/suppliers/${b.dataset.delSup}`, { method: 'DELETE' }); toast('✓', 'success'); render(); }
-        catch (e) { toast(e.message, 'error'); }
+      b.onclick = () => {
+        confirmDialog(
+          bi('حذف المورد', 'Delete Supplier'),
+          bi('هل تريد حذف هذا المورد؟', 'Are you sure you want to delete this supplier?'),
+          async () => {
+            await api(`/api/suppliers/${b.dataset.delSup}`, { method: 'DELETE' });
+            toast(bi('تم حذف المورد', 'Supplier deleted'), 'success');
+            render();
+          }
+        );
       };
     });
 
