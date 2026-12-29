@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.4.0-win-x64.zip -Force
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.4.1-win-x64.zip -Force
 
       - name: Build Windows Installer (NSIS)
         shell: pwsh
@@ -65,24 +65,21 @@ jobs:
         with:
           name: msoft-windows-release
           path: |
-            release/Msoft-Setup-1.4.0.exe
-            release/Msoft-1.4.0-win-x64.zip
+            release/Msoft-Setup-1.4.1.exe
+            release/Msoft-1.4.1-win-x64.zip
 
       - name: Publish GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
-          name: "msoft v1.4.0 — Credit Settlement, Complete Reports & Stocktake, End-of-Day Close & White/Green Theme"
+          name: "msoft v1.4.1 — New Native Windows White & Green Icon + Refreshed Website & Screenshots"
           body: |
-            ## msoft v1.4.0 (.NET 10 + SQL Server Schema v2)
-            - **سداد فواتير الآجل بالكامل (كلي أو جزئي):**
-              - فلتر مخصص «⏳ فواتير الآجل» وزر «💳 سداد الآجل» داخل سجل الفواتير وشاشة العملاء ومركز التقارير (نقدي أو شبكة/تحويل) مع تحديث رصيد العميل وترحيل القيد المحاسبي المزدوج (`1101/1102` مقابل `1103`) وتحديث الصندوق تلقائياً.
-            - **مركز التقارير الشامل والجرد الفعلي (`📈 التقارير والجرد`):**
-              - تقارير كاملة مع فلترة بالتاريخ وطباعة وتصدير Excel/CSV: المبيعات والأرباح، المشتريات والموردين والمصروفات، تقييم المخزون، **الجرد الفعلي للمخزون مع حساب الفروقات وقيد التسوية التلقائي**، وتقرير فواتير الآجل والذمم.
-            - **إغلاق اليومية الشامل (`🔒 إغلاق اليومية`):**
-              - يغلق بضغطة واحدة جميع فواتير المطبخ النشطة، وجميع الفواتير المعلقة/المفتوحة (إلغاء مع إرجاع المخزون أو تحصيل نقدي)، ويُفرّغ الطاولات المشغولة ومهام الطباعة المعلقة ويغلق الورديات المفتوحة مع حفظ وطباعة تقرير Z للإغلاق اليومي.
-            - **هوية جديدة بالكامل باللون الأبيض والأخضر الزمردي + مبدّل ألوان فوري (`🎨 اللون`):**
-              - خلفية بيضاء نظيفة، شريط جانبي أبيض، لوجو وأيقونة ويندوز جديدة أبيض وأخضر، مع إمكانية اختيار 8 ألوان أخرى بضغطة واحدة.
+            ## msoft v1.4.1 (.NET 10 + SQL Server Schema v2)
+            - **تحديث أيقونة البرنامج الخارجية لويندوز (`icon.ico`) واختصار سطح المكتب فوراً:**
+              - إعادة بناء الأيقونة بصيغة Windows BMP/PNG متعددة المقاسات (16–256px) باللون الأبيض والأخضر الجديد، مع مسار أيقونة جديد (`msoft-icon-141.ico`) وتفريغ كاش أيقونات ويندوز تلقائياً (`SHChangeNotify`) عند التثبيت لتظهر الأيقونة الجديدة على سطح المكتب وقائمة ابدأ وشريط المهام فوراً.
+            - **تحديث الموقع الرسمي وجميع صوره الـ 6 بالتصميم الأبيض والأخضر الجديد:**
+              - لقطات حقيقية جديدة لشاشة الترحيب، نقطة البيع، الفاتورة النظيفة باللوجو، الدول العربية، مركز التقارير والجرد الفعلي، وإغلاق اليومية الشامل.
+            - يشمل كل ميزات `v1.4.0`: سداد فواتير الآجل، مركز التقارير الشامل والجرد الفعلي، إغلاق اليومية الشامل، والثيم الأبيض مع 8 ألوان قابلة للاختيار.
           files: |
-            release/Msoft-Setup-1.4.0.exe
-            release/Msoft-1.4.0-win-x64.zip
+            release/Msoft-Setup-1.4.1.exe
+            release/Msoft-1.4.1-win-x64.zip
