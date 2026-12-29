@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>msoft — نظام إدارة ومحاسبة المطاعم والكافيهات (.NET 10 &amp; SQL Server)</title>
+  <meta name="description" content="تحميل برنامج msoft المجاني لإدارة ومحاسبة المطاعم والكافيهات المبني على .NET 10 و SQL Server / LocalDB — عربي وإنجليزي، 42 دولة بفواتير قانونية، سيرفر وكلاينت، وطابعات فرعية غير محدودة." />
+  <meta name="keywords" content="msoft, برنامج كاشير مطاعم, محاسبة مطاعم, نظام مطاعم مجاني, .NET 10, SQL Server, فاتورة ضريبية, ZATCA, مصلحة الضرائب المصرية, FTA الإمارات, POS" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://mahmoudkandiil.github.io/msoft/" />
+  <link rel="icon" type="image/png" href="logo.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://mahmoudkandiil.github.io/msoft/" />
+  <meta property="og:title" content="msoft — نظام إدارة ومحاسبة المطاعم (.NET 10 &amp; SQL Server)" />
+  <meta property="og:description" content="نظام كاشير ومحاسبة مزدوجة مجاني للمطاعم والكافيهات: 42 دولة بفواتير خاضعة لقانون كل دولة، عربي وإنجليزي 100%، سيرفر وكلاينت، وطابعات فرعية غير محدودة." />
+  <meta property="og:image" content="https://mahmoudkandiil.github.io/msoft/logo.png" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "msoft Restaurant POS & Accounting ERP",
+    "operatingSystem": "Windows 10, Windows 11",
+    "applicationCategory": "BusinessApplication",
+    "softwareVersion": "1.1.0",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "downloadUrl": "https://github.com/mahmoudkandiil/msoft/releases/download/v1.1.0/Msoft-Setup-1.1.0.exe",
+    "url": "https://mahmoudkandiil.github.io/msoft/"
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #f7f4ef;
+      --surface: #ffffff;
+      --surface-alt: #fbf9f6;
+      --dark: #171311;
+      --text: #1c1917;
+      --muted: #57534e;
+      --border: #e7e0d6;
+      --primary: #c2410c;
+      --primary-hover: #9a3412;
+      --primary-soft: rgba(194, 65, 12, 0.11);
+      --accent: #0f766e;
+      --accent-soft: rgba(15, 118, 110, 0.12);
+      --success: #15803d;
+      --radius: 16px;
+      --shadow: 0 14px 36px rgba(23, 19, 17, 0.08);
+      --font: 'Segoe UI', 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+
+    /* Navbar */
+    .navbar {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      height: 68px;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; font-weight: 900; font-size: 1.35rem; color: var(--primary); }
+    .brand img { width: 42px; height: 42px; border-radius: 11px; object-fit: cover; border: 2px solid var(--primary); }
+    .nav-links { display: flex; align-items: center; gap: 18px; font-weight: 700; font-size: 0.92rem; color: var(--muted); }
+    .nav-links a:hover { color: var(--primary); }
+    .nav-actions { display: flex; align-items: center; gap: 8px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 18px; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-family: inherit;
+      font-size: 0.94rem; font-weight: 700; cursor: pointer; transition: all 0.14s;
+    }
+    .btn:hover { border-color: var(--primary); color: var(--primary); transform: translateY(-1px); }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); box-shadow: 0 8px 22px rgba(194, 65, 12, 0.25); }
+    .btn-primary:hover { background: var(--primary-hover); color: #fff; border-color: var(--primary-hover); }
+    .btn-accent { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-accent:hover { filter: brightness(0.92); color: #fff; }
+    .btn-lg { padding: 14px 24px; font-size: 1.02rem; border-radius: 13px; }
+    .btn-sm { padding: 7px 13px; font-size: 0.85rem; }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 54px;
+      background: radial-gradient(circle at 85% 15%, rgba(194, 65, 12, 0.14), transparent 42%),
+                  radial-gradient(circle at 12% 85%, rgba(15, 118, 110, 0.13), transparent 44%),
+                  var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-grid {
+      display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 36px; align-items: center;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px;
+      background: var(--primary-soft); color: var(--primary);
+      font-size: 0.84rem; font-weight: 800; margin-bottom: 14px;
+    }
+    h1 { font-size: clamp(2rem, 3.8vw, 3rem); font-weight: 900; line-height: 1.22; letter-spacing: -0.02em; margin-bottom: 16px; }
+    h1 span { color: var(--primary); }
+    .hero-desc { font-size: 1.08rem; color: var(--muted); margin-bottom: 24px; max-width: 600px; }
+    .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    .meta-strip { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.86rem; color: var(--muted); font-weight: 700; }
+    .meta-strip span { display: inline-flex; align-items: center; gap: 5px; }
+
+    /* Hero Card Preview */
+    .hero-card {
+      background: var(--dark); color: #f5efe6; border-radius: 22px;
+      padding: 26px; box-shadow: 0 24px 54px rgba(23, 19, 17, 0.22);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .hero-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .hero-card-badge { background: rgba(234, 88, 12, 0.22); color: #fb923c; padding: 4px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 800; }
+    .spec-list { display: grid; gap: 10px; }
+    .spec-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 13px; border-radius: 12px; background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.07); font-size: 0.9rem;
+    }
+    .spec-row strong { color: #fb923c; }
+
+    /* Sections */
+    section.block { padding: 60px 0; }
+    .sec-head { text-align: center; max-width: 720px; margin: 0 auto 38px; }
+    .sec-head h2 { font-size: clamp(1.6rem, 2.8vw, 2.2rem); font-weight: 900; margin-bottom: 10px; }
+    .sec-head p { color: var(--muted); font-size: 1rem; }
+
+    .features-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .feat-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 22px; box-shadow: var(--shadow); transition: transform 0.14s, border-color 0.14s;
+    }
+    .feat-card:hover { transform: translateY(-3px); border-color: var(--primary); }
+    .feat-icon {
+      width: 46px; height: 46px; border-radius: 12px; background: var(--primary-soft);
+      display: grid; place-items: center; font-size: 1.45rem; margin-bottom: 14px;
+    }
+    .feat-card h3 { font-size: 1.08rem; font-weight: 800; margin-bottom: 8px; }
+    .feat-card p { font-size: 0.92rem; color: var(--muted); }
+
+    /* Interactive Country Law Demo */
+    .country-box {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 22px;
+      padding: 26px; box-shadow: var(--shadow);
+    }
+    .country-tabs { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 22px; }
+    .ctab {
+      padding: 9px 15px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface-alt); font-weight: 800; font-size: 0.88rem; cursor: pointer; color: var(--text);
+    }
+    .ctab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .country-demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: center; }
+    .inv-preview {
+      background: #fff; color: #111; border: 1px dashed #999; border-radius: 12px;
+      padding: 18px; font-size: 0.86rem; box-shadow: 0 8px 24px rgba(0,0,0,0.06);
+    }
+    .inv-row { display: flex; justify-content: space-between; padding: 3px 0; }
+    .law-list { list-style: none; display: grid; gap: 10px; }
+    .law-list li {
+      padding: 11px 14px; border-radius: 12px; background: var(--surface-alt);
+      border: 1px solid var(--border); font-weight: 700; font-size: 0.93rem;
+    }
+
+    /* Quick Start & Download Box */
+    .download-banner {
+      background: var(--dark); color: #fff; border-radius: 24px; padding: 38px 30px;
+      text-align: center; box-shadow: 0 24px 60px rgba(23, 19, 17, 0.2);
+    }
+    .download-banner h2 { font-size: 1.9rem; margin-bottom: 10px; }
+    .download-banner p { color: #d6cec4; max-width: 650px; margin: 0 auto 24px; }
+    .pin-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+    .pin-chip { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); padding: 7px 14px; border-radius: 10px; font-size: 0.86rem; font-weight: 700; }
+
+    footer {
+      border-top: 1px solid var(--border); padding: 28px 0; text-align: center;
+      color: var(--muted); font-size: 0.88rem; margin-top: 40px;
+    }
+
+    @media (max-width: 920px) {
+      .hero-grid, .country-demo-grid { grid-template-columns: 1fr; }
+      .features-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 600px) {
+      .features-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <img src="logo.png" alt="msoft logo" />
+        <span>msoft</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features" data-i18n="navFeatures">المميزات</a>
+        <a href="#countries" data-i18n="navCountries">قوانين 42 دولة</a>
+        <a href="#architecture" data-i18n="navArch">السيرفر و SQL Server</a>
+        <a href="#download" data-i18n="navDownload">التحميل</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="btn btn-sm" id="btn-lang">English</button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.1.0/Msoft-Setup-1.1.0.exe" data-i18n="btnNavDownload">⬇️ تحميل مجاني</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill" data-i18n="heroBadge">🚀 الإصدار v1.1.0 • مبني بالكامل على C# .NET 10 &amp; SQL Server</div>
+          <h1 data-i18n="heroTitle">نظام <span>msoft</span> المتكامل لإدارة ومحاسبة المطاعم والكافيهات</h1>
+          <p class="hero-desc" data-i18n="heroDesc">
+            برنامج كاشير ونقطة بيع ومحاسبة مزدوجة مجاني ومفتوح المصدر 100%، ثنائي اللغة (عربي + إنجليزي)، يدعم 42 دولة عربية وعالمية بقوالب فواتير خاضعة لقانون كل دولة، ويعمل بوضع السيرفر والكلاينت على الشبكة المحلية مع طابعات فرعية غير محدودة.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" id="dl-exe" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.1.0/Msoft-Setup-1.1.0.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
+            <a class="btn btn-accent btn-lg" id="dl-zip" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.1.0/Msoft-1.1.0-win-x64.zip" data-i18n="ctaZip">📦 النسخة المحمولة (ZIP)</a>
+            <a class="btn btn-lg" href="https://github.com/mahmoudkandiil/msoft" target="_blank" rel="noopener" data-i18n="ctaGithub">⭐ مستودع GitHub</a>
+          </div>
+          <div class="meta-strip">
+            <span data-i18n="metaFree">✅ مجاني 100% بدون اشتراكات</span>
+            <span data-i18n="metaOffline">✅ يعمل أوفلاين + SQL Server</span>
+            <span id="live-dl-count">⬇️ GitHub Release v1.1.0</span>
+          </div>
+        </div>
+
+        <div class="hero-card">
+          <div class="hero-card-top">
+            <strong style="font-size:1.15rem">msoft v1.1.0</strong>
+            <span class="hero-card-badge">.NET 10 + SQL Server</span>
+          </div>
+          <div class="spec-list">
+            <div class="spec-row"><span data-i18n="spRuntime">المحرك البرمجي</span><strong>C# .NET 10 (64-bit)</strong></div>
+            <div class="spec-row"><span data-i18n="spDb">قاعدة البيانات</span><strong>SQL Server / LocalDB (MsoftDb)</strong></div>
+            <div class="spec-row"><span data-i18n="spCountries">الدول وقوانين الفاتورة</span><strong data-i18n="spCountriesVal">42 دولة عربية وعالمية</strong></div>
+            <div class="spec-row"><span data-i18n="spLang">اللغات</span><strong data-i18n="spLangVal">عربي RTL + إنجليزي LTR</strong></div>
+            <div class="spec-row"><span data-i18n="spNet">الشبكة والفروع</span><strong>Server / Client (LAN)</strong></div>
+            <div class="spec-row"><span data-i18n="spPrinters">طابعات المطبخ الفرعية</span><strong data-i18n="spPrintersVal">غير محدودة ومخصصة</strong></div>
+            <div class="spec-row"><span data-i18n="spZatca">الفوترة الإلكترونية</span><strong data-i18n="spZatcaVal">المرحلة الأولى QR فقط (بدون المرحلة 2)</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE 42-COUNTRY LEGAL INVOICE PREVIEW -->
+    <section class="block" id="countries">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="secCountryTitle">🌍 اختر الدولة — يتحول البرنامج والفاتورة تلقائياً لقانونها</h2>
+          <p data-i18n="secCountryDesc">بمجرد اختيار الدولة داخل msoft تتغيّر العملة والخانات العشرية، نسبة الضريبة، شامل/غير شامل، مسمى الرقم الضريبي، الجهة الضريبية، وشكل الفاتورة المطبوعة تلقائياً (مع إمكانية تعديل أو إضافة أي دولة وضريبة).</p>
+        </div>
+        <div class="country-box">
+          <div class="country-tabs" id="country-tabs"></div>
+          <div class="country-demo-grid">
+            <ul class="law-list" id="country-law-list"></ul>
+            <div class="inv-preview" id="country-inv-preview"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ALL FEATURES GRID -->
+    <section class="block" id="features" style="background:var(--surface-alt);border-top:1px solid var(--border);border-bottom:1px solid var(--border)">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="secFeatTitle">✨ كل خصائص برنامج msoft في مكان واحد</h2>
+          <p data-i18n="secFeatDesc">مصمم للاستخدام التجاري اليومي المكثّف في المطاعم، الكافيهات، محلات الشاورما والمشويات، والحلويات.</p>
+        </div>
+        <div class="features-grid" id="features-grid"></div>
+      </div>
+    </section>
+
+    <!-- SERVER / CLIENT & SQL SERVER -->
+    <section class="block" id="architecture">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="secArchTitle">🌐 وضع السيرفر والكلاينت + قاعدة بيانات SQL Server</h2>
+          <p data-i18n="secArchDesc">شغّل الكاشير الرئيسي كسيرفر واربط باقي الأجهزة والتابلت عبر الشبكة المحلية، مع تخزين احترافي على SQL Server / LocalDB ونسخ احتياطي بنقرة واحدة.</p>
+        </div>
+        <div class="features-grid">
+          <div class="feat-card">
+            <div class="feat-icon">🖥️</div>
+            <h3 data-i18n="arch1Title">السيرفر الرئيسي (Server Mode)</h3>
+            <p data-i18n="arch1Desc">يستضيف قاعدة البيانات ويعرض لك عنوان الشبكة المحلية (مثل http://192.168.1.10:5050) لتوصيل باقي الأجهزة بسهولة تامة.</p>
+          </div>
+          <div class="feat-card">
+            <div class="feat-icon">💻</div>
+            <h3 data-i18n="arch2Title">الأجهزة الفرعية (Client Mode)</h3>
+            <p data-i18n="arch2Desc">أي كمبيوتر كاشير أو تابلت نادل أو شاشة مطبخ يدخل عنوان السيرفر ويختبر الاتصال ويعمل فوراً على نفس البيانات والطلبات لحظياً.</p>
+          </div>
+          <div class="feat-card">
+            <div class="feat-icon">🗄️</div>
+            <h3 data-i18n="arch3Title">SQL Server / LocalDB (`MsoftDb`)</h3>
+            <p data-i18n="arch3Desc">مدمج مع Microsoft.Data.SqlClient لإنشاء قاعدة MsoftDb وجداولها تلقائياً، مع نسخة محلية فورية وتصدير/استعادة JSON في أي وقت.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD CTA -->
+    <section class="block" id="download">
+      <div class="container">
+        <div class="download-banner">
+          <h2 data-i18n="dlTitle">ابدأ العمل على msoft v1.1.0 الآن مجاناً</h2>
+          <p data-i18n="dlDesc">يعمل على Windows 10 و Windows 11 (64-bit) فوراً دون الحاجة لتثبيت أي ملفات خارجية — كل مكتبات .NET 10 و SQL Server Client مدمجة داخل ملف التثبيت.</p>
+          <div class="hero-cta" style="justify-content:center">
+            <a class="btn btn-primary btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.1.0/Msoft-Setup-1.1.0.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
+            <a class="btn btn-accent btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v1.1.0/Msoft-1.1.0-win-x64.zip" data-i18n="ctaZip">📦 النسخة المحمولة (ZIP)</a>
+          </div>
+          <div class="pin-chips">
+            <span class="pin-chip" data-i18n="pinAdmin">🔐 المدير (Admin): 1234</span>
+            <span class="pin-chip" data-i18n="pinCashier">🧾 الكاشير (Cashier): 2222</span>
+            <span class="pin-chip" data-i18n="pinAcc">⚖️ المحاسب (Accountant): 3333</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p><strong>msoft</strong> — .NET 10 &amp; SQL Server Restaurant POS &amp; Accounting Suite • <a href="https://github.com/mahmoudkandiil/msoft" target="_blank" rel="noopener" style="color:var(--primary);font-weight:700">GitHub</a></p>
+    </div>
+  </footer>
+
+  <script>
+    let lang = 'ar';
+    let selectedCountry = 'EG';
+
+    const copy = {
+      ar: {
+        navFeatures: 'المميزات', navCountries: 'قوانين 42 دولة', navArch: 'السيرفر و SQL Server', navDownload: 'التحميل',
+        btnNavDownload: '⬇️ تحميل مجاني',
+        heroBadge: '🚀 الإصدار v1.1.0 • مبني بالكامل على C# .NET 10 & SQL Server',
+        heroTitle: 'نظام <span>msoft</span> المتكامل لإدارة ومحاسبة المطاعم والكافيهات',
+        heroDesc: 'برنامج كاشير ونقطة بيع ومحاسبة مزدوجة مجاني ومفتوح المصدر 100%، ثنائي اللغة (عربي + إنجليزي)، يدعم 42 دولة عربية وعالمية بقوالب فواتير خاضعة لقانون كل دولة، ويعمل بوضع السيرفر والكلاينت على الشبكة المحلية مع طابعات فرعية غير محدودة.',
+        ctaExe: '⬇️ تحميل المثبّت لويندوز (EXE)', ctaZip: '📦 النسخة المحمولة (ZIP)', ctaGithub: '⭐ مستودع GitHub',
+        metaFree: '✅ مجاني 100% بدون اشتراكات', metaOffline: '✅ يعمل أوفلاين + SQL Server',
+        spRuntime: 'المحرك البرمجي', spDb: 'قاعدة البيانات', spCountries: 'الدول وقوانين الفاتورة',
+        spCountriesVal: '42 دولة عربية وعالمية', spLang: 'اللغات', spLangVal: 'عربي RTL + إنجليزي LTR',
+        spNet: 'الشبكة والفروع', spPrinters: 'طابعات المطبخ الفرعية', spPrintersVal: 'غير محدودة ومخصصة',
+        spZatca: 'الفوترة الإلكترونية', spZatcaVal: 'المرحلة الأولى QR فقط (بدون المرحلة 2)',
+        secCountryTitle: '🌍 اختر الدولة — يتحول البرنامج والفاتورة تلقائياً لقانونها',
+        secCountryDesc: 'بمجرد اختيار الدولة داخل msoft تتغيّر العملة والخانات العشرية، نسبة الضريبة، شامل/غير شامل، مسمى الرقم الضريبي، الجهة الضريبية، وشكل الفاتورة المطبوعة تلقائياً (مع إمكانية تعديل أو إضافة أي دولة وضريبة).',
+        secFeatTitle: '✨ كل خصائص برنامج msoft في مكان واحد',
+        secFeatDesc: 'مصمم للاستخدام التجاري اليومي المكثّف في المطاعم، الكافيهات، محلات الشاورما والمشويات، والحلويات.',
+        secArchTitle: '🌐 وضع السيرفر والكلاينت + قاعدة بيانات SQL Server',
+        secArchDesc: 'شغّل الكاشير الرئيسي كسيرفر واربط باقي الأجهزة والتابلت عبر الشبكة المحلية، مع تخزين احترافي على SQL Server / LocalDB ونسخ احتياطي بنقرة واحدة.',
+        arch1Title: 'السيرفر الرئيسي (Server Mode)', arch1Desc: 'يستضيف قاعدة البيانات ويعرض لك عنوان الشبكة المحلية (مثل http://192.168.1.10:5050) لتوصيل باقي الأجهزة بسهولة تامة.',
+        arch2Title: 'الأجهزة الفرعية (Client Mode)', arch2Desc: 'أي كمبيوتر كاشير أو تابلت نادل أو شاشة مطبخ يدخل عنوان السيرفر ويختبر الاتصال ويعمل فوراً على نفس البيانات والطلبات لحظياً.',
+        arch3Title: 'SQL Server / LocalDB (MsoftDb)', arch3Desc: 'مدمج مع Microsoft.Data.SqlClient لإنشاء قاعدة MsoftDb وجداولها تلقائياً، مع نسخة محلية فورية وتصدير/استعادة JSON في أي وقت.',
+        dlTitle: 'ابدأ العمل على msoft v1.1.0 الآن مجاناً',
+        dlDesc: 'يعمل على Windows 10 و Windows 11 (64-bit) فوراً دون الحاجة لتثبيت أي ملفات خارجية — كل مكتبات .NET 10 و SQL Server Client مدمجة داخل ملف التثبيت.',
+        pinAdmin: '🔐 المدير (Admin): 1234', pinCashier: '🧾 الكاشير (Cashier): 2222', pinAcc: '⚖️ المحاسب (Accountant): 3333'
+      },
+      en: {
+        navFeatures: 'Features', navCountries: '42 Country Laws', navArch: 'Server & SQL Server', navDownload: 'Download',
+        btnNavDownload: '⬇️ Free Download',
+        heroBadge: '🚀 Release v1.1.0 • Built on C# .NET 10 & SQL Server',
+        heroTitle: '<span>msoft</span> — Complete Restaurant POS &amp; Accounting ERP',
+        heroDesc: '100% free, open-source bilingual (Arabic + English) restaurant POS & double-entry accounting suite on .NET 10 + SQL Server/LocalDB, featuring automatic legal invoicing for 42 Arab & World countries, Server/Client LAN mode, and unlimited custom kitchen sub-printers.',
+        ctaExe: '⬇️ Windows Installer (EXE)', ctaZip: '📦 Portable Edition (ZIP)', ctaGithub: '⭐ GitHub Repository',
+        metaFree: '✅ 100% Free — No Subscriptions', metaOffline: '✅ Offline-First + SQL Server',
+        spRuntime: 'Runtime Engine', spDb: 'Database', spCountries: 'Countries & Invoice Laws',
+        spCountriesVal: '42 Arab & World Countries', spLang: 'Languages', spLangVal: 'Arabic RTL + English LTR',
+        spNet: 'Multi-Terminal LAN', spPrinters: 'Kitchen Sub-Printers', spPrintersVal: 'Unlimited & Custom Named',
+        spZatca: 'E-Invoicing', spZatcaVal: 'Phase 1 QR Only (Phase 2 Removed)',
+        secCountryTitle: '🌍 Pick Any Country — Entire App & Invoice Obeys Its Law',
+        secCountryDesc: 'Selecting a country automatically updates currency, decimal precision, tax rate, inclusive/exclusive mode, official Tax ID label, authority notice, and legal receipt layout — with full editing & custom country support.',
+        secFeatTitle: '✨ Everything You Need to Run a Modern Restaurant',
+        secFeatDesc: 'Engineered for high-volume daily service across restaurants, cafes, grill houses, shawarma shops, and bakeries.',
+        secArchTitle: '🌐 Server / Client LAN Mode & SQL Server Database',
+        secArchDesc: 'Run your main cashier PC as the central Server and connect unlimited sub-cashiers, tablets, and KDS screens over LAN.',
+        arch1Title: 'Main Server Mode', arch1Desc: 'Hosts MsoftDb and displays your local LAN URL (e.g. http://192.168.1.10:5050) for instant multi-device connection.',
+        arch2Title: 'Client Terminal Mode', arch2Desc: 'Any cashier PC, waiter tablet, or kitchen display enters the Server URL, tests connectivity, and operates live on shared data.',
+        arch3Title: 'SQL Server / LocalDB (MsoftDb)', arch3Desc: 'Bundled with Microsoft.Data.SqlClient for automatic MsoftDb creation & relational sync, plus instant local fallback & JSON backup.',
+        dlTitle: 'Download msoft v1.1.0 for Windows — Free',
+        dlDesc: 'Runs out of the box on Windows 10 & 11 (64-bit) with self-contained .NET 10 and SQL Server Client bundled inside.',
+        pinAdmin: '🔐 Admin PIN: 1234', pinCashier: '🧾 Cashier PIN: 2222', pinAcc: '⚖️ Accountant PIN: 3333'
+      }
+    };
+
+    const features = [
+      { icon: '🧾', arT: 'نقطة بيع سريعة وموثوقة (POS)', enT: 'Fast, Bulletproof POS Register', arD: 'شريط دفع سفلي مثبّت لا يختفي أبداً مع أي عدد من الفواتير، دفع نقدي/شبكة/مقسّم/توصيل/محفظة/آجل، وفواتير شركات B2B.', enD: 'Always-pinned checkout footer with zero clipping, Cash/Card/Split/Delivery/Wallet/Credit payments, and B2B tax invoices.' },
+      { icon: '🍽️', arT: 'الطاولات المفتوحة والإضافة عليها', enT: 'Open Dining Tables & Append', arD: 'افتح طاولة، أرسل الطلب للمطبخ، أضف طلبات جديدة لاحقاً على نفس الفاتورة (تُطبع الإضافات فقط للمطبخ)، وحصّل وقت المغادرة.', enD: 'Hold table checks, route tickets to kitchen, append new items later (printing only additions), and settle seamlessly.' },
+      { icon: '🖨️', arT: 'طابعات فرعية تجارية غير محدودة', enT: 'Unlimited Kitchen Sub-Printers', arD: 'أضف وسمّ الأقسام بحرية (مشويات، شاورما، مشروبات، حلويات...) بمقاس 58mm أو 80mm ووجّه كل تصنيف أو صنف لطابعته.', enD: 'Create unlimited custom stations (Grill, Shawarma, Bar...) in 58mm/80mm with automatic per-category or per-item routing.' },
+      { icon: '⚖️', arT: 'محاسبة مزدوجة متوازنة 100%', enT: '100% Balanced Double-Entry GL', arD: 'شجرة حسابات، قيود يومية تلقائية ويدوية، ميزان مراجعة، قائمة دخل، ميزانية عمومية، إقرار ضريبي، وتقارير أرباح.', enD: 'Chart of Accounts, auto & manual journals, Trial Balance, Income Statement, Balance Sheet, Tax Return & profit analytics.' },
+      { icon: '⏱️', arT: 'الورديات وتقرير الإغلاق Z-Report', enT: 'Shift Control & Z-Reports', arD: 'منع البيع قبل فتح وردية كاشير، متابعة المبيعات حسب وسيلة الدفع، حساب العجز والزيادة، وترحيل الفروقات محاسبياً.', enD: 'Enforces open cashier shifts, tracks sales by payment method, calculates expected cash & variance, and posts GL adjustments.' },
+      { icon: '📦', arT: 'المخزون والوصفات وتكلفة المبيعات', enT: 'Inventory, Recipes & COGS', arD: 'خصم تلقائي للخامات حسب وصفة كل طبق، احتساب تكلفة المبيعات COGS، تسجيل التالف والهدر، والمشتريات والموردون.', enD: 'Automatic recipe stock deduction, weighted-average COGS, kitchen waste logging, and supplier purchase invoicing.' },
+      { icon: '📱', arT: 'منيو QR ذاتي + شاشة الانتظار + KDS', enT: 'Table QR Menu, KDS & Queue TV', arD: 'اطلب من الطاولة عبر QR مع تقييم فوري للضيوف (5 نجوم)، شاشة مطبخ KDS تفاعلية، وشاشة انتظار لاستلام الطلبات.', enD: 'Contactless QR self-ordering + 5-star guest ratings, live Kitchen Display System (KDS), and customer pickup queue TV.' },
+      { icon: '🏢', arT: 'الفروع والرواتب والعملاء والمحافظ', enT: 'Branches, HR Payroll & Wallets', arD: 'إدارة فروع متعددة ومطبخ مركزي، مسيّر رواتب شهري محمي من التكرار، محافظ عملاء مسبقة الدفع، وتصدير Excel/CSV.', enD: 'Multi-branch & central kitchen transfers, duplicate-guarded monthly payroll, prepaid customer wallets & CSV/Excel export.' },
+      { icon: '🔐', arT: 'أمان عالي ونسخ احتياطي فوري', enT: 'PBKDF2 Security & 1-Click Backup', arD: 'تشفير رموز PIN بخوارزمية PBKDF2-SHA256 وصلاحيات RBAC (مدير/محاسب/كاشير/شيف) مع تنزيل واستعادة كاملة للبيانات.', enD: 'Salted PBKDF2-SHA256 PIN hashing, strict server-side RBAC roles, and one-click JSON backup & restore.' }
+    ];
+
+    const demoCountries = {
+      EG: {
+        tabAr: '🇪🇬 مصر (14%)', tabEn: '🇪🇬 Egypt (14%)', color: '#b91c1c',
+        title: 'EG • إيصال ضريبي مبسط (ETA)',
+        authority: 'مصلحة الضرائب المصرية (ETA)',
+        taxId: 'رقم التسجيل الضريبي (RIN): 310-245-896',
+        extra: 'كود النشاط الضريبي (ETA): 5610',
+        net: '100.00 ج.م', taxLabel: 'ضريبة القيمة المضافة (14% • غير شامل)', taxVal: '14.00 ج.م', total: '114.00 ج.م',
+        notice: 'خاضعة لضريبة القيمة المضافة وفقاً لقانون الضرائب المصري',
+        lawsAr: ['الجهة الضريبية: مصلحة الضرائب المصرية (ETA)', 'الرقم الضريبي: رقم التسجيل الضريبي (9 أرقام) + كود النشاط', 'الضريبة الافتراضية: 14% غير شامل الضريبة (قابلة للتعديل)', 'العملة: الجنيه المصري (ج.م / EGP) — بدون QR السعودي'],
+        lawsEn: ['Authority: Egyptian Tax Authority (ETA)', 'Official ID: 9-digit Tax Reg. No. (RIN) + ETA Activity Code', 'Default Tax: 14% Tax-Exclusive (editable)', 'Currency: EGP — ZATCA QR automatically hidden']
+      },
+      AE: {
+        tabAr: '🇦🇪 الإمارات (5%)', tabEn: '🇦🇪 UAE (5%)', color: '#0f766e',
+        title: 'AE • فاتورة ضريبية مبسطة / Simplified Tax Invoice',
+        authority: 'الهيئة الاتحادية للضرائب (FTA)',
+        taxId: 'رقم التسجيل الضريبي (TRN): 100245896300003',
+        extra: 'الرخصة التجارية / Trade License: 1010456789',
+        net: '95.24 د.إ', taxLabel: 'ضريبة القيمة المضافة / VAT (5% • شامل)', taxVal: '4.76 د.إ', total: '100.00 د.إ',
+        notice: 'UAE Federal Tax Authority (FTA) Compliant Tax Invoice',
+        lawsAr: ['الجهة الضريبية: الهيئة الاتحادية للضرائب (FTA)', 'المسمى الرسمي: رقم التسجيل الضريبي (TRN) + الرخصة التجارية', 'الضريبة الافتراضية: 5% شامل الضريبة (ثنائية اللغة عربي/إنجليزي)', 'العملة: الدرهم الإماراتي (د.إ / AED)'],
+        lawsEn: ['Authority: UAE Federal Tax Authority (FTA)', 'Official ID: 15-digit TRN + Trade License', 'Default Tax: 5% Tax-Inclusive (Bilingual AR/EN)', 'Currency: AED']
+      },
+      SA: {
+        tabAr: '🇸🇦 السعودية (15%)', tabEn: '🇸🇦 Saudi Arabia (15%)', color: '#15803d',
+        title: 'SA • فاتورة ضريبية مبسطة / Simplified Tax Invoice',
+        authority: 'هيئة الزكاة والضريبة والجمارك (ZATCA — المرحلة الأولى)',
+        taxId: 'الرقم الضريبي / VAT No.: 310245896300003',
+        extra: 'السجل التجاري / CR No.: 1010456789 • ✅ رمز QR المرحلة الأولى فقط',
+        net: '86.96 ر.س', taxLabel: 'ضريبة القيمة المضافة / VAT (15% • شامل)', taxVal: '13.04 ر.س', total: '100.00 ر.س',
+        notice: 'متوافقة مع المرحلة الأولى QR — المرحلة الثانية ملغاة بالكامل',
+        lawsAr: ['الجهة: هيئة الزكاة والضريبة والجمارك (المرحلة الأولى QR فقط)', 'رمز QR مرئي TLV مدمج تلقائياً في الفاتورة (بدون المرحلة الثانية)', 'الضريبة الافتراضية: 15% شامل الضريبة (ثنائية اللغة عربي/إنجليزي)', 'العملة: الريال السعودي (ر.س / SAR)'],
+        lawsEn: ['Authority: ZATCA Phase 1 Simplified QR Only', 'Visual TLV QR rendered automatically (Phase 2 completely removed)', 'Default Tax: 15% Tax-Inclusive (Bilingual AR/EN)', 'Currency: SAR']
+      },
+      KW: {
+        tabAr: '🇰🇼 الكويت (0%)', tabEn: '🇰🇼 Kuwait (0%)', color: '#44403c',
+        title: 'KW • فاتورة مبيعات / Sales Receipt',
+        authority: 'وزارة التجارة والصناعة — الكويت (معفى من الضريبة)',
+        taxId: 'بدون سطر ضريبة — فاتورة مبيعات صافية',
+        extra: 'السجل التجاري / CR No.: 1010456789',
+        net: '', taxLabel: '', taxVal: '', total: '100.000 د.ك',
+        notice: 'فاتورة مبيعات — دولة الكويت (لا تطبق ضريبة قيمة مضافة)',
+        lawsAr: ['إخفاء تلقائي لسطور الضريبة والرقم الضريبي (0% Tax-Free)', 'تنسيق تلقائي بـ 3 خانات عشرية للدينار الكويتي (100.000 د.ك)', 'نفس المعاملة التلقائية لقطر وليبيا والعراق', 'يمكنك تفعيل أي ضريبة يدوياً في أي وقت'],
+        lawsEn: ['Automatically hides VAT number & tax rows (0% Tax-Free)', '3-decimal precision formatting for KWD (100.000 KWD)', 'Same clean Sales Receipt for Qatar, Libya & Iraq', 'Custom tax can still be enabled anytime']
+      },
+      IN: {
+        tabAr: '🇮🇳 الهند (GST 18%)', tabEn: '🇮🇳 India (GST 18%)', color: '#c2410c',
+        title: 'IN • GST Tax Invoice',
+        authority: 'India GST Council (CGST + SGST)',
+        taxId: 'GSTIN: 27AABCU9603R1ZM',
+        extra: 'FSSAI / CIN: 1010456789',
+        net: '100.00 ₹', taxLabel: 'CGST (9%): 9.00 ₹ + SGST (9%): 9.00 ₹', taxVal: '18.00 ₹', total: '118.00 ₹',
+        notice: 'GST split equally into CGST & SGST per Indian GST Rules',
+        lawsAr: ['مسمى الرقم الضريبي الرسمي: GSTIN', 'تقسيم تلقائي لضريبة GST بالتساوي إلى CGST (9%) و SGST (9%)', 'العملة: الروبية الهندية (₹ / INR)', 'يدعم كذلك أمريكا (Sales Tax) وبريطانيا وأوروبا وتركيا والمغرب العربي'],
+        lawsEn: ['Official Tax ID: GSTIN + FSSAI/CIN', 'Automatic 50%/50% GST split into CGST (9%) + SGST (9%)', 'Currency: INR (₹)', 'Plus USA Sales Tax, UK HMRC, EU VAT, Turkey KDV & Maghreb TVA']
+      }
+    };
+
+    function renderAll() {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.getElementById('btn-lang').textContent = lang === 'ar' ? 'English' : 'عربي';
+
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const k = el.getAttribute('data-i18n');
+        if (copy[lang][k]) el.innerHTML = copy[lang][k];
+      });
+
+      document.getElementById('features-grid').innerHTML = features.map(f => `
+        <div class="feat-card">
+          <div class="feat-icon">${f.icon}</div>
+          <h3>${lang === 'ar' ? f.arT : f.enT}</h3>
+          <p>${lang === 'ar' ? f.arD : f.enD}</p>
+        </div>`).join('');
+
+      document.getElementById('country-tabs').innerHTML = Object.entries(demoCountries).map(([code, c]) => `
+        <button class="ctab ${selectedCountry === code ? 'active' : ''}" data-cc="${code}">${lang === 'ar' ? c.tabAr : c.tabEn}</button>
+      `).join('');
+      document.querySelectorAll('[data-cc]').forEach(b => {
+        b.onclick = () => { selectedCountry = b.dataset.cc; renderAll(); };
+      });
+
+      const dc = demoCountries[selectedCountry];
+      document.getElementById('country-law-list').innerHTML = (lang === 'ar' ? dc.lawsAr : dc.lawsEn).map(l => `<li>✅ ${l}</li>`).join('');
+      document.getElementById('country-inv-preview').innerHTML = `
+        <div style="border-top:4px solid ${dc.color};padding-top:10px">
+          <div style="text-align:center;margin-bottom:10px">
+            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${dc.color};color:#fff;font-weight:800;font-size:0.78rem">${dc.title}</span>
+            <div style="font-weight:900;font-size:1.05rem;margin-top:6px">msoft Restaurant &amp; Cafe</div>
+          </div>
+          <div style="background:#f5f5f4;border:1px solid #e5e5e5;border-radius:8px;padding:8px;font-size:0.78rem;margin-bottom:10px">
+            <div><b>${dc.taxId}</b></div>
+            <div>${dc.extra}</div>
+            <div style="color:${dc.color};font-weight:800;margin-top:3px">${dc.authority}</div>
+          </div>
+          <div class="inv-row"><span>1 × Mixed Grill Platter</span><span>65</span></div>
+          <div class="inv-row"><span>1 × Chicken Shawarma</span><span>35</span></div>
+          <hr style="margin:8px 0;border:none;border-top:1px dashed #aaa" />
+          ${dc.net ? `<div class="inv-row"><span>${lang === 'ar' ? 'الصافي قبل الضريبة' : 'Net Subtotal'}</span><span>${dc.net}</span></div>` : ''}
+          ${dc.taxLabel ? `<div class="inv-row"><span>${dc.taxLabel}</span><span>${dc.taxVal}</span></div>` : ''}
+          <div class="inv-row" style="font-weight:900;font-size:1.05rem;border-top:2px solid #222;margin-top:6px;padding-top:6px">
+            <span>${lang === 'ar' ? 'الإجمالي النهائي' : 'Grand Total'}</span><span>${dc.total}</span>
+          </div>
+          <div style="margin-top:10px;padding:6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;text-align:center;font-size:0.74rem;color:#334155">${dc.notice}</div>
+        </div>`;
+    }
+
+    document.getElementById('btn-lang').onclick = () => {
+      lang = lang === 'ar' ? 'en' : 'ar';
+      renderAll();
+    };
+
+    // Fetch live GitHub Release download count
+    fetch('https://api.github.com/repos/mahmoudkandiil/msoft/releases/latest')
+      .then(r => r.ok ? r.json() : null)
+      .then(rel => {
+        if (!rel || !rel.assets) return;
+        const totalDl = rel.assets.reduce((acc, a) => acc + (a.download_count || 0), 0);
+        const el = document.getElementById('live-dl-count');
+        if (el) el.textContent = `⬇️ ${rel.tag_name} • ${totalDl} downloads`;
+      }).catch(() => {});
+
+    renderAll();
+  </script>
+</body>
+</html>
