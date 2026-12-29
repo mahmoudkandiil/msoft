@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.3.6-win-x64.zip -Force
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.4.0-win-x64.zip -Force
 
       - name: Build Windows Installer (NSIS)
         shell: pwsh
@@ -65,21 +65,24 @@ jobs:
         with:
           name: msoft-windows-release
           path: |
-            release/Msoft-Setup-1.3.6.exe
-            release/Msoft-1.3.6-win-x64.zip
+            release/Msoft-Setup-1.4.0.exe
+            release/Msoft-1.4.0-win-x64.zip
 
       - name: Publish GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
-          name: "msoft v1.3.6 — Clean Invoice Layout (Shop Details Top, Customer Details Bottom, No Authority Text)"
+          name: "msoft v1.4.0 — Credit Settlement, Complete Reports & Stocktake, End-of-Day Close & White/Green Theme"
           body: |
-            ## msoft v1.3.6 (.NET 10 + SQL Server Schema v2)
-            - **تصميم فاتورة نظيف 100% بدون أي نصوص زائدة:**
-              - إزالة نص **«هيئة الزكاة والضريبة والجمارك / Zakat, Tax and Customs Authority»** وأي ملاحظات ضريبية زائدة بالكامل من الفاتورة والإعدادات.
-              - ترتيب واضح للفاتورة: **بيانات المحل فوق** (اللوجو، العنوان، الهاتف، الرقم الضريبي، السجل التجاري) ← الأصناف والإجمالي ← **بيانات العميل تحت** (الاسم، الجوال، العنوان، بيانات الشركة B2B) ← رمز QR فقط أسفل الفاتورة بدون أي كتابات إضافية.
-              - تعبئة اسم وجوال وعنوان العميل تلقائياً على الفاتورة عند اختيار العميل في الكاشير.
-            - يشمل كل تحسينات السرعة الفائقة (`v1.3.4`) والتشغيل الصامت بدون شاشة سوداء وطلبات السيارة على Safari.
+            ## msoft v1.4.0 (.NET 10 + SQL Server Schema v2)
+            - **سداد فواتير الآجل بالكامل (كلي أو جزئي):**
+              - فلتر مخصص «⏳ فواتير الآجل» وزر «💳 سداد الآجل» داخل سجل الفواتير وشاشة العملاء ومركز التقارير (نقدي أو شبكة/تحويل) مع تحديث رصيد العميل وترحيل القيد المحاسبي المزدوج (`1101/1102` مقابل `1103`) وتحديث الصندوق تلقائياً.
+            - **مركز التقارير الشامل والجرد الفعلي (`📈 التقارير والجرد`):**
+              - تقارير كاملة مع فلترة بالتاريخ وطباعة وتصدير Excel/CSV: المبيعات والأرباح، المشتريات والموردين والمصروفات، تقييم المخزون، **الجرد الفعلي للمخزون مع حساب الفروقات وقيد التسوية التلقائي**، وتقرير فواتير الآجل والذمم.
+            - **إغلاق اليومية الشامل (`🔒 إغلاق اليومية`):**
+              - يغلق بضغطة واحدة جميع فواتير المطبخ النشطة، وجميع الفواتير المعلقة/المفتوحة (إلغاء مع إرجاع المخزون أو تحصيل نقدي)، ويُفرّغ الطاولات المشغولة ومهام الطباعة المعلقة ويغلق الورديات المفتوحة مع حفظ وطباعة تقرير Z للإغلاق اليومي.
+            - **هوية جديدة بالكامل باللون الأبيض والأخضر الزمردي + مبدّل ألوان فوري (`🎨 اللون`):**
+              - خلفية بيضاء نظيفة، شريط جانبي أبيض، لوجو وأيقونة ويندوز جديدة أبيض وأخضر، مع إمكانية اختيار 8 ألوان أخرى بضغطة واحدة.
           files: |
-            release/Msoft-Setup-1.3.6.exe
-            release/Msoft-1.3.6-win-x64.zip
+            release/Msoft-Setup-1.4.0.exe
+            release/Msoft-1.4.0-win-x64.zip

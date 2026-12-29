@@ -6,6 +6,7 @@
     serverUrl: (localStorage.getItem('msoft_server_url') || '').replace(/\/+$/, ''),
     lang: localStorage.getItem('msoft_lang') || 'ar',
     theme: localStorage.getItem('msoft_theme') || 'light',
+    accent: localStorage.getItem('msoft_accent') || 'emerald',
     view: 'pos',
     settings: null,
     network: null,
@@ -166,13 +167,53 @@
     };
   }
 
+  const ACCENT_PRESETS = [
+    { id: 'emerald', hex: '#059669', ar: 'أخضر زمردي (افتراضي)', en: 'Emerald Green (Default)' },
+    { id: 'blue',    hex: '#2563eb', ar: 'أزرق ملكي', en: 'Royal Blue' },
+    { id: 'navy',    hex: '#1e3a8a', ar: 'كحلي رسمي', en: 'Classic Navy' },
+    { id: 'teal',    hex: '#0d9488', ar: 'فيروزي', en: 'Teal' },
+    { id: 'purple',  hex: '#7c3aed', ar: 'بنفسجي', en: 'Purple' },
+    { id: 'crimson', hex: '#be123c', ar: 'عنابي', en: 'Crimson' },
+    { id: 'amber',   hex: '#d97706', ar: 'ذهبي', en: 'Amber Gold' },
+    { id: 'slate',   hex: '#334155', ar: 'رمادي فحمي', en: 'Slate Gray' }
+  ];
+
   function applyThemeAndLang() {
     document.documentElement.setAttribute('data-theme', state.theme);
+    document.documentElement.setAttribute('data-accent', state.accent || 'emerald');
     document.documentElement.lang = state.lang;
     document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
     document.title = state.lang === 'en'
       ? 'msoft — Restaurant POS & Accounting ERP (.NET 10)'
       : 'msoft — نظام إدارة ومحاسبة المطاعم (.NET 10)';
+  }
+
+  function openAccentColorModal() {
+    const isEn = state.lang === 'en';
+    openModal(isEn ? '🎨 Choose System Accent Color (White Theme)' : '🎨 اختيار لون النظام (خلفية بيضاء + لونك المفضل)', `
+      <p style="font-size:0.86rem;color:var(--text-muted);margin-bottom:12px">
+        ${isEn ? 'The entire system uses a crisp White base. Pick your preferred accent color below:' : 'النظام بالكامل باللون الأبيض النظيف — اختر اللون الأساسي المفضل للأزرار والقوائم:'}
+      </p>
+      <div class="grid-2" style="gap:10px;margin-bottom:14px">
+        ${ACCENT_PRESETS.map(p => `
+          <button type="button" class="btn" data-pick-accent="${p.id}" style="justify-content:flex-start;gap:10px;padding:12px;border:2px solid ${state.accent === p.id ? p.hex : 'var(--border)'};background:${state.accent === p.id ? 'var(--surface-alt)' : 'var(--surface)'}">
+            <span style="width:24px;height:24px;border-radius:8px;background:${p.hex};display:inline-block;flex-shrink:0"></span>
+            <span style="font-weight:700">${esc(isEn ? p.en : p.ar)}</span>
+          </button>`).join('')}
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-accent-close" style="width:100%">✓ ${isEn ? 'Done' : 'تم'}</button>
+    `);
+    document.getElementById('btn-accent-close').onclick = closeModal;
+    document.querySelectorAll('[data-pick-accent]').forEach(btn => {
+      btn.onclick = () => {
+        state.accent = btn.dataset.pickAccent;
+        localStorage.setItem('msoft_accent', state.accent);
+        applyThemeAndLang();
+        toast(isEn ? 'Theme color updated!' : 'تم تغيير لون النظام بنجاح!', 'success');
+        closeModal();
+        render();
+      };
+    });
   }
 
   async function refreshCoreData() {
@@ -430,6 +471,7 @@
         title: t('navOpsGroup'),
         items: [
           { id: 'dashboard', label: t('navDashboard'), icon: '📊' },
+          { id: 'reports', label: t('navReports'), icon: '📈' },
           { id: 'menu', label: t('navMenu'), icon: '🍔' },
           { id: 'inventory', label: t('navInventory'), icon: '📦' },
           { id: 'purchases', label: t('navPurchases'), icon: '🚚' },
@@ -453,7 +495,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.4.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft')}</div>
               <div class="sidebar-ver">msoft • ${esc(t('sidebarVer'))}</div>
@@ -489,6 +531,8 @@
               <span class="badge badge-accent">${esc(modeLabel)}</span>
             </div>
             <div class="topbar-group">
+              <button type="button" class="btn btn-sm btn-danger" id="btn-topbar-daily-close">🔒 ${esc(t('dailyCloseBtn'))}</button>
+              <button type="button" class="btn btn-sm" id="btn-topbar-accent">🎨 ${esc(t('themeColorBtn'))}</button>
               <a class="btn btn-sm" href="?display=queue" target="_blank">📺 ${esc(t('queueScreen'))}</a>
               <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? `☀️ ${esc(t('lightMode'))}` : `🌙 ${esc(t('darkMode'))}`}</button>
               <button class="btn btn-sm btn-primary" id="btn-toggle-lang">${state.lang === 'ar' ? 'EN' : 'عربي'}</button>
@@ -503,6 +547,10 @@
       btn.onclick = () => { state.view = btn.dataset.view; render(); };
     });
     document.getElementById('btn-logout').onclick = logout;
+    document.getElementById('btn-topbar-daily-close').onclick = () => {
+      if (window.MsoftReports) window.MsoftReports.openDailyCloseModal(() => render());
+    };
+    document.getElementById('btn-topbar-accent').onclick = openAccentColorModal;
     document.getElementById('btn-toggle-theme').onclick = () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem('msoft_theme', state.theme);
@@ -603,7 +651,7 @@
         root.innerHTML = `
           <div style="min-height:100vh;padding:24px;background:#11100f;color:#fff">
             <div style="text-align:center;margin-bottom:24px">
-              <h1 style="color:#ea580c;font-size:2.2rem">${esc(q.businessNameAr || 'msoft')} — ${esc(t('queueScreen'))}</h1>
+              <h1 style="color:#059669;font-size:2.2rem">${esc(q.businessNameAr || 'msoft')} — ${esc(t('queueScreen'))}</h1>
             </div>
             <div class="grid-2">
               <div class="card" style="background:#1c1917;border-color:#2f2b27">

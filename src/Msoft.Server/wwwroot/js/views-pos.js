@@ -585,20 +585,42 @@
     });
   };
 
-  // ==================== VIEW: ORDERS HISTORY ====================
+  // ==================== VIEW: ORDERS HISTORY & CREDIT SETTLEMENT ====================
+  let ordersFilter = 'all';
   window.MsoftViews.orders = async function (host) {
     const orders = await api('/api/orders');
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => isEn ? en : ar;
+    const unpaidCreditCount = orders.filter(o => o.status === 'paid' && Number(o.remainingCredit ?? (o.creditPaid - (o.creditSettledAmount || 0))) > 0.009).length;
+    const openCount = orders.filter(o => o.status === 'open').length;
+
+    const filtered = orders.filter(o => {
+      const remCr = Number(o.remainingCredit ?? Math.max(0, Number(o.creditPaid || 0) - Number(o.creditSettledAmount || 0)));
+      if (ordersFilter === 'credit_unpaid') return o.status === 'paid' && remCr > 0.009;
+      if (ordersFilter === 'open') return o.status === 'open';
+      if (ordersFilter === 'paid') return o.status === 'paid';
+      if (ordersFilter === 'refunded') return o.status === 'refunded' || o.status === 'void';
+      return true;
+    });
+
     host.innerHTML = `
       <div class="card">
-        <div class="card-header">
-          <div class="card-title">${esc(t('ordersTitle'))} (${orders.length})</div>
+        <div class="card-header" style="flex-wrap:wrap;gap:8px">
+          <div class="card-title">${esc(t('ordersTitle'))} (${filtered.length} / ${orders.length})</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="cat-pill ${ordersFilter === 'all' ? 'active' : ''}" data-ord-flt="all">${bi('الكل', 'All')} (${orders.length})</button>
+            <button type="button" class="cat-pill ${ordersFilter === 'credit_unpaid' ? 'active' : ''}" data-ord-flt="credit_unpaid">⏳ ${bi('فواتير الآجل', 'Unpaid Credit')} (${unpaidCreditCount})</button>
+            <button type="button" class="cat-pill ${ordersFilter === 'open' ? 'active' : ''}" data-ord-flt="open">🧾 ${bi('معلقة / مفتوحة', 'Open')} (${openCount})</button>
+            <button type="button" class="cat-pill ${ordersFilter === 'paid' ? 'active' : ''}" data-ord-flt="paid">✅ ${bi('مدفوعة', 'Paid')}</button>
+            <button type="button" class="cat-pill ${ordersFilter === 'refunded' ? 'active' : ''}" data-ord-flt="refunded">↩️ ${bi('مرتجع / ملغي', 'Refund/Void')}</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
                 <th>${esc(t('colInvoiceNo'))}</th>
-                <th>${esc(t('colCountry'))}</th>
+                <th>${bi('العميل', 'Customer')}</th>
                 <th>${esc(t('colType'))}</th>
                 <th>${esc(t('colTax'))}</th>
                 <th>${esc(t('colTotal'))}</th>
@@ -608,29 +630,48 @@
               </tr>
             </thead>
             <tbody>
-              ${orders.map(o => `
+              ${filtered.length === 0 ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px">${bi('لا توجد فواتير في هذا التصنيف', 'No orders in this filter')}</td></tr>` : filtered.map(o => {
+                const remCr = Number(o.remainingCredit ?? Math.max(0, Number(o.creditPaid || 0) - Number(o.creditSettledAmount || 0)));
+                const hasCredit = Number(o.creditPaid || 0) > 0.009;
+                const sym = state.lang === 'en' ? (o.currencySymbolEn || o.currencySymbolAr) : o.currencySymbolAr;
+                return `
                 <tr>
                   <td><b>${esc(o.orderNo)}</b></td>
-                  <td><span class="badge badge-accent">${esc(o.countryCode || 'SA')} • ${esc(o.invoiceTemplateStyle || '')}</span></td>
+                  <td>${esc(o.customerName || '—')}</td>
                   <td>${esc(o.orderType)} ${o.tableCode ? `(${esc(o.tableCode)})` : ''}</td>
                   <td>${o.taxAmount.toFixed(o.currencyDecimals ?? 2)} (${o.taxRate}%)</td>
-                  <td><b>${o.totalAmount.toFixed(o.currencyDecimals ?? 2)} ${esc(state.lang === 'en' ? (o.currencySymbolEn || o.currencySymbolAr) : o.currencySymbolAr)}</b></td>
-                  <td>${esc(o.paymentMethod)}</td>
-                  <td><span class="badge ${o.status === 'paid' ? 'badge-success' : o.status === 'refunded' ? 'badge-danger' : 'badge-warning'}">${esc(o.status)}</span></td>
-                  <td style="display:flex;gap:6px">
-                    <button class="btn btn-sm" data-view-ord="${o.id}">${esc(t('viewPrint'))}</button>
-                    ${o.status === 'paid' ? `<button class="btn btn-danger btn-sm" data-refund-ord="${o.id}">${esc(t('refund'))}</button>` : ''}
+                  <td><b>${o.totalAmount.toFixed(o.currencyDecimals ?? 2)} ${esc(sym)}</b></td>
+                  <td>
+                    ${esc(o.paymentMethod)}
+                    ${hasCredit && remCr > 0.009 ? `<div><span class="badge badge-warning">${bi('متبقي آجل', 'Credit Due')}: ${remCr.toFixed(o.currencyDecimals ?? 2)} ${esc(sym)}</span></div>` : ''}
+                    ${hasCredit && remCr <= 0.009 ? `<div><span class="badge badge-success">✅ ${bi('مسدّد الآجل', 'Credit Paid')}</span></div>` : ''}
                   </td>
-                </tr>`).join('')}
+                  <td><span class="badge ${o.status === 'paid' ? 'badge-success' : (o.status === 'refunded' || o.status === 'void') ? 'badge-danger' : 'badge-warning'}">${esc(o.status)}</span></td>
+                  <td style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-sm" data-view-ord="${o.id}">${esc(t('viewPrint'))}</button>
+                    ${o.status === 'paid' && remCr > 0.009 ? `<button type="button" class="btn btn-success btn-sm" data-settle-cr="${o.id}">💳 ${bi('سداد الآجل', 'Settle Credit')}</button>` : ''}
+                    ${o.status === 'paid' ? `<button type="button" class="btn btn-danger btn-sm" data-refund-ord="${o.id}">${esc(t('refund'))}</button>` : ''}
+                  </td>
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
         </div>
       </div>`;
 
+    host.querySelectorAll('[data-ord-flt]').forEach(b => {
+      b.onclick = () => { ordersFilter = b.dataset.ordFlt; render(); };
+    });
     host.querySelectorAll('[data-view-ord]').forEach(b => {
       b.onclick = () => {
         const o = orders.find(x => x.id === Number(b.dataset.viewOrd));
         if (o) showReceiptModal({ order: o, kitchenTickets: [] });
+      };
+    });
+    host.querySelectorAll('[data-settle-cr]').forEach(b => {
+      b.onclick = () => {
+        const o = orders.find(x => x.id === Number(b.dataset.settleCr));
+        if (o && window.MsoftReports) window.MsoftReports.openSettleCreditOrderModal(o, () => render());
       };
     });
     host.querySelectorAll('[data-refund-ord]').forEach(b => {

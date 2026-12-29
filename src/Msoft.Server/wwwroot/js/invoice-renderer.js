@@ -140,8 +140,8 @@
         </div>
 
         ${(order.orderType === 'car' || order.carPlate || order.carModelColor) ? `
-          <div style="border:2px solid #c2410c;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:0.8rem;background:#fff7ed;text-align:center">
-            <div style="font-weight:900;color:#c2410c">🚗 ${dual('طلب سيارة (Drive-Thru)', 'Car Order (Drive-Thru)', invLang)}</div>
+          <div style="border:2px solid #059669;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:0.8rem;background:#ecfdf5;text-align:center">
+            <div style="font-weight:900;color:#059669">🚗 ${dual('طلب سيارة (Drive-Thru)', 'Car Order (Drive-Thru)', invLang)}</div>
             ${order.carPlate ? `<div>${dual('رقم اللوحة', 'Plate', invLang)}: <b>${esc(order.carPlate)}</b></div>` : ''}
             ${order.carModelColor ? `<div>${dual('السيارة', 'Vehicle', invLang)}: <b>${esc(order.carModelColor)}</b></div>` : ''}
           </div>` : ''}

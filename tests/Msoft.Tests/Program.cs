@@ -332,10 +332,55 @@ try
     Assert(store.Read(s => s.JournalEntries.Any(j => j.ReferenceId == carRes.Order.OrderNo && j.Lines.Any(l => l.AccountCode == "4105"))),
         "Car Order posts revenue to dedicated account 4105 (Car Orders / Drive-Thru)");
 
+    // 16. v1.4.0: Credit Invoice Settlement, Physical Stocktake & End-of-Day Daily Close
+    var creditOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        CustomerId = 1,
+        PayNow = true,
+        PaymentMethod = "credit",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1));
+    Assert(creditOrder.Order.CreditPaid > 0m && creditOrder.Order.RemainingCredit == creditOrder.Order.CreditPaid,
+        "Credit invoice created with full RemainingCredit balance");
+
+    var partialAmt = AccountingService.Round2(creditOrder.Order.CreditPaid / 2m);
+    var settle1 = store.Write(s => OrderService.SettleCreditOrder(s, creditOrder.Order.Id, partialAmt, "cash", 1, "المدير", "دفعة أولى"));
+    Assert(settle1.Order.CreditSettledAmount == partialAmt && settle1.Order.RemainingCredit > 0m,
+        "Partial credit settlement updates RemainingCredit accurately");
+
+    var settle2 = store.Write(s => OrderService.SettleCreditOrder(s, creditOrder.Order.Id, 0m, "card", 1, "المدير", "سداد المتبقي"));
+    Assert(settle2.Order.RemainingCredit == 0m && store.Read(s => s.Customers.First(c => c.Id == 1).CreditBalance == 0m),
+        "Full credit settlement clears invoice remaining balance and customer CreditBalance");
+
+    var invFirst = store.Read(s => s.Inventory.First());
+    var stocktakeRec = store.Write(s => OrderService.ExecuteStocktake(
+        s, new() { (invFirst.Id, Math.Max(0m, invFirst.Quantity - 2m)) }, 1, "المدير", "جرد تجريبي"));
+    Assert(stocktakeRec.ItemsCount == 1 && stocktakeRec.TotalVarianceValue < 0m
+        && store.Read(s => s.JournalEntries.Any(j => j.ReferenceType == "stocktake" && j.ReferenceId == stocktakeRec.StocktakeNo)),
+        "Physical stocktake updates inventory stock and posts balanced GL variance entry");
+
+    // Leave an open table order + pending kitchen/print jobs, then run End-of-Day Daily Close
+    store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "dine_in",
+        TableId = 2,
+        PayNow = false,
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1));
+    var eod = store.Write(s => OrderService.ExecuteDailyClose(s, "void", null, 1, "المدير", "إغلاق نهاية اليوم"));
+    Assert(eod.ClosedOpenOrdersCount >= 1 && eod.ClosedKitchenOrdersCount >= 1 && eod.ClosedShiftsCount >= 1
+        && store.Read(s => !s.Orders.Any(o => o.Status == "open")
+            && !s.Orders.Any(o => o.KitchenStatus != "served")
+            && !s.PrintJobs.Any(p => p.Status == "pending")
+            && !s.Tables.Any(t => t.Status != "available")
+            && !s.Shifts.Any(sh => sh.Status == "open")),
+        "End-of-Day Daily Close closes ALL open orders, kitchen tickets, print jobs, occupied tables, and open shifts");
+
     var tbFinal = store.Read(AccountingService.GetTrialBalance);
     var bsFinal = store.Read(AccountingService.GetBalanceSheet);
     Assert(tbFinal.IsBalanced && bsFinal.IsBalanced,
-        "Trial Balance & Balance Sheet remain 100% balanced after Car Orders & multi-country invoices");
+        "Trial Balance & Balance Sheet remain 100% balanced after Credit Settlement, Stocktake, Daily Close & Car Orders");
 
     var dbHealthJson = System.Text.Json.JsonSerializer.Serialize(store.VerifyDatabaseIntegrity());
     Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":2"),

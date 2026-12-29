@@ -25,6 +25,7 @@
 
       navOpsGroup: 'الإدارة والمخزون',
       navDashboard: 'لوحة القيادة',
+      navReports: 'التقارير والجرد',
       navMenu: 'قائمة الأصناف والمنيو',
       navInventory: 'المخزون والوصفات',
       navPurchases: 'المشتريات والموردون',
@@ -41,6 +42,8 @@
       shiftOpenBadge: 'وردية مفتوحة',
       noShiftBadge: 'لا توجد وردية مفتوحة — افتح وردية',
       queueScreen: 'شاشة الانتظار',
+      dailyCloseBtn: 'إغلاق اليومية',
+      themeColorBtn: 'اللون',
       lightMode: 'نهاري',
       darkMode: 'ليلي',
       taxFreeShort: 'بدون ضريبة 0%',
@@ -203,6 +206,7 @@
 
       navOpsGroup: 'Catalog & Inventory',
       navDashboard: 'Dashboard',
+      navReports: 'Reports & Stocktake',
       navMenu: 'Menu & Items',
       navInventory: 'Inventory & Recipes',
       navPurchases: 'Purchases & Suppliers',
@@ -219,6 +223,8 @@
       shiftOpenBadge: 'Shift Open',
       noShiftBadge: 'No Open Shift — Open Shift',
       queueScreen: 'Queue Display',
+      dailyCloseBtn: 'Daily Close',
+      themeColorBtn: 'Color',
       lightMode: 'Light',
       darkMode: 'Dark',
       taxFreeShort: 'Tax-Free 0%',

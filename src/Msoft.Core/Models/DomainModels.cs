@@ -113,6 +113,9 @@ public sealed class AppSettings
     public string AutoBackupDir { get; set; } = "";
     public string LastBackupAt { get; set; } = "";
     public string OwnerWhatsapp { get; set; } = "";
+
+    // UI Appearance (White Theme + Customizable Accent Color)
+    public string ThemeAccent { get; set; } = "emerald"; // emerald | blue | navy | teal | purple | crimson | amber | slate
 }
 
 public sealed class User
@@ -253,6 +256,10 @@ public sealed class Order
     public decimal CardPaid { get; set; }
     public decimal DeliveryPaid { get; set; }
     public decimal CreditPaid { get; set; }
+    public decimal CreditSettledAmount { get; set; }
+    public string? CreditSettledAt { get; set; }
+    public string CreditSettlementMethod { get; set; } = "";
+    public decimal RemainingCredit => Math.Max(0m, CreditPaid - CreditSettledAmount);
     public decimal WalletPaid { get; set; }
     public decimal ChangeGiven { get; set; }
 
@@ -488,6 +495,74 @@ public sealed class PrintJob
     public string? PrintedAt { get; set; }
 }
 
+public sealed class CreditPayment
+{
+    public int Id { get; set; }
+    public string PaymentNo { get; set; } = "";
+    public int? OrderId { get; set; }
+    public string OrderNo { get; set; } = "";
+    public int? CustomerId { get; set; }
+    public string CustomerName { get; set; } = "";
+    public decimal Amount { get; set; }
+    public string PaymentMethod { get; set; } = "cash"; // cash | card
+    public int? ShiftId { get; set; }
+    public int UserId { get; set; } = 1;
+    public string UserNameAr { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+}
+
+public sealed class StocktakeLine
+{
+    public int InventoryItemId { get; set; }
+    public string Sku { get; set; } = "";
+    public string ItemNameAr { get; set; } = "";
+    public string Unit { get; set; } = "kg";
+    public decimal SystemQty { get; set; }
+    public decimal ActualQty { get; set; }
+    public decimal VarianceQty { get; set; }
+    public decimal UnitCost { get; set; }
+    public decimal VarianceValue { get; set; }
+}
+
+public sealed class StocktakeRecord
+{
+    public int Id { get; set; }
+    public string StocktakeNo { get; set; } = "";
+    public string CountDate { get; set; } = DateTime.UtcNow.ToString("yyyy-MM-dd");
+    public string PerformedBy { get; set; } = "";
+    public int ItemsCount { get; set; }
+    public decimal TotalVarianceValue { get; set; }
+    public string Notes { get; set; } = "";
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+    public List<StocktakeLine> Lines { get; set; } = new();
+}
+
+public sealed class DailyClosure
+{
+    public int Id { get; set; }
+    public string ClosureNo { get; set; } = "";
+    public string BusinessDate { get; set; } = DateTime.UtcNow.ToString("yyyy-MM-dd");
+    public string ClosedAt { get; set; } = DateTime.UtcNow.ToString("O");
+    public string ClosedByNameAr { get; set; } = "";
+    public int ClosedOpenOrdersCount { get; set; }
+    public int ClosedKitchenOrdersCount { get; set; }
+    public int ClearedPrintJobsCount { get; set; }
+    public int FreedTablesCount { get; set; }
+    public int ClosedShiftsCount { get; set; }
+    public string OpenOrdersAction { get; set; } = "void"; // void | settle_cash
+    public int PaidOrdersCount { get; set; }
+    public decimal TotalSales { get; set; }
+    public decimal CashSales { get; set; }
+    public decimal CardSales { get; set; }
+    public decimal CreditSales { get; set; }
+    public decimal CreditCollected { get; set; }
+    public decimal TotalVat { get; set; }
+    public decimal TotalPurchases { get; set; }
+    public decimal TotalExpenses { get; set; }
+    public string Notes { get; set; } = "";
+}
+
 public sealed class DataSnapshot
 {
     public int SchemaVersion { get; set; } = 2;
@@ -514,5 +589,8 @@ public sealed class DataSnapshot
     public List<BranchTransfer> BranchTransfers { get; set; } = new();
     public List<PayrollRun> PayrollRuns { get; set; } = new();
     public List<PrintJob> PrintJobs { get; set; } = new();
+    public List<CreditPayment> CreditPayments { get; set; } = new();
+    public List<StocktakeRecord> Stocktakes { get; set; } = new();
+    public List<DailyClosure> DailyClosures { get; set; } = new();
     public Dictionary<string, int> Sequences { get; set; } = new();
 }

@@ -416,6 +416,12 @@ public sealed class MsoftStore : IDisposable
 
         if (string.IsNullOrWhiteSpace(s.Settings.AppBrand))
             s.Settings.AppBrand = "msoft";
+        if (string.IsNullOrWhiteSpace(s.Settings.ThemeAccent))
+            s.Settings.ThemeAccent = "emerald";
+
+        s.CreditPayments ??= new();
+        s.Stocktakes ??= new();
+        s.DailyClosures ??= new();
 
         if (s.Branches.Count == 0)
         {
@@ -456,6 +462,9 @@ public sealed class MsoftStore : IDisposable
         SyncSeq(s, "payroll", s.PayrollRuns.Select(x => x.Id));
         SyncSeq(s, "feedback", s.Feedback.Select(x => x.Id));
         SyncSeq(s, "print_job", s.PrintJobs.Select(x => x.Id));
+        SyncSeq(s, "credit_payment", s.CreditPayments.Select(x => x.Id));
+        SyncSeq(s, "stocktake", s.Stocktakes.Select(x => x.Id));
+        SyncSeq(s, "daily_closure", s.DailyClosures.Select(x => x.Id));
     }
 
     public object VerifyDatabaseIntegrity()

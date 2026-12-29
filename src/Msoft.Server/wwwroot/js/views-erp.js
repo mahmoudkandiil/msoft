@@ -30,28 +30,44 @@
         </div>
         <div class="card">
           <div class="card-title" style="margin-bottom:10px">${esc(t('systemStatus'))}</div>
-          <div class="totals-box" style="gap:8px">
+          <div class="totals-box" style="gap:8px;margin-bottom:12px">
             <div class="totals-row"><span>${esc(t('activeDb'))}</span><b>${esc(state.network?.databaseProvider || 'LocalFile')}</b></div>
             <div class="totals-row"><span>${esc(t('networkMode'))}</span><b>${esc(s.deploymentMode === 'client' ? t('clientModeBadge') : t('serverModeBadge'))}</b></div>
             <div class="totals-row"><span>${esc(t('lanUrl'))}</span><code dir="ltr">${esc(state.network?.primaryServerUrl || '')}</code></div>
             <div class="totals-row"><span>${esc(t('countryAndTax'))}</span><b>${esc(s.countryCode)}${pick(s.taxAuthorityAr, s.taxAuthorityEn) ? ` • ${esc(pick(s.taxAuthorityAr, s.taxAuthorityEn))}` : ''} (${s.taxRate}%)</b></div>
             <div class="totals-row"><span>${esc(t('lowStockItems'))}</span><span class="badge ${p.lowStockCount > 0 ? 'badge-warning' : 'badge-success'}">${p.lowStockCount}</span></div>
           </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-dash-reports">📈 ${bi('التقارير الشاملة والجرد', 'Full Reports & Stocktake')}</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-dash-eod">🔒 ${bi('إغلاق اليومية (المطبخ والمعلق)', 'End-of-Day Close')}</button>
+          </div>
         </div>
       </div>`;
+
+    document.getElementById('btn-dash-reports')?.addEventListener('click', () => { state.view = 'reports'; render(); });
+    document.getElementById('btn-dash-eod')?.addEventListener('click', () => {
+      if (window.MsoftReports) window.MsoftReports.openDailyCloseModal(() => render());
+    });
   };
 
-  // ==================== SHIFTS & Z-REPORT ====================
+  // ==================== SHIFTS & END-OF-DAY DAILY CLOSE ====================
   window.MsoftViews.shifts = async function (host) {
-    const [curRes, shifts] = await Promise.all([api('/api/shifts/current'), api('/api/shifts')]);
+    const [curRes, shifts, closures] = await Promise.all([
+      api('/api/shifts/current'),
+      api('/api/shifts'),
+      api('/api/daily-close/history').catch(() => [])
+    ]);
     const sh = curRes.shift;
     state.currentShift = sh;
 
     host.innerHTML = `
       <div class="card" style="margin-bottom:16px">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px">
           <div class="card-title">${esc(t('currentShiftTitle'))}</div>
-          ${sh ? `<button class="btn btn-danger" id="btn-close-shift">${esc(t('closeShiftBtn'))}</button>` : `<button class="btn btn-success" id="btn-open-shift">${esc(t('openShiftBtn'))}</button>`}
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-danger" id="btn-daily-close-eod">🔒 ${bi('إغلاق اليومية (إغلاق المطبخ والمعلق والكل)', 'End-of-Day Close All')}</button>
+            ${sh ? `<button type="button" class="btn btn-warning" id="btn-close-shift">${esc(t('closeShiftBtn'))}</button>` : `<button type="button" class="btn btn-success" id="btn-open-shift">${esc(t('openShiftBtn'))}</button>`}
+          </div>
         </div>
         ${sh ? `
           <div class="grid-4">
@@ -60,6 +76,28 @@
             <div class="kpi-card"><div class="kpi-label">${bi('نقدي / شبكة', 'Cash / Card')}</div><div class="kpi-val" style="font-size:1.15rem">${fmt(sh.cashSales)} / ${fmt(sh.cardSales)}</div></div>
             <div class="kpi-card"><div class="kpi-label">${bi('النقد المتوقع بالصندوق', 'Expected Cash')}</div><div class="kpi-val" style="color:var(--success)">${fmt(sh.expectedCash)}</div></div>
           </div>` : `<div style="color:var(--text-muted)">${esc(t('noOpenShiftMsg'))}</div>`}
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-title" style="margin-bottom:12px">🔒 ${bi('سجل إغلاقات اليومية (End-of-Day Closures)', 'End-of-Day Closures History')} (${closures.length})</div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>${bi('رقم الإغلاق', 'Closure No')}</th><th>${bi('التاريخ', 'Date')}</th><th>${bi('بواسطة', 'By')}</th><th>${bi('معلق مُغلق', 'Open Closed')}</th><th>${bi('مطبخ مُغلق', 'Kitchen Closed')}</th><th>${bi('إجمالي المبيعات', 'Sales')}</th><th>${bi('تحصيل آجل', 'Credit Coll.')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
+            <tbody>
+              ${closures.length ? closures.map(c => `
+                <tr>
+                  <td><b>${esc(c.closureNo)}</b></td>
+                  <td>${esc(c.businessDate)}</td>
+                  <td>${esc(c.closedByNameAr)}</td>
+                  <td>${c.closedOpenOrdersCount}</td>
+                  <td>${c.closedKitchenOrdersCount}</td>
+                  <td><b style="color:var(--primary)">${fmt(c.totalSales)}</b></td>
+                  <td style="color:var(--success)">${fmt(c.creditCollected)}</td>
+                  <td><button type="button" class="btn btn-sm" data-view-eod="${c.id}">🖨️ ${bi('عرض / طباعة', 'View / Print')}</button></td>
+                </tr>`).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--text-muted)">${bi('لا توجد إغلاقات يومية سابقة بعد — اضغط «🔒 إغلاق اليومية» لإغلاق المطبخ والفواتير المعلقة والورديات', 'No end-of-day closures yet')}</td></tr>`}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div class="card">
@@ -84,6 +122,16 @@
           </table>
         </div>
       </div>`;
+
+    document.getElementById('btn-daily-close-eod')?.addEventListener('click', () => {
+      if (window.MsoftReports) window.MsoftReports.openDailyCloseModal(() => render());
+    });
+    host.querySelectorAll('[data-view-eod]').forEach(b => {
+      b.onclick = () => {
+        const c = closures.find(x => x.id === Number(b.dataset.viewEod));
+        if (c && window.MsoftReports) window.MsoftReports.showDailyClosureSummaryModal(c);
+      };
+    });
 
     document.getElementById('btn-open-shift')?.addEventListener('click', () => {
       openModal(t('openShiftBtn'), `
@@ -161,7 +209,7 @@
               ${state.categories.map(c => {
                 const cnt = countByCat.get(c.id) || 0;
                 return `<button type="button" class="cat-pill ${String(menuFilterCatId) === String(c.id) ? 'active' : ''}" data-mcat-filter="${c.id}">
-                  <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(c.color || '#c2410c')};margin-inline-end:6px"></span>${esc(pick(c.nameAr, c.nameEn))} (${cnt})
+                  <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(c.color || '#059669')};margin-inline-end:6px"></span>${esc(pick(c.nameAr, c.nameEn))} (${cnt})
                 </button>`;
               }).join('')}
             </div>
@@ -170,7 +218,7 @@
                 const cnt = countByCat.get(c.id) || 0;
                 const pr = printerById.get(c.kitchenPrinterId);
                 return `
-                  <div style="padding:12px;border:1px solid var(--border);border-inline-start:4px solid ${esc(c.color || '#c2410c')};border-radius:12px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <div style="padding:12px;border:1px solid var(--border);border-inline-start:4px solid ${esc(c.color || '#059669')};border-radius:12px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:8px">
                     <div style="min-width:0">
                       <div style="font-weight:800;font-size:0.95rem">${esc(pick(c.nameAr, c.nameEn))}</div>
                       <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px">
@@ -243,7 +291,7 @@
                 ${state.printers.map(p => `<option value="${p.id}" ${existingCat && existingCat.kitchenPrinterId === p.id ? 'selected' : ''}>${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}
               </select>
             </div>
-            <div class="field"><label>${bi('لون التصنيف', 'Color')}</label><input id="cat-color" class="input" type="color" value="${esc(existingCat?.color || '#c2410c')}" style="height:40px;padding:4px" /></div>
+            <div class="field"><label>${bi('لون التصنيف', 'Color')}</label><input id="cat-color" class="input" type="color" value="${esc(existingCat?.color || '#059669')}" style="height:40px;padding:4px" /></div>
           </div>
           <button type="button" class="btn btn-primary" id="cat-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
 
@@ -268,7 +316,7 @@
             const payload = {
               nameAr: nameAr || nameEn,
               nameEn: nameEn || nameAr,
-              color: document.getElementById('cat-color').value || '#c2410c',
+              color: document.getElementById('cat-color').value || '#059669',
               kitchenPrinterId: prVal ? Number(prVal) : null
             };
             if (existingCat && existingCat.id) {
@@ -763,9 +811,12 @@
                   <td><b>${esc(c.name)}</b></td>
                   <td>${esc(c.phone)}</td>
                   <td><b style="color:var(--success)">${fmt(c.walletBalance)}</b></td>
-                  <td>${fmt(c.creditBalance)}</td>
+                  <td><b style="color:${Number(c.creditBalance || 0) > 0 ? 'var(--danger)' : 'inherit'}">${fmt(c.creditBalance)}</b></td>
                   <td>${fmt(c.totalSpent)}</td>
-                  <td><button type="button" class="btn btn-sm btn-primary" data-topup="${c.id}">+ ${bi('شحن محفظة 100', 'Top-up 100')}</button></td>
+                  <td style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-sm btn-primary" data-topup="${c.id}">+ ${bi('شحن محفظة 100', 'Top-up 100')}</button>
+                    ${Number(c.creditBalance || 0) > 0.009 ? `<button type="button" class="btn btn-sm btn-success" data-settle-cust-cr="${c.id}">💳 ${bi('سداد الآجل', 'Settle Credit')}</button>` : ''}
+                  </td>
                 </tr>`).join('')}
             </tbody>
           </table>
@@ -794,6 +845,12 @@
           await api(`/api/customers/${b.dataset.topup}/wallet-topup`, { method: 'POST', body: { amount: 100, paymentMethod: 'cash' } });
           toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+    host.querySelectorAll('[data-settle-cust-cr]').forEach(b => {
+      b.onclick = () => {
+        const cust = customers.find(x => x.id === Number(b.dataset.settleCustCr));
+        if (cust && window.MsoftReports) window.MsoftReports.openSettleCustomerCreditModal(cust, () => render());
       };
     });
   };

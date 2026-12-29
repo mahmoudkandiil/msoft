@@ -341,10 +341,17 @@ public static class OrderService
         var paid = orders.Where(o => o.Status == "paid").ToList();
         var refunded = orders.Where(o => o.Status == "refunded").ToList();
 
+        var cashCreditCollections = s.CreditPayments
+            .Where(cp => cp.ShiftId == shift.Id && cp.PaymentMethod == "cash")
+            .Sum(cp => cp.Amount);
+        var cardCreditCollections = s.CreditPayments
+            .Where(cp => cp.ShiftId == shift.Id && cp.PaymentMethod == "card")
+            .Sum(cp => cp.Amount);
+
         shift.OrdersCount = paid.Count;
         shift.TotalSales = AccountingService.Round2(paid.Sum(o => o.TotalAmount));
-        shift.CashSales = AccountingService.Round2(paid.Sum(o => o.CashPaid));
-        shift.CardSales = AccountingService.Round2(paid.Sum(o => o.CardPaid));
+        shift.CashSales = AccountingService.Round2(paid.Sum(o => o.CashPaid) + cashCreditCollections);
+        shift.CardSales = AccountingService.Round2(paid.Sum(o => o.CardPaid) + cardCreditCollections);
         shift.DeliverySales = AccountingService.Round2(paid.Sum(o => o.DeliveryPaid));
         shift.CreditSales = AccountingService.Round2(paid.Sum(o => o.CreditPaid));
         shift.WalletSales = AccountingService.Round2(paid.Sum(o => o.WalletPaid));
@@ -606,5 +613,359 @@ public static class OrderService
                 g.Key.StationCopies,
                 g.ToList()))
             .ToList();
+    }
+
+    public static (Order Order, CreditPayment Payment) SettleCreditOrder(
+        DataSnapshot s, int orderId, decimal amount, string paymentMethod, int userId, string userNameAr, string notes = "")
+    {
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الفاتورة غير موجودة / Order not found");
+
+        if (order.Status != "paid")
+            throw new InvalidOperationException("لا يمكن سداد الآجل إلا لفاتورة معتمدة / Order is not active");
+
+        var remaining = AccountingService.Round2(Math.Max(0m, order.CreditPaid - order.CreditSettledAmount));
+        if (remaining <= 0m)
+            throw new InvalidOperationException("تم سداد مبلغ الآجل لهذه الفاتورة بالكامل مسبقاً / Credit invoice is already fully settled");
+
+        var payAmt = amount <= 0m ? remaining : AccountingService.Round2(Math.Min(amount, remaining));
+        var pm = string.Equals(paymentMethod, "card", StringComparison.OrdinalIgnoreCase) ? "card" : "cash";
+        var openShift = GetOpenShift(s);
+
+        order.CreditSettledAmount = AccountingService.Round2(order.CreditSettledAmount + payAmt);
+        order.CreditSettledAt = DateTime.UtcNow.ToString("O");
+        order.CreditSettlementMethod = pm;
+
+        Customer? cust = null;
+        if (order.CustomerId.HasValue)
+        {
+            cust = s.Customers.FirstOrDefault(c => c.Id == order.CustomerId.Value);
+            if (cust is not null)
+                cust.CreditBalance = AccountingService.Round2(Math.Max(0m, cust.CreditBalance - payAmt));
+        }
+
+        var payId = MsoftStore.NextId(s, "credit_payment");
+        var payment = new CreditPayment
+        {
+            Id = payId,
+            PaymentNo = $"CR-{DateTime.UtcNow:yyyyMMdd}-{payId:D4}",
+            OrderId = order.Id,
+            OrderNo = order.OrderNo,
+            CustomerId = order.CustomerId,
+            CustomerName = !string.IsNullOrWhiteSpace(order.CustomerName) ? order.CustomerName : (cust?.Name ?? ""),
+            Amount = payAmt,
+            PaymentMethod = pm,
+            ShiftId = openShift?.Id,
+            UserId = userId,
+            UserNameAr = userNameAr,
+            Notes = notes?.Trim() ?? "",
+            CreatedAt = DateTime.UtcNow.ToString("O")
+        };
+        s.CreditPayments.Add(payment);
+
+        var drAccount = pm == "card" ? "1102" : "1101";
+        AccountingService.PostJournalEntry(
+            s,
+            $"سداد فاتورة آجل {order.OrderNo} ({payment.CustomerName})",
+            $"Credit settlement for {order.OrderNo}",
+            "credit_settlement",
+            payment.PaymentNo,
+            userId,
+            new()
+            {
+                new JournalLine { AccountCode = drAccount, Debit = payAmt, Memo = $"تحصيل آجل {order.OrderNo}" },
+                new JournalLine { AccountCode = "1103", Credit = payAmt, Memo = $"تخفيض ذمم عملاء {order.OrderNo}" }
+            });
+
+        if (openShift is not null)
+            RecalculateShift(s, openShift);
+
+        return (order, payment);
+    }
+
+    public static (Customer Customer, CreditPayment Payment, int SettledOrdersCount) SettleCustomerCredit(
+        DataSnapshot s, int customerId, decimal amount, string paymentMethod, int userId, string userNameAr, string notes = "")
+    {
+        var cust = s.Customers.FirstOrDefault(c => c.Id == customerId)
+            ?? throw new InvalidOperationException("العميل غير موجود / Customer not found");
+
+        var unpaidOrders = s.Orders
+            .Where(o => o.Status == "paid" && o.CustomerId == customerId && o.CreditPaid - o.CreditSettledAmount > 0.009m)
+            .OrderBy(o => o.Id)
+            .ToList();
+
+        var totalOutstanding = Math.Max(cust.CreditBalance, unpaidOrders.Sum(o => o.CreditPaid - o.CreditSettledAmount));
+        totalOutstanding = AccountingService.Round2(totalOutstanding);
+        if (totalOutstanding <= 0m)
+            throw new InvalidOperationException("لا يوجد رصيد آجل مستحق على هذا العميل / Customer has no outstanding credit balance");
+
+        var payAmt = amount <= 0m ? totalOutstanding : AccountingService.Round2(Math.Min(amount, totalOutstanding));
+        var pm = string.Equals(paymentMethod, "card", StringComparison.OrdinalIgnoreCase) ? "card" : "cash";
+        var openShift = GetOpenShift(s);
+
+        var leftToAllocate = payAmt;
+        var settledOrders = 0;
+        foreach (var ord in unpaidOrders)
+        {
+            if (leftToAllocate <= 0m) break;
+            var ordRem = AccountingService.Round2(ord.CreditPaid - ord.CreditSettledAmount);
+            var alloc = Math.Min(leftToAllocate, ordRem);
+            ord.CreditSettledAmount = AccountingService.Round2(ord.CreditSettledAmount + alloc);
+            ord.CreditSettledAt = DateTime.UtcNow.ToString("O");
+            ord.CreditSettlementMethod = pm;
+            leftToAllocate = AccountingService.Round2(leftToAllocate - alloc);
+            settledOrders++;
+        }
+
+        cust.CreditBalance = AccountingService.Round2(Math.Max(0m, cust.CreditBalance - payAmt));
+
+        var payId = MsoftStore.NextId(s, "credit_payment");
+        var payment = new CreditPayment
+        {
+            Id = payId,
+            PaymentNo = $"CR-{DateTime.UtcNow:yyyyMMdd}-{payId:D4}",
+            CustomerId = cust.Id,
+            CustomerName = cust.Name,
+            Amount = payAmt,
+            PaymentMethod = pm,
+            ShiftId = openShift?.Id,
+            UserId = userId,
+            UserNameAr = userNameAr,
+            Notes = notes?.Trim() ?? "",
+            CreatedAt = DateTime.UtcNow.ToString("O")
+        };
+        s.CreditPayments.Add(payment);
+
+        var drAccount = pm == "card" ? "1102" : "1101";
+        AccountingService.PostJournalEntry(
+            s,
+            $"سداد ذمم العميل الآجل: {cust.Name}",
+            $"Customer credit settlement: {cust.Name}",
+            "credit_settlement",
+            payment.PaymentNo,
+            userId,
+            new()
+            {
+                new JournalLine { AccountCode = drAccount, Debit = payAmt, Memo = $"تحصيل ذمم {cust.Name}" },
+                new JournalLine { AccountCode = "1103", Credit = payAmt, Memo = $"تخفيض ذمم {cust.Name}" }
+            });
+
+        if (openShift is not null)
+            RecalculateShift(s, openShift);
+
+        return (cust, payment, settledOrders);
+    }
+
+    public static StocktakeRecord ExecuteStocktake(
+        DataSnapshot s, List<(int InventoryItemId, decimal ActualQty)> counts, int userId, string userNameAr, string notes = "")
+    {
+        if (counts is null || counts.Count == 0)
+            throw new InvalidOperationException("أدخل صنفاً مخزنياً واحداً على الأقل للجرد / Provide at least one inventory item");
+
+        var stId = MsoftStore.NextId(s, "stocktake");
+        var record = new StocktakeRecord
+        {
+            Id = stId,
+            StocktakeNo = $"ST-{DateTime.UtcNow:yyyyMMdd}-{stId:D4}",
+            CountDate = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+            PerformedBy = userNameAr,
+            Notes = notes?.Trim() ?? "",
+            CreatedAt = DateTime.UtcNow.ToString("O")
+        };
+
+        decimal totalVarianceValue = 0m;
+        foreach (var (invId, rawActual) in counts)
+        {
+            var inv = s.Inventory.FirstOrDefault(i => i.Id == invId);
+            if (inv is null) continue;
+            var actual = AccountingService.Round2(Math.Max(0m, rawActual));
+            var sysQty = AccountingService.Round2(inv.Quantity);
+            var varQty = AccountingService.Round2(actual - sysQty);
+            var varVal = AccountingService.Round2(varQty * inv.AvgCost);
+            inv.Quantity = actual;
+            totalVarianceValue = AccountingService.Round2(totalVarianceValue + varVal);
+
+            record.Lines.Add(new StocktakeLine
+            {
+                InventoryItemId = inv.Id,
+                Sku = inv.Sku,
+                ItemNameAr = inv.NameAr,
+                Unit = inv.Unit,
+                SystemQty = sysQty,
+                ActualQty = actual,
+                VarianceQty = varQty,
+                UnitCost = inv.AvgCost,
+                VarianceValue = varVal
+            });
+        }
+
+        record.ItemsCount = record.Lines.Count;
+        record.TotalVarianceValue = totalVarianceValue;
+        s.Stocktakes.Add(record);
+
+        if (Math.Abs(totalVarianceValue) >= 0.01m)
+        {
+            var absVal = Math.Abs(totalVarianceValue);
+            var jeLines = totalVarianceValue < 0m
+                ? new List<JournalLine>
+                {
+                    new() { AccountCode = "5102", Debit = absVal, Memo = $"عجز جرد مخزون {record.StocktakeNo}" },
+                    new() { AccountCode = "1105", Credit = absVal, Memo = $"تخفيض مخزون بالجرد {record.StocktakeNo}" }
+                }
+                : new List<JournalLine>
+                {
+                    new() { AccountCode = "1105", Debit = absVal, Memo = $"فائض جرد مخزون {record.StocktakeNo}" },
+                    new() { AccountCode = "5102", Credit = absVal, Memo = $"تسوية فائض جرد {record.StocktakeNo}" }
+                };
+
+            AccountingService.PostJournalEntry(
+                s,
+                $"تسوية جرد مخزون فعلي {record.StocktakeNo}",
+                $"Physical stocktake adjustment {record.StocktakeNo}",
+                "stocktake",
+                record.StocktakeNo,
+                userId,
+                jeLines);
+        }
+
+        return record;
+    }
+
+    public static DailyClosure ExecuteDailyClose(
+        DataSnapshot s, string openOrdersAction, decimal? actualCash, int userId, string userNameAr, string notes = "")
+    {
+        var action = string.Equals(openOrdersAction, "settle_cash", StringComparison.OrdinalIgnoreCase) ? "settle_cash" : "void";
+        var nowIso = DateTime.UtcNow.ToString("O");
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+
+        // 1. Handle ALL open / pending invoices
+        var openOrders = s.Orders.Where(o => o.Status == "open").ToList();
+        var closedOpenCount = 0;
+        if (action == "settle_cash" && openOrders.Count > 0)
+        {
+            // Ensure an open shift exists if settling open orders as cash
+            if (GetOpenShift(s) is null)
+            {
+                var shId = MsoftStore.NextId(s, "shift");
+                s.Shifts.Add(new Shift
+                {
+                    Id = shId,
+                    ShiftNo = $"SH-{DateTime.UtcNow:yyyyMMdd}-{shId:D3}",
+                    CashierId = userId,
+                    CashierNameAr = userNameAr,
+                    Status = "open",
+                    OpenedAt = nowIso
+                });
+            }
+            foreach (var ord in openOrders)
+            {
+                SettleOpenOrder(s, ord.Id, new SettleOrderRequest { PaymentMethod = "cash", CashPaid = ord.TotalAmount }, userId);
+                closedOpenCount++;
+            }
+        }
+        else
+        {
+            foreach (var ord in openOrders)
+            {
+                // Restore inventory for voided open orders
+                RestoreInventoryForItems(s, ord.Items);
+                ord.Status = "void";
+                ord.KitchenStatus = "served";
+                ord.Notes = string.IsNullOrWhiteSpace(ord.Notes) ? "إغلاق يومية" : $"{ord.Notes} | إغلاق يومية";
+                closedOpenCount++;
+            }
+        }
+
+        // 2. Close ALL active kitchen tickets (فواتير المطبخ)
+        var kitchenClosedCount = 0;
+        foreach (var ord in s.Orders.Where(o => o.KitchenStatus != "served"))
+        {
+            ord.KitchenStatus = "served";
+            kitchenClosedCount++;
+        }
+
+        // 3. Clear ALL pending print jobs
+        var clearedPrintJobs = 0;
+        foreach (var pj in s.PrintJobs.Where(p => p.Status == "pending"))
+        {
+            pj.Status = "printed";
+            pj.PrintedAt = nowIso;
+            clearedPrintJobs++;
+        }
+
+        // 4. Free ALL occupied tables
+        var freedTables = 0;
+        foreach (var tb in s.Tables.Where(t => t.Status != "available" || t.ActiveOrderId.HasValue))
+        {
+            tb.Status = "available";
+            tb.ActiveOrderId = null;
+            freedTables++;
+        }
+
+        // 5. Close ALL open shifts cleanly (posting any cash variance)
+        var closedShifts = 0;
+        foreach (var sh in s.Shifts.Where(x => x.Status == "open").ToList())
+        {
+            RecalculateShift(s, sh);
+            sh.ActualCash = actualCash.HasValue && closedShifts == 0
+                ? AccountingService.Round2(Math.Max(0m, actualCash.Value))
+                : sh.ExpectedCash;
+            sh.Variance = AccountingService.Round2(sh.ActualCash.Value - sh.ExpectedCash);
+            sh.Status = "closed";
+            sh.ClosedAt = nowIso;
+            sh.Notes = string.IsNullOrWhiteSpace(sh.Notes) ? "إغلاق يومية" : $"{sh.Notes} | إغلاق يومية";
+
+            if (Math.Abs(sh.Variance) >= 0.01m)
+            {
+                var absVar = Math.Abs(sh.Variance);
+                var lines = sh.Variance < 0
+                    ? new List<JournalLine>
+                    {
+                        new() { AccountCode = "5299", Debit = absVar, Memo = $"عجز صندوق إغلاق يومية {sh.ShiftNo}" },
+                        new() { AccountCode = "1101", Credit = absVar, Memo = $"تسوية صندوق إغلاق يومية {sh.ShiftNo}" }
+                    }
+                    : new List<JournalLine>
+                    {
+                        new() { AccountCode = "1101", Debit = absVar, Memo = $"فائض صندوق إغلاق يومية {sh.ShiftNo}" },
+                        new() { AccountCode = "5299", Credit = absVar, Memo = $"تسوية فائض إغلاق يومية {sh.ShiftNo}" }
+                    };
+                AccountingService.PostJournalEntry(s, $"تسوية فرق وردية عند إغلاق اليومية {sh.ShiftNo}", $"EOD shift variance {sh.ShiftNo}", "daily_close", sh.ShiftNo, userId, lines);
+            }
+            closedShifts++;
+        }
+
+        // 6. Compute today's summary & store immutable DailyClosure record
+        var todayPaid = s.Orders.Where(o => o.Status == "paid" && o.CreatedAt.StartsWith(today)).ToList();
+        var todayCreditCollected = s.CreditPayments.Where(c => c.CreatedAt.StartsWith(today)).Sum(c => c.Amount);
+        var todayPurchases = s.Purchases.Where(p => p.InvoiceDate == today).Sum(p => p.TotalAmount);
+        var todayExpenses = s.Expenses.Where(e => e.ExpenseDate == today).Sum(e => e.TotalAmount);
+
+        var closeId = MsoftStore.NextId(s, "daily_closure");
+        var closure = new DailyClosure
+        {
+            Id = closeId,
+            ClosureNo = $"EOD-{DateTime.UtcNow:yyyyMMdd}-{closeId:D3}",
+            BusinessDate = today,
+            ClosedAt = nowIso,
+            ClosedByNameAr = userNameAr,
+            ClosedOpenOrdersCount = closedOpenCount,
+            ClosedKitchenOrdersCount = kitchenClosedCount,
+            ClearedPrintJobsCount = clearedPrintJobs,
+            FreedTablesCount = freedTables,
+            ClosedShiftsCount = closedShifts,
+            OpenOrdersAction = action,
+            PaidOrdersCount = todayPaid.Count,
+            TotalSales = AccountingService.Round2(todayPaid.Sum(o => o.TotalAmount)),
+            CashSales = AccountingService.Round2(todayPaid.Sum(o => o.CashPaid)),
+            CardSales = AccountingService.Round2(todayPaid.Sum(o => o.CardPaid)),
+            CreditSales = AccountingService.Round2(todayPaid.Sum(o => o.CreditPaid)),
+            CreditCollected = AccountingService.Round2(todayCreditCollected),
+            TotalVat = AccountingService.Round2(todayPaid.Sum(o => o.TaxAmount)),
+            TotalPurchases = AccountingService.Round2(todayPurchases),
+            TotalExpenses = AccountingService.Round2(todayExpenses),
+            Notes = notes?.Trim() ?? ""
+        };
+        s.DailyClosures.Add(closure);
+        return closure;
     }
 }

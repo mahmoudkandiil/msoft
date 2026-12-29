@@ -233,7 +233,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.3.6",
+        version = "1.4.0",
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
@@ -1520,6 +1520,340 @@ app.MapGet("/api/reports/profits", () =>
     return Results.Ok(summary);
 });
 
+// ==================== CREDIT INVOICES SETTLEMENT (سداد فواتير الآجل) ====================
+app.MapPost("/api/orders/{id:int}/settle-credit", (HttpContext ctx, int id, SettleCreditReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var res = store.Write(s => OrderService.SettleCreditOrder(
+        s, id, req.Amount, req.PaymentMethod ?? "cash", user.Id, user.NameAr, req.Notes ?? ""));
+    return Results.Ok(new
+    {
+        ok = true,
+        order = res.Order,
+        payment = res.Payment,
+        remainingCredit = res.Order.RemainingCredit
+    });
+});
+
+app.MapPost("/api/customers/{id:int}/settle-credit", (HttpContext ctx, int id, SettleCreditReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var res = store.Write(s => OrderService.SettleCustomerCredit(
+        s, id, req.Amount, req.PaymentMethod ?? "cash", user.Id, user.NameAr, req.Notes ?? ""));
+    return Results.Ok(new
+    {
+        ok = true,
+        customer = res.Customer,
+        payment = res.Payment,
+        settledOrdersCount = res.SettledOrdersCount
+    });
+});
+
+app.MapGet("/api/credit-payments", () =>
+    Results.Ok(store.Read(s => s.CreditPayments.OrderByDescending(c => c.Id).Take(300).ToList())));
+
+// ==================== PHYSICAL STOCKTAKE (الجرد الفعلي للمخزون) ====================
+app.MapGet("/api/inventory/stocktakes", () =>
+    Results.Ok(store.Read(s => s.Stocktakes.OrderByDescending(x => x.Id).Take(100).ToList())));
+
+app.MapPost("/api/inventory/stocktake", (HttpContext ctx, StocktakeReq req) =>
+{
+    var user = CurrentUser(ctx);
+    var counts = (req.Lines ?? new())
+        .Select(l => (l.InventoryItemId, l.ActualQty))
+        .ToList();
+    var rec = store.Write(s => OrderService.ExecuteStocktake(s, counts, user.Id, user.NameAr, req.Notes ?? ""));
+    return Results.Ok(rec);
+});
+
+// ==================== END-OF-DAY DAILY CLOSE (إغلاق اليومية) ====================
+app.MapGet("/api/daily-close/preview", () =>
+{
+    var preview = store.Read(s =>
+    {
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var openOrders = s.Orders.Where(o => o.Status == "open").ToList();
+        var activeKitchen = s.Orders.Where(o => o.KitchenStatus != "served" && o.Status != "void" && o.Status != "refunded").ToList();
+        var pendingPrints = s.PrintJobs.Where(p => p.Status == "pending").ToList();
+        var occupiedTables = s.Tables.Where(t => t.Status != "available" || t.ActiveOrderId.HasValue).ToList();
+        var openShifts = s.Shifts.Where(sh => sh.Status == "open").ToList();
+        foreach (var sh in openShifts) OrderService.RecalculateShift(s, sh);
+
+        var todayPaid = s.Orders.Where(o => o.Status == "paid" && o.CreatedAt.StartsWith(today)).ToList();
+        var todayCreditCollected = s.CreditPayments.Where(cp => cp.CreatedAt.StartsWith(today)).Sum(cp => cp.Amount);
+        var todayPurchases = s.Purchases.Where(p => p.InvoiceDate == today).Sum(p => p.TotalAmount);
+        var todayExpenses = s.Expenses.Where(e => e.ExpenseDate == today).Sum(e => e.TotalAmount);
+
+        return new
+        {
+            businessDate = today,
+            openOrdersCount = openOrders.Count,
+            openOrdersTotal = AccountingService.Round2(openOrders.Sum(o => o.TotalAmount)),
+            openOrders = openOrders.Select(o => new { o.Id, o.OrderNo, o.OrderType, o.TableCode, o.TotalAmount, o.CreatedAt }).ToList(),
+            activeKitchenOrdersCount = activeKitchen.Count,
+            pendingPrintJobsCount = pendingPrints.Count,
+            occupiedTablesCount = occupiedTables.Count,
+            openShiftsCount = openShifts.Count,
+            expectedCash = openShifts.FirstOrDefault()?.ExpectedCash ?? 0m,
+            todayPaidOrdersCount = todayPaid.Count,
+            todaySales = AccountingService.Round2(todayPaid.Sum(o => o.TotalAmount)),
+            todayCash = AccountingService.Round2(todayPaid.Sum(o => o.CashPaid)),
+            todayCard = AccountingService.Round2(todayPaid.Sum(o => o.CardPaid)),
+            todayCredit = AccountingService.Round2(todayPaid.Sum(o => o.CreditPaid)),
+            todayCreditCollected = AccountingService.Round2(todayCreditCollected),
+            todayVat = AccountingService.Round2(todayPaid.Sum(o => o.TaxAmount)),
+            todayPurchases = AccountingService.Round2(todayPurchases),
+            todayExpenses = AccountingService.Round2(todayExpenses)
+        };
+    });
+    return Results.Ok(preview);
+});
+
+app.MapPost("/api/daily-close/execute", (HttpContext ctx, DailyCloseReq? req) =>
+{
+    var user = CurrentUser(ctx);
+    var closure = store.Write(s => OrderService.ExecuteDailyClose(
+        s,
+        req?.OpenOrdersAction ?? "void",
+        req?.ActualCash,
+        user.Id,
+        user.NameAr,
+        req?.Notes ?? ""));
+    return Results.Ok(new { ok = true, closure });
+});
+
+app.MapGet("/api/daily-close/history", () =>
+    Results.Ok(store.Read(s => s.DailyClosures.OrderByDescending(d => d.Id).Take(120).ToList())));
+
+// ==================== COMPREHENSIVE SYSTEM REPORTS (التقارير الشاملة: مبيعات، مشتريات، مخزون، جرد، آجل) ====================
+app.MapGet("/api/reports/comprehensive", (string? from, string? to) =>
+{
+    static bool InDateRange(string? isoOrDate, string? f, string? t)
+    {
+        if (string.IsNullOrWhiteSpace(f) && string.IsNullOrWhiteSpace(t)) return true;
+        var d = (isoOrDate ?? "").Length >= 10 ? isoOrDate![..10] : "";
+        if (string.IsNullOrWhiteSpace(d)) return true;
+        if (!string.IsNullOrWhiteSpace(f) && string.CompareOrdinal(d, f) < 0) return false;
+        if (!string.IsNullOrWhiteSpace(t) && string.CompareOrdinal(d, t) > 0) return false;
+        return true;
+    }
+
+    var report = store.Read(s =>
+    {
+        var allOrders = s.Orders.Where(o => InDateRange(o.CreatedAt, from, to)).OrderByDescending(o => o.Id).ToList();
+        var paidOrders = allOrders.Where(o => o.Status == "paid").ToList();
+        var openOrders = allOrders.Where(o => o.Status == "open").ToList();
+        var refundedOrders = allOrders.Where(o => o.Status == "refunded").ToList();
+        var voidOrders = allOrders.Where(o => o.Status == "void").ToList();
+
+        var purchases = s.Purchases.Where(p => InDateRange(p.InvoiceDate, from, to)).OrderByDescending(p => p.Id).ToList();
+        var expenses = s.Expenses.Where(e => InDateRange(e.ExpenseDate, from, to)).OrderByDescending(e => e.Id).ToList();
+        var creditPayments = s.CreditPayments.Where(cp => InDateRange(cp.CreatedAt, from, to)).OrderByDescending(cp => cp.Id).ToList();
+
+        var userNames = s.Users.ToDictionary(u => u.Id, u => u.NameAr);
+        var supNames = s.Suppliers.ToDictionary(x => x.Id, x => x.NameAr);
+
+        // Credit invoices across ALL dates (receivables remain unpaid regardless of date filter)
+        var allCreditOrders = s.Orders
+            .Where(o => o.Status == "paid" && o.CreditPaid > 0.009m)
+            .OrderByDescending(o => o.Id)
+            .ToList();
+        var unpaidCreditOrders = allCreditOrders.Where(o => o.RemainingCredit > 0.009m).ToList();
+        var settledCreditOrders = allCreditOrders.Where(o => o.RemainingCredit <= 0.009m).ToList();
+
+        var invItems = s.Inventory.Select(i => new
+        {
+            i.Id,
+            i.Sku,
+            i.NameAr,
+            i.NameEn,
+            i.Unit,
+            i.Quantity,
+            i.AvgCost,
+            i.ReorderLevel,
+            stockValue = AccountingService.Round2(i.Quantity * i.AvgCost),
+            isLow = i.Quantity <= i.ReorderLevel
+        }).ToList();
+
+        var salesTotal = AccountingService.Round2(paidOrders.Sum(o => o.TotalAmount));
+        var salesNet = AccountingService.Round2(paidOrders.Sum(o => o.Subtotal));
+        var salesVat = AccountingService.Round2(paidOrders.Sum(o => o.TaxAmount));
+        var salesCogs = AccountingService.Round2(paidOrders.Sum(o => o.CogsAmount));
+        var purchTotal = AccountingService.Round2(purchases.Sum(p => p.TotalAmount));
+        var expTotal = AccountingService.Round2(expenses.Sum(e => e.TotalAmount));
+
+        return new
+        {
+            from = from ?? "",
+            to = to ?? "",
+            sales = new
+            {
+                ordersCount = allOrders.Count,
+                paidCount = paidOrders.Count,
+                openCount = openOrders.Count,
+                refundedCount = refundedOrders.Count,
+                voidCount = voidOrders.Count,
+                grossSales = salesTotal,
+                netSales = salesNet,
+                vatTotal = salesVat,
+                discounts = AccountingService.Round2(paidOrders.Sum(o => o.DiscountAmount)),
+                deliveryFees = AccountingService.Round2(paidOrders.Sum(o => o.DeliveryFee)),
+                cogs = salesCogs,
+                grossProfit = AccountingService.Round2(salesNet - salesCogs),
+                netOperatingEstimate = AccountingService.Round2(salesNet - salesCogs - expTotal),
+                byPayment = new
+                {
+                    cash = AccountingService.Round2(paidOrders.Sum(o => o.CashPaid)),
+                    card = AccountingService.Round2(paidOrders.Sum(o => o.CardPaid)),
+                    wallet = AccountingService.Round2(paidOrders.Sum(o => o.WalletPaid)),
+                    credit = AccountingService.Round2(paidOrders.Sum(o => o.CreditPaid)),
+                    delivery = AccountingService.Round2(paidOrders.Sum(o => o.DeliveryPaid)),
+                    creditCollected = AccountingService.Round2(creditPayments.Sum(cp => cp.Amount))
+                },
+                byType = paidOrders
+                    .GroupBy(o => o.OrderType)
+                    .Select(g => new { type = g.Key, count = g.Count(), total = AccountingService.Round2(g.Sum(x => x.TotalAmount)) })
+                    .OrderByDescending(x => x.total)
+                    .ToList(),
+                byCashier = paidOrders
+                    .GroupBy(o => o.CashierId)
+                    .Select(g => new
+                    {
+                        cashierId = g.Key,
+                        cashierName = userNames.GetValueOrDefault(g.Key, $"#{g.Key}"),
+                        count = g.Count(),
+                        total = AccountingService.Round2(g.Sum(x => x.TotalAmount))
+                    })
+                    .OrderByDescending(x => x.total)
+                    .ToList(),
+                topItems = paidOrders.SelectMany(o => o.Items)
+                    .GroupBy(i => i.ItemNameAr)
+                    .Select(g => new { nameAr = g.Key, qty = g.Sum(x => x.Quantity), revenue = AccountingService.Round2(g.Sum(x => x.LineTotal)) })
+                    .OrderByDescending(x => x.revenue)
+                    .Take(25)
+                    .ToList(),
+                orders = paidOrders.Take(250).Select(o => new
+                {
+                    o.Id, o.OrderNo, o.CreatedAt, o.OrderType, o.CustomerName, o.PaymentMethod,
+                    o.Subtotal, o.TaxAmount, o.DiscountAmount, o.TotalAmount, o.CreditPaid, o.CreditSettledAmount, o.RemainingCredit, o.Status
+                }).ToList()
+            },
+            purchases = new
+            {
+                invoicesCount = purchases.Count,
+                netTotal = AccountingService.Round2(purchases.Sum(p => p.Subtotal)),
+                inputTax = AccountingService.Round2(purchases.Sum(p => p.TaxAmount)),
+                grandTotal = purchTotal,
+                cashTotal = AccountingService.Round2(purchases.Where(p => p.PaymentStatus == "paid_cash").Sum(p => p.TotalAmount)),
+                bankTotal = AccountingService.Round2(purchases.Where(p => p.PaymentStatus == "paid_bank").Sum(p => p.TotalAmount)),
+                creditTotal = AccountingService.Round2(purchases.Where(p => p.PaymentStatus == "credit").Sum(p => p.TotalAmount)),
+                bySupplier = purchases
+                    .GroupBy(p => p.SupplierId)
+                    .Select(g => new
+                    {
+                        supplierId = g.Key,
+                        supplierName = supNames.GetValueOrDefault(g.Key, $"#{g.Key}"),
+                        count = g.Count(),
+                        total = AccountingService.Round2(g.Sum(x => x.TotalAmount))
+                    })
+                    .OrderByDescending(x => x.total)
+                    .ToList(),
+                invoices = purchases.Select(p => new
+                {
+                    p.Id, p.InvoiceNo, p.InvoiceDate,
+                    supplierName = supNames.GetValueOrDefault(p.SupplierId, $"#{p.SupplierId}"),
+                    p.PaymentStatus, p.Subtotal, p.TaxAmount, p.TotalAmount, itemsCount = p.Items.Count
+                }).ToList()
+            },
+            expenses = new
+            {
+                count = expenses.Count,
+                netTotal = AccountingService.Round2(expenses.Sum(e => e.Amount)),
+                taxTotal = AccountingService.Round2(expenses.Sum(e => e.TaxAmount)),
+                grandTotal = expTotal,
+                list = expenses.Take(200).ToList()
+            },
+            inventory = new
+            {
+                totalItems = invItems.Count,
+                totalValue = AccountingService.Round2(invItems.Sum(i => i.stockValue)),
+                lowStockCount = invItems.Count(i => i.isLow),
+                items = invItems,
+                recentStocktakes = s.Stocktakes.OrderByDescending(st => st.Id).Take(30).ToList()
+            },
+            credit = new
+            {
+                totalIssued = AccountingService.Round2(allCreditOrders.Sum(o => o.CreditPaid)),
+                totalSettled = AccountingService.Round2(allCreditOrders.Sum(o => o.CreditSettledAmount)),
+                totalOutstanding = AccountingService.Round2(unpaidCreditOrders.Sum(o => o.RemainingCredit)),
+                unpaidCount = unpaidCreditOrders.Count,
+                unpaidInvoices = unpaidCreditOrders.Select(o => new
+                {
+                    o.Id, o.OrderNo, o.CreatedAt, o.CustomerId, o.CustomerName, o.CustomerPhone,
+                    o.TotalAmount, o.CreditPaid, o.CreditSettledAmount, o.RemainingCredit
+                }).ToList(),
+                settledInvoices = settledCreditOrders.Take(100).Select(o => new
+                {
+                    o.Id, o.OrderNo, o.CreatedAt, o.CustomerName, o.CreditPaid, o.CreditSettledAmount, o.CreditSettledAt, o.CreditSettlementMethod
+                }).ToList(),
+                customersWithCredit = s.Customers.Where(c => c.CreditBalance > 0.009m).OrderByDescending(c => c.CreditBalance).ToList(),
+                recentPayments = creditPayments.Take(100).ToList()
+            },
+            dailyClosures = s.DailyClosures.OrderByDescending(d => d.Id).Take(30).ToList()
+        };
+    });
+    return Results.Ok(report);
+});
+
+app.MapGet("/api/reports/export-csv", (string? section, string? from, string? to) =>
+{
+    static string CsvEsc(object? v) => $"\"{(Convert.ToString(v) ?? "").Replace("\"", "\"\"")}\"";
+    static bool InRange(string? isoOrDate, string? f, string? t)
+    {
+        if (string.IsNullOrWhiteSpace(f) && string.IsNullOrWhiteSpace(t)) return true;
+        var d = (isoOrDate ?? "").Length >= 10 ? isoOrDate![..10] : "";
+        if (string.IsNullOrWhiteSpace(d)) return true;
+        if (!string.IsNullOrWhiteSpace(f) && string.CompareOrdinal(d, f) < 0) return false;
+        if (!string.IsNullOrWhiteSpace(t) && string.CompareOrdinal(d, t) > 0) return false;
+        return true;
+    }
+
+    var sec = (section ?? "sales").ToLowerInvariant();
+    var csv = store.Read(s =>
+    {
+        var sb = new StringBuilder();
+        if (sec == "purchases")
+        {
+            var supNames = s.Suppliers.ToDictionary(x => x.Id, x => x.NameAr);
+            sb.AppendLine("InvoiceNo,Date,Supplier,PaymentStatus,Subtotal,Tax,Total");
+            foreach (var p in s.Purchases.Where(x => InRange(x.InvoiceDate, from, to)).OrderByDescending(x => x.Id))
+                sb.AppendLine(string.Join(",", CsvEsc(p.InvoiceNo), CsvEsc(p.InvoiceDate), CsvEsc(supNames.GetValueOrDefault(p.SupplierId, "")), CsvEsc(p.PaymentStatus), p.Subtotal, p.TaxAmount, p.TotalAmount));
+        }
+        else if (sec == "inventory")
+        {
+            sb.AppendLine("SKU,NameAr,NameEn,Unit,Quantity,AvgCost,StockValue,ReorderLevel");
+            foreach (var i in s.Inventory)
+                sb.AppendLine(string.Join(",", CsvEsc(i.Sku), CsvEsc(i.NameAr), CsvEsc(i.NameEn), CsvEsc(i.Unit), i.Quantity, i.AvgCost, AccountingService.Round2(i.Quantity * i.AvgCost), i.ReorderLevel));
+        }
+        else if (sec == "credit")
+        {
+            sb.AppendLine("OrderNo,Date,Customer,Phone,CreditTotal,Settled,Remaining");
+            foreach (var o in s.Orders.Where(x => x.Status == "paid" && x.CreditPaid > 0.009m).OrderByDescending(x => x.Id))
+                sb.AppendLine(string.Join(",", CsvEsc(o.OrderNo), CsvEsc(o.CreatedAt[..Math.Min(19, o.CreatedAt.Length)]), CsvEsc(o.CustomerName), CsvEsc(o.CustomerPhone), o.CreditPaid, o.CreditSettledAmount, o.RemainingCredit));
+        }
+        else
+        {
+            sb.AppendLine("OrderNo,Date,Type,Customer,PaymentMethod,Subtotal,Discount,Tax,Total,Status");
+            foreach (var o in s.Orders.Where(x => x.Status == "paid" && InRange(x.CreatedAt, from, to)).OrderByDescending(x => x.Id))
+                sb.AppendLine(string.Join(",", CsvEsc(o.OrderNo), CsvEsc(o.CreatedAt[..Math.Min(19, o.CreatedAt.Length)]), CsvEsc(o.OrderType), CsvEsc(o.CustomerName), CsvEsc(o.PaymentMethod), o.Subtotal, o.DiscountAmount, o.TaxAmount, o.TotalAmount, CsvEsc(o.Status)));
+        }
+        return sb.ToString();
+    });
+
+    var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+    return Results.File(bytes, "text/csv; charset=utf-8", $"msoft-{sec}-report.csv");
+});
+
 // ==================== HR PAYROLL (WITH DUPLICATE-MONTH 409 GUARD) ====================
 app.MapGet("/api/hr/payroll-runs", () => Results.Ok(store.Read(s => s.PayrollRuns.OrderByDescending(p => p.Id).ToList())));
 
@@ -1818,7 +2152,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.6 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.4.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -1888,3 +2222,7 @@ sealed record CarOrderReq(
     bool PayNow,
     string? PaymentMethod,
     List<OrderItemRequest> Items);
+sealed record SettleCreditReq(decimal Amount, string? PaymentMethod, string? Notes);
+sealed record StocktakeLineReq(int InventoryItemId, decimal ActualQty);
+sealed record StocktakeReq(List<StocktakeLineReq> Lines, string? Notes);
+sealed record DailyCloseReq(string? OpenOrdersAction, decimal? ActualCash, string? Notes);
