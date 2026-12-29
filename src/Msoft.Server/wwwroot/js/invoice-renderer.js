@@ -9,41 +9,11 @@
       .replace(/'/g, '&#39;');
   }
 
-  // Deterministic high-contrast visual QR SVG matrix for ZATCA Phase 1 TLV display
   function renderVisualQrSvg(payload) {
-    const size = 25;
-    let hash = 2166136261;
-    for (let i = 0; i < payload.length; i++) {
-      hash ^= payload.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
+    if (window.MsoftQr && typeof window.MsoftQr.toSvg === 'function') {
+      return window.MsoftQr.toSvg(payload, 134);
     }
-    const isFinder = (r, c) =>
-      (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
-    const finderBit = (r, c) => {
-      const lr = r < 7 ? r : r - (size - 7);
-      const lc = c < 7 ? c : c - (size - 7);
-      return lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
-    };
-
-    const rects = [];
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
-        let on = false;
-        if (isFinder(r, c)) {
-          on = finderBit(r, c);
-        } else if (r === 6 || c === 6) {
-          on = (r + c) % 2 === 0;
-        } else {
-          const idx = (r * size + c);
-          const ch = payload.charCodeAt(idx % Math.max(1, payload.length)) || 0;
-          const mixed = ((hash >>> (idx % 24)) ^ ch ^ (r * 31 + c * 17)) & 7;
-          on = mixed < 4;
-        }
-        if (on) rects.push(`<rect x="${c + 2}" y="${r + 2}" width="1" height="1" fill="#111"/>`);
-      }
-    }
-    const vb = size + 4;
-    return `<svg viewBox="0 0 ${vb} ${vb}" width="112" height="112" style="display:block;margin:6px auto;background:#fff;border:1px solid #ddd;padding:4px">${rects.join('')}</svg>`;
+    return '';
   }
 
   function formatMoney(val, decimals, symAr, symEn, invLang) {
@@ -162,9 +132,16 @@
         <div style="font-size:0.78rem;margin-bottom:6px">
           <div class="inv-row"><span>${dual('رقم الفاتورة', 'Invoice No.', invLang)}:</span><b>${esc(order.orderNo)}</b></div>
           <div class="inv-row"><span>${dual('التاريخ والوقت', 'Date & Time', invLang)}:</span><span>${esc(formattedDate)}</span></div>
-          <div class="inv-row"><span>${dual('نوع الطلب', 'Order Type', invLang)}:</span><span>${esc(order.orderType)}${order.tableCode ? ` (${esc(order.tableCode)})` : ''}</span></div>
+          <div class="inv-row"><span>${dual('نوع الطلب', 'Order Type', invLang)}:</span><span>${order.orderType === 'car' ? dual('🚗 طلب سيارة', '🚗 Car Order', invLang) : esc(order.orderType)}${order.tableCode ? ` (${esc(order.tableCode)})` : ''}</span></div>
           <div class="inv-row"><span>${dual('طريقة الدفع', 'Payment', invLang)}:</span><span>${esc(order.paymentMethod || 'cash')}</span></div>
         </div>
+
+        ${(order.orderType === 'car' || order.carPlate || order.carModelColor) ? `
+          <div style="border:2px solid #c2410c;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:0.8rem;background:#fff7ed;text-align:center">
+            <div style="font-weight:900;color:#c2410c">🚗 ${dual('طلب سيارة (Drive-Thru)', 'Car Order (Drive-Thru)', invLang)}</div>
+            ${order.carPlate ? `<div>${dual('رقم اللوحة', 'Plate', invLang)}: <b>${esc(order.carPlate)}</b></div>` : ''}
+            ${order.carModelColor ? `<div>${dual('السيارة', 'Vehicle', invLang)}: <b>${esc(order.carModelColor)}</b></div>` : ''}
+          </div>` : ''}
 
         ${isB2b ? `
           <div style="border:1px solid #999;border-radius:6px;padding:6px 8px;margin-bottom:8px;font-size:0.76rem;background:#fffbeb">
@@ -205,21 +182,21 @@
           ${Number(order.changeGiven || 0) > 0 ? `<div class="inv-row"><span>${dual('المتبقي للعميل', 'Change', invLang)}</span><span>${fm(order.changeGiven)}</span></div>` : ''}
         </div>
 
-        <!-- ZATCA Phase 1 QR ONLY (Saudi Arabia / Enabled) -->
-        ${showZatcaQr ? `
-          <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #999;text-align:center">
-            <div style="font-size:0.72rem;font-weight:800;color:#15803d">${dual('رمز الاستجابة السريعة — المرحلة الأولى (ZATCA Phase 1 QR)', 'ZATCA Phase 1 Simplified QR', invLang)}</div>
-            ${renderVisualQrSvg(order.zatcaPhase1QrTlv)}
-          </div>` : ''}
-
         <!-- Country Legal Notice & Footer -->
         ${(noticeAr || noticeEn) ? `
           <div style="margin-top:8px;padding:6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;text-align:center;font-size:0.72rem;color:#334155">
             ${dual(noticeAr, noticeEn, invLang)}
           </div>` : ''}
-        <div style="text-align:center;margin-top:8px;font-size:0.75rem;color:#555">
+        <div style="text-align:center;margin-top:6px;font-size:0.75rem;color:#555">
           ${dual(s.receiptFooterAr || 'شكراً لزيارتكم — msoft', s.receiptFooterEn || 'Thank you for visiting — msoft', invLang)}
         </div>
+
+        <!-- ZATCA Phase 1 Barcode/QR strictly at the VERY BOTTOM of the Saudi Invoice -->
+        ${showZatcaQr ? `
+          <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #999;text-align:center">
+            ${renderVisualQrSvg(order.zatcaPhase1QrTlv)}
+            <div style="font-size:0.7rem;font-weight:800;color:#15803d;margin-top:4px">${dual('باركود الزكاة — المرحلة الأولى (غير متوافق مع المرحلة الثانية)', 'ZATCA Phase 1 QR (Not Phase 2)', invLang)}</div>
+          </div>` : ''}
       </div>`;
   }
 

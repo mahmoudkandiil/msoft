@@ -10,9 +10,10 @@ namespace Msoft.Core.Data;
 public sealed record SqlConnectionTestResult(bool Ok, string Provider, string Message);
 
 /// <summary>
-/// Production SQL Server / LocalDB persistence provider for msoft (.NET 10).
-/// Automatically creates MsoftDb, executes MsoftSqlServerSchema.sql idempotently,
-/// and syncs both full transactional state and relational reporting tables (Orders, JournalEntries, Countries).
+/// Production SQL Server / LocalDB persistence provider for msoft v1.3.0 (.NET 10).
+/// Automatically creates MsoftDb, executes idempotent Schema v2 migrations (MsoftSqlServerSchema.sql),
+/// and syncs both full transactional state and relational reporting tables
+/// (Countries, Accounts, KitchenPrinters, MenuItems, Orders + Car Orders, PrintJobs, JournalEntries/Lines).
 /// </summary>
 public sealed class SqlServerSyncProvider
 {
@@ -49,10 +50,11 @@ public sealed class SqlServerSyncProvider
             EnsureDatabaseExists(connectionString);
             using var conn = new SqlConnection(connectionString);
             conn.Open();
+            EnsureSchema(conn);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT @@VERSION";
             var ver = Convert.ToString(cmd.ExecuteScalar())?.Split('\n')[0] ?? "SQL Server";
-            return new(true, "SqlServer", $"تم الاتصال بنجاح بـ SQL Server: {ver}");
+            return new(true, "SqlServer", $"تم الاتصال بنجاح بـ SQL Server وتم التحقق من جداول Schema v2: {ver}");
         }
         catch (Exception ex)
         {
@@ -119,7 +121,6 @@ public sealed class SqlServerSyncProvider
                 cmd.ExecuteNonQuery();
             }
 
-            // Sync relational Countries, Accounts, Orders, JournalEntries for direct SQL Server BI/reporting
             SyncRelationalTables(conn, tx, snapshot);
             tx.Commit();
             return true;
@@ -162,7 +163,7 @@ public sealed class SqlServerSyncProvider
         using (var del = conn.CreateCommand())
         {
             del.Transaction = tx;
-            del.CommandText = "DELETE FROM dbo.JournalLines; DELETE FROM dbo.JournalEntries; DELETE FROM dbo.Orders; DELETE FROM dbo.Accounts; DELETE FROM dbo.Countries;";
+            del.CommandText = "DELETE FROM dbo.JournalLines; DELETE FROM dbo.JournalEntries; DELETE FROM dbo.PrintJobs; DELETE FROM dbo.Orders; DELETE FROM dbo.MenuItems; DELETE FROM dbo.KitchenPrinters; DELETE FROM dbo.Accounts; DELETE FROM dbo.Countries;";
             del.ExecuteNonQuery();
         }
 
@@ -171,8 +172,8 @@ public sealed class SqlServerSyncProvider
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO dbo.Countries (Code, NameAr, NameEn, Region, CurrencyCode, CurrencySymbolAr, CurrencySymbolEn, TaxNameAr, TaxNameEn, TaxRate, TaxInclusiveDefault, EnableZatcaPhase1Qr, IsCustom)
-                VALUES (@Code, @NameAr, @NameEn, @Region, @Curr, @SymAr, @SymEn, @TaxAr, @TaxEn, @Rate, @Inc, @Qr, @Cust)
+                INSERT INTO dbo.Countries (Code, NameAr, NameEn, Region, CurrencyCode, CurrencySymbolAr, CurrencySymbolEn, CurrencyDecimals, TaxNameAr, TaxNameEn, TaxRate, TaxInclusiveDefault, EnableZatcaPhase1Qr, IsCustom, InvoiceTemplateStyle, InvoiceLanguageDefault, InvoiceTitleAr, InvoiceTitleEn, TaxIdLabelAr, TaxIdLabelEn, TaxAuthorityAr, TaxAuthorityEn, ShowTaxBreakdownTable, SplitGstCgstSgst)
+                VALUES (@Code, @NameAr, @NameEn, @Region, @Curr, @SymAr, @SymEn, @Dec, @TaxAr, @TaxEn, @Rate, @Inc, @Qr, @Cust, @Style, @Lang, @TitleAr, @TitleEn, @TidAr, @TidEn, @AuthAr, @AuthEn, @ShowTb, @Split)
                 """;
             cmd.Parameters.AddWithValue("@Code", c.Code);
             cmd.Parameters.AddWithValue("@NameAr", c.NameAr);
@@ -181,12 +182,23 @@ public sealed class SqlServerSyncProvider
             cmd.Parameters.AddWithValue("@Curr", c.CurrencyCode);
             cmd.Parameters.AddWithValue("@SymAr", c.CurrencySymbolAr);
             cmd.Parameters.AddWithValue("@SymEn", c.CurrencySymbolEn);
+            cmd.Parameters.AddWithValue("@Dec", c.CurrencyDecimals);
             cmd.Parameters.AddWithValue("@TaxAr", c.TaxNameAr);
             cmd.Parameters.AddWithValue("@TaxEn", c.TaxNameEn);
             cmd.Parameters.AddWithValue("@Rate", c.TaxRate);
             cmd.Parameters.AddWithValue("@Inc", c.TaxInclusiveDefault);
             cmd.Parameters.AddWithValue("@Qr", c.EnableZatcaPhase1Qr);
             cmd.Parameters.AddWithValue("@Cust", c.IsCustom);
+            cmd.Parameters.AddWithValue("@Style", c.InvoiceTemplateStyle);
+            cmd.Parameters.AddWithValue("@Lang", c.InvoiceLanguageDefault);
+            cmd.Parameters.AddWithValue("@TitleAr", c.InvoiceTitleAr);
+            cmd.Parameters.AddWithValue("@TitleEn", c.InvoiceTitleEn);
+            cmd.Parameters.AddWithValue("@TidAr", c.TaxIdLabelAr);
+            cmd.Parameters.AddWithValue("@TidEn", c.TaxIdLabelEn);
+            cmd.Parameters.AddWithValue("@AuthAr", c.TaxAuthorityAr);
+            cmd.Parameters.AddWithValue("@AuthEn", c.TaxAuthorityEn);
+            cmd.Parameters.AddWithValue("@ShowTb", c.ShowTaxBreakdownTable);
+            cmd.Parameters.AddWithValue("@Split", c.SplitGstCgstSgst);
             cmd.ExecuteNonQuery();
         }
 
@@ -204,20 +216,60 @@ public sealed class SqlServerSyncProvider
             cmd.ExecuteNonQuery();
         }
 
+        foreach (var p in snap.KitchenPrinters)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.KitchenPrinters (Id, NameAr, NameEn, HeaderTitleAr, DeviceName, PaperWidth, Copies, AutoPrint, IsActive) VALUES (@Id, @Ar, @En, @Hd, @Dev, @Pw, @Cp, @Ap, @Act)";
+            cmd.Parameters.AddWithValue("@Id", p.Id);
+            cmd.Parameters.AddWithValue("@Ar", p.NameAr);
+            cmd.Parameters.AddWithValue("@En", p.NameEn);
+            cmd.Parameters.AddWithValue("@Hd", p.HeaderTitleAr);
+            cmd.Parameters.AddWithValue("@Dev", p.DeviceName);
+            cmd.Parameters.AddWithValue("@Pw", p.PaperWidth);
+            cmd.Parameters.AddWithValue("@Cp", p.Copies);
+            cmd.Parameters.AddWithValue("@Ap", p.AutoPrint);
+            cmd.Parameters.AddWithValue("@Act", p.IsActive);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var m in snap.MenuItems)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.MenuItems (Id, CategoryId, Sku, NameAr, NameEn, Price, IsAvailable, KitchenPrinterId, HasImage) VALUES (@Id, @Cat, @Sku, @Ar, @En, @Pr, @Av, @Kp, @Img)";
+            cmd.Parameters.AddWithValue("@Id", m.Id);
+            cmd.Parameters.AddWithValue("@Cat", m.CategoryId);
+            cmd.Parameters.AddWithValue("@Sku", m.Sku);
+            cmd.Parameters.AddWithValue("@Ar", m.NameAr);
+            cmd.Parameters.AddWithValue("@En", m.NameEn);
+            cmd.Parameters.AddWithValue("@Pr", m.Price);
+            cmd.Parameters.AddWithValue("@Av", m.IsAvailable);
+            cmd.Parameters.AddWithValue("@Kp", (object?)m.KitchenPrinterId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Img", !string.IsNullOrWhiteSpace(m.ImageDataUrl));
+            cmd.ExecuteNonQuery();
+        }
+
         foreach (var o in snap.Orders)
         {
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, Status, BranchId, ShiftId, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, DeliveryPaid)
-                VALUES (@Id, @No, @Type, @St, @Br, @Sh, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @DelP)
+                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, OrderSource, Status, BranchId, ShiftId, CountryCode, InvoiceTemplateStyle, CarPlate, CarModelColor, CarLane, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, DeliveryPaid, ZatcaPhase1QrTlv, PrintedCashier, PrintedKitchen)
+                VALUES (@Id, @No, @Type, @Src, @St, @Br, @Sh, @Cc, @Style, @Plate, @Car, @Lane, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @DelP, @Qr, @PrC, @PrK)
                 """;
             cmd.Parameters.AddWithValue("@Id", o.Id);
             cmd.Parameters.AddWithValue("@No", o.OrderNo);
             cmd.Parameters.AddWithValue("@Type", o.OrderType);
+            cmd.Parameters.AddWithValue("@Src", o.OrderSource);
             cmd.Parameters.AddWithValue("@St", o.Status);
             cmd.Parameters.AddWithValue("@Br", o.BranchId);
             cmd.Parameters.AddWithValue("@Sh", (object?)o.ShiftId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Cc", o.CountryCode);
+            cmd.Parameters.AddWithValue("@Style", o.InvoiceTemplateStyle);
+            cmd.Parameters.AddWithValue("@Plate", o.CarPlate);
+            cmd.Parameters.AddWithValue("@Car", o.CarModelColor);
+            cmd.Parameters.AddWithValue("@Lane", o.CarLane);
             cmd.Parameters.AddWithValue("@Sub", o.Subtotal);
             cmd.Parameters.AddWithValue("@Disc", o.DiscountAmount);
             cmd.Parameters.AddWithValue("@Del", o.DeliveryFee);
@@ -233,6 +285,27 @@ public sealed class SqlServerSyncProvider
             cmd.Parameters.AddWithValue("@Wal", o.WalletPaid);
             cmd.Parameters.AddWithValue("@Cred", o.CreditPaid);
             cmd.Parameters.AddWithValue("@DelP", o.DeliveryPaid);
+            cmd.Parameters.AddWithValue("@Qr", o.ZatcaPhase1QrTlv);
+            cmd.Parameters.AddWithValue("@PrC", o.PrintedCashier);
+            cmd.Parameters.AddWithValue("@PrK", o.PrintedKitchen);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var pj in snap.PrintJobs)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.PrintJobs (Id, OrderId, OrderNo, OrderType, OrderSource, CarPlate, CarModelColor, PrintCashier, PrintKitchen, Status) VALUES (@Id, @Oid, @No, @Tp, @Src, @Pl, @Car, @Pc, @Pk, @St)";
+            cmd.Parameters.AddWithValue("@Id", pj.Id);
+            cmd.Parameters.AddWithValue("@Oid", pj.OrderId);
+            cmd.Parameters.AddWithValue("@No", pj.OrderNo);
+            cmd.Parameters.AddWithValue("@Tp", pj.OrderType);
+            cmd.Parameters.AddWithValue("@Src", pj.OrderSource);
+            cmd.Parameters.AddWithValue("@Pl", pj.CarPlate);
+            cmd.Parameters.AddWithValue("@Car", pj.CarModelColor);
+            cmd.Parameters.AddWithValue("@Pc", pj.PrintCashier);
+            cmd.Parameters.AddWithValue("@Pk", pj.PrintKitchen);
+            cmd.Parameters.AddWithValue("@St", pj.Status);
             cmd.ExecuteNonQuery();
         }
 

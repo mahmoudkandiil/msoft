@@ -142,7 +142,7 @@
             </div>
             <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:700;font-size:0.86rem">
               <input type="checkbox" id="chk-zatca-p1" ${s.enableZatcaPhase1Qr ? 'checked' : ''} />
-              ${state.lang === 'en' ? 'Enable ZATCA Phase 1 QR (Saudi Arabia only — Phase 2 removed)' : 'تفعيل رمز QR الضريبي (ZATCA المرحلة الأولى للسعودية فقط — تم إلغاء المرحلة الثانية)'}
+              ${state.lang === 'en' ? 'ZATCA Phase 1 QR at bottom of invoice (Phase 1 Compliant Only — Not Phase 2)' : 'باركود الزكاة أسفل الفاتورة — متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية'}
             </label>
             <button class="btn btn-success" id="btn-save-tax-settings" style="width:100%">${esc(t('saveTaxBtn'))}</button>
           </div>
@@ -405,8 +405,10 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
               <button class="btn" id="btn-test-sql">🧪 ${state.lang === 'en' ? 'Test SQL Server' : 'اختبار اتصال SQL Server'}</button>
+              <button class="btn btn-accent" id="btn-db-health">🔍 ${state.lang === 'en' ? 'Audit Database (Schema v2)' : 'فحص قاعدة البيانات (Schema v2)'}</button>
               <button class="btn btn-success" id="btn-save-db">💾 ${esc(t('save'))}</button>
             </div>
+            <div id="db-health-box" style="margin-bottom:10px"></div>
             <hr style="margin:12px 0;border:none;border-top:1px solid var(--border)" />
             <a class="btn btn-primary" href="/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ ${state.lang === 'en' ? 'Download Full Backup (JSON)' : 'تنزيل نسخة احتياطية كاملة (JSON)'}</a>
           </div>
@@ -436,6 +438,22 @@
         try {
           const res = await api('/api/database/test-sqlserver', { method: 'POST', body: { connectionString: document.getElementById('db-cs').value } });
           toast(res.message, res.ok ? 'success' : 'info');
+        } catch (e) { toast(e.message, 'error'); }
+      };
+      document.getElementById('btn-db-health').onclick = async () => {
+        try {
+          const h = await api('/api/database/health');
+          const box = document.getElementById('db-health-box');
+          box.innerHTML = `
+            <div style="padding:10px;border-radius:10px;background:var(--surface);border:1px solid ${h.ok ? 'var(--success)' : 'var(--danger)'};font-size:0.82rem">
+              <div style="font-weight:800;color:${h.ok ? 'var(--success)' : 'var(--danger)'};margin-bottom:4px">
+                ${h.ok ? '✅ قاعدة البيانات سليمة 100% ومتوافقة مع Schema v2' : '⚠️ ملاحظات فحص قاعدة البيانات'}
+              </div>
+              <div>Schema v${h.schemaVersion} • المزوّد: <b>${esc(h.activeProvider)}</b> • SQL Schema v2: ${h.sqlServerSchemaV2Ready ? '✅' : '❌'}</div>
+              <div>ميزان المراجعة: ${h.trialBalanceBalanced ? '✅ متوازن' : '❌'} • الميزانية: ${h.balanceSheetBalanced ? '✅ متوازنة' : '❌'}</div>
+              <div>الدول: ${h.counts.countries} | الحسابات: ${h.counts.accounts} | الأصناف: ${h.counts.menuItems} | الفواتير: ${h.counts.orders} | طلبات السيارة: ${h.counts.carOrders}</div>
+            </div>`;
+          toast(h.ok ? 'قاعدة البيانات سليمة 100% (Schema v2)' : 'راجع ملاحظات الفحص', h.ok ? 'success' : 'error');
         } catch (e) { toast(e.message, 'error'); }
       };
       document.getElementById('btn-save-db').onclick = async () => {

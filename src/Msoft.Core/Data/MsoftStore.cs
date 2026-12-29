@@ -206,6 +206,9 @@ public sealed class MsoftStore
 
     private static void EnsureDefaults(DataSnapshot s)
     {
+        s.SchemaVersion = 2;
+        s.PrintJobs ??= new();
+
         var defaults = CountryCatalog.CreateDefaultCountries();
         if (s.Countries.Count == 0)
         {
@@ -213,11 +216,11 @@ public sealed class MsoftStore
         }
         else
         {
-            // Backfill legal invoicing metadata on existing snapshots upgraded from v1.0.0
+            // Backfill legal invoicing metadata & latest Saudi wording on upgraded snapshots
             foreach (var c in s.Countries)
             {
                 var def = defaults.FirstOrDefault(d => d.Code.Equals(c.Code, StringComparison.OrdinalIgnoreCase));
-                if (def is not null && string.IsNullOrWhiteSpace(c.TaxAuthorityAr))
+                if (def is not null && (string.IsNullOrWhiteSpace(c.TaxAuthorityAr) || c.Code.Equals("SA", StringComparison.OrdinalIgnoreCase)))
                 {
                     c.CurrencyDecimals = def.CurrencyDecimals;
                     c.InvoiceTemplateStyle = def.InvoiceTemplateStyle;
@@ -241,7 +244,21 @@ public sealed class MsoftStore
             }
         }
 
-        if (string.IsNullOrWhiteSpace(s.Settings.TaxAuthorityAr))
+        // Ensure Chart of Accounts includes 4105 Car Orders Revenue (Schema v2 migration)
+        foreach (var stdAcc in CreateStandardChartOfAccounts())
+        {
+            if (!s.Accounts.Any(a => a.Code == stdAcc.Code))
+                s.Accounts.Add(stdAcc);
+        }
+
+        if (s.Settings.CountryCode.Equals("SA", StringComparison.OrdinalIgnoreCase))
+        {
+            s.Settings.TaxAuthorityAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
+            s.Settings.TaxAuthorityEn = "Phase 1 Compliant Only (Not Phase 2)";
+            s.Settings.LegalNoticeAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
+            s.Settings.LegalNoticeEn = "ZATCA Phase 1 Compliant Only (Not Phase 2)";
+        }
+        else if (string.IsNullOrWhiteSpace(s.Settings.TaxAuthorityAr))
         {
             var active = s.Countries.FirstOrDefault(c => c.Code.Equals(s.Settings.CountryCode, StringComparison.OrdinalIgnoreCase)) ?? s.Countries[0];
             CountryCatalog.ApplyProfileToSettings(s.Settings, active, s.Settings.TaxRate, s.Settings.TaxEnabled, s.Settings.TaxInclusive);
@@ -268,6 +285,57 @@ public sealed class MsoftStore
         }
     }
 
+    public object VerifyDatabaseIntegrity()
+    {
+        return Read(s =>
+        {
+            var tb = AccountingService.GetTrialBalance(s);
+            var bs = AccountingService.GetBalanceSheet(s);
+            var sqlSchema = SqlServerSyncProvider.LoadSchemaSql();
+            var hasSchemaV2Tables =
+                sqlSchema.Contains("dbo.PrintJobs") &&
+                sqlSchema.Contains("dbo.KitchenPrinters") &&
+                sqlSchema.Contains("dbo.MenuItems") &&
+                sqlSchema.Contains("CarPlate") &&
+                sqlSchema.Contains("InvoiceTemplateStyle");
+
+            var issues = new List<string>();
+            if (!tb.IsBalanced) issues.Add($"ميزان المراجعة غير متوازن (Dr={tb.TotalDebit}, Cr={tb.TotalCredit})");
+            if (!bs.IsBalanced) issues.Add($"الميزانية العمومية غير متوازنة (Assets={bs.TotalAssets}, L+E={bs.LiabilitiesAndEquity})");
+            if (s.Countries.Count < 42) issues.Add($"عدد الدول أقل من 42 ({s.Countries.Count})");
+            if (!s.Accounts.Any(a => a.Code == "4105")) issues.Add("حساب 4105 (إيرادات طلبات السيارة) مفقود");
+            if (!hasSchemaV2Tables) issues.Add("مخطط SQL Server Schema v2 غير مكتمل");
+
+            return new
+            {
+                ok = issues.Count == 0,
+                schemaVersion = s.SchemaVersion,
+                activeProvider = _activeProvider,
+                configuredProvider = s.Settings.DatabaseProvider,
+                sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled,
+                sqlServerSchemaV2Ready = hasSchemaV2Tables,
+                lastSqlError = _lastSqlError,
+                trialBalanceBalanced = tb.IsBalanced,
+                balanceSheetBalanced = bs.IsBalanced,
+                counts = new
+                {
+                    countries = s.Countries.Count,
+                    accounts = s.Accounts.Count,
+                    users = s.Users.Count,
+                    categories = s.Categories.Count,
+                    menuItems = s.MenuItems.Count,
+                    tables = s.Tables.Count,
+                    printers = s.KitchenPrinters.Count,
+                    orders = s.Orders.Count,
+                    carOrders = s.Orders.Count(o => o.OrderType == "car"),
+                    pendingPrintJobs = s.PrintJobs.Count(p => p.Status == "pending"),
+                    journalEntries = s.JournalEntries.Count
+                },
+                issues
+            };
+        });
+    }
+
     private static List<Account> CreateStandardChartOfAccounts() => new()
     {
         new Account { Code = "1101", NameAr = "الصندوق النقدي", NameEn = "Cash on Hand", Type = "asset", Subtype = "current_asset" },
@@ -285,6 +353,7 @@ public sealed class MsoftStore
         new Account { Code = "4102", NameAr = "إيرادات مبيعات السفري", NameEn = "Takeaway Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
         new Account { Code = "4103", NameAr = "إيرادات مبيعات التوصيل", NameEn = "Delivery Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
         new Account { Code = "4104", NameAr = "إيرادات رسوم التوصيل", NameEn = "Delivery Fee Revenue", Type = "revenue", Subtype = "operating_revenue" },
+        new Account { Code = "4105", NameAr = "إيرادات طلبات السيارة (Drive-Thru)", NameEn = "Car Orders / Drive-Thru Revenue", Type = "revenue", Subtype = "operating_revenue" },
         new Account { Code = "4190", NameAr = "خصومات ومردودات المبيعات", NameEn = "Sales Discounts & Returns", Type = "revenue", Subtype = "contra_revenue" },
         new Account { Code = "5101", NameAr = "تكلفة البضاعة المباعة (COGS)", NameEn = "Cost of Goods Sold", Type = "expense", Subtype = "cogs" },
         new Account { Code = "5102", NameAr = "تالف وهدر المطبخ", NameEn = "Kitchen Waste & Spoilage", Type = "expense", Subtype = "cogs" },

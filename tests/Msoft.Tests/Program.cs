@@ -301,6 +301,46 @@ try
     Assert(store.Read(s => s.Settings.InvoiceTemplateStyle == "zatca_p1" && s.Settings.EnableZatcaPhase1Qr),
         "Switching back to Saudi Arabia restores ZATCA Phase 1 QR Simplified Tax Invoice");
 
+    // 15. Saudi Arabia Exact Phase 1 Only Wording & Car Orders (Safari LAN) + Simultaneous Dual Print Queue + Schema v2 DB Audit
+    Assert(saProfile.TaxAuthorityAr.Contains("متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية"),
+        "Saudi Arabia uses exact 'متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية' wording");
+
+    Assert(schemaSql.Contains("dbo.PrintJobs") && schemaSql.Contains("dbo.KitchenPrinters") && schemaSql.Contains("dbo.MenuItems")
+        && schemaSql.Contains("CarPlate") && schemaSql.Contains("COL_LENGTH"),
+        "SQL Server Schema v2 includes idempotent column migrations and PrintJobs/KitchenPrinters/MenuItems/CarPlate");
+
+    var carRes = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "car",
+        OrderSource = "car_safari",
+        CarPlate = "أ ب ج 1234",
+        CarModelColor = "كامري أبيض",
+        PayNow = true,
+        PaymentMethod = "card",
+        EnqueueDualPrint = true,
+        Items = new()
+        {
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1 },
+            new OrderItemRequest { MenuItemId = 7, Quantity = 1 }
+        }
+    }, cashierId: 1, allowWithoutShift: true));
+
+    Assert(carRes.Order.OrderType == "car" && carRes.Order.CarPlate == "أ ب ج 1234" && carRes.KitchenTickets.Count == 2,
+        "Safari Car Order saves vehicle plate/color and splits kitchen tickets across stations");
+    Assert(store.Read(s => s.PrintJobs.Any(p => p.OrderId == carRes.Order.Id && p.PrintCashier && p.PrintKitchen && p.Status == "pending")),
+        "Car Order enqueues simultaneous Cashier + Kitchen dual PrintJob");
+    Assert(store.Read(s => s.JournalEntries.Any(j => j.ReferenceId == carRes.Order.OrderNo && j.Lines.Any(l => l.AccountCode == "4105"))),
+        "Car Order posts revenue to dedicated account 4105 (Car Orders / Drive-Thru)");
+
+    var tbFinal = store.Read(AccountingService.GetTrialBalance);
+    var bsFinal = store.Read(AccountingService.GetBalanceSheet);
+    Assert(tbFinal.IsBalanced && bsFinal.IsBalanced,
+        "Trial Balance & Balance Sheet remain 100% balanced after Car Orders & multi-country invoices");
+
+    var dbHealthJson = System.Text.Json.JsonSerializer.Serialize(store.VerifyDatabaseIntegrity());
+    Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":2"),
+        "Database integrity audit reports ok=true and Schema v2 compliant");
+
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;
 }

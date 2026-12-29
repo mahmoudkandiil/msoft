@@ -32,6 +32,11 @@ public sealed class CreateOrderRequest
     public bool? OverrideTaxEnabled { get; set; }
     public bool? OverrideTaxInclusive { get; set; }
     public decimal? OverrideTaxRate { get; set; }
+    public string OrderSource { get; set; } = "pos"; // pos | car_safari | qr_table
+    public string CarPlate { get; set; } = "";
+    public string CarModelColor { get; set; } = "";
+    public string CarLane { get; set; } = "";
+    public bool EnqueueDualPrint { get; set; } = false;
     public List<OrderItemRequest> Items { get; set; } = new();
 }
 
@@ -136,6 +141,10 @@ public static class OrderService
             LegalNoticeEn = s.Settings.LegalNoticeEn,
             ShowTaxBreakdownTable = s.Settings.ShowTaxBreakdownTable,
             SplitGstCgstSgst = s.Settings.SplitGstCgstSgst,
+            OrderSource = string.IsNullOrWhiteSpace(req.OrderSource) ? "pos" : req.OrderSource.Trim(),
+            CarPlate = req.CarPlate?.Trim() ?? "",
+            CarModelColor = req.CarModelColor?.Trim() ?? "",
+            CarLane = req.CarLane?.Trim() ?? "",
             Notes = req.Notes ?? "",
             CreatedAt = DateTime.UtcNow.ToString("O"),
             Items = orderItems,
@@ -155,8 +164,36 @@ public static class OrderService
             table.Status = "occupied";
             table.ActiveOrderId = order.Id;
         }
+        else if (s.Settings.EnableZatcaPhase1Qr)
+        {
+            // Generate Phase 1 QR preview even on unpaid car/open invoice printed at cashier
+            order.ZatcaPhase1QrTlv = ZatcaPhase1Service.EncodeTlvBase64(
+                s.Settings.BusinessNameAr,
+                s.Settings.VatNumber,
+                order.CreatedAt,
+                order.TotalAmount,
+                order.TaxAmount);
+        }
 
         s.Orders.Add(order);
+
+        if (req.EnqueueDualPrint)
+        {
+            s.PrintJobs.Add(new PrintJob
+            {
+                Id = MsoftStore.NextId(s, "print_job"),
+                OrderId = order.Id,
+                OrderNo = order.OrderNo,
+                OrderType = order.OrderType,
+                OrderSource = order.OrderSource,
+                CarPlate = order.CarPlate,
+                CarModelColor = order.CarModelColor,
+                PrintCashier = true,
+                PrintKitchen = true,
+                Status = "pending",
+                CreatedAt = DateTime.UtcNow.ToString("O")
+            });
+        }
 
         if (openShift is not null)
             RecalculateShift(s, openShift);
@@ -478,6 +515,7 @@ public static class OrderService
         {
             "dine_in" => "4101",
             "delivery" => "4103",
+            "car" => "4105",
             _ => "4102"
         };
 

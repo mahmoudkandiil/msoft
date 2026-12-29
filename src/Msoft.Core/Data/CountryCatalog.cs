@@ -23,8 +23,10 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "الرقم الضريبي", TaxIdLabelEn = "VAT Number", TaxIdHint = "15 digits (3xxxxxxxxxxxxx3)",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR Number",
-            TaxAuthorityAr = "هيئة الزكاة والضريبة والجمارك (ZATCA — المرحلة الأولى)", TaxAuthorityEn = "ZATCA (Phase 1 QR)",
-            LegalNoticeAr = "فاتورة ضريبية مبسطة متوافقة مع المرحلة الأولى — تشمل رمز QR", LegalNoticeEn = "Simplified Tax Invoice (Phase 1 QR Compliant)",
+            TaxAuthorityAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية",
+            TaxAuthorityEn = "Phase 1 Compliant Only (Not Phase 2)",
+            LegalNoticeAr = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية",
+            LegalNoticeEn = "ZATCA Phase 1 Compliant Only (Not Phase 2)",
             ShowTaxBreakdownTable = true
         },
         new()

@@ -186,7 +186,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.2.0",
+        version = "1.3.0",
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
@@ -349,11 +349,17 @@ app.MapGet("/api/network-info", () =>
         lanIps = ips,
         serverUrls = ips.Select(ip => $"http://{ip}:{port}").ToList(),
         primaryServerUrl = $"http://{ips[0]}:{port}",
+        carOrdersUrls = ips.Select(ip => $"http://{ip}:{port}/?car=1").ToList(),
+        carOrdersUrl = $"http://{ips[0]}:{port}/?car=1",
+        carOrdersEnabled = settings.CarOrdersEnabled,
+        autoPrintCarOrders = settings.AutoPrintCarOrders,
         databaseProvider = store.ActiveProvider,
         configuredDatabaseProvider = settings.DatabaseProvider,
         sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled
     });
 });
+
+app.MapGet("/api/database/health", () => Results.Ok(store.VerifyDatabaseIntegrity()));
 
 // ==================== AUTH ====================
 app.MapPost("/api/auth/login", (LoginReq req) =>
@@ -1322,23 +1328,108 @@ app.MapGet("/api/public/menu", () =>
         brand = s.Settings.AppBrand,
         businessNameAr = s.Settings.BusinessNameAr,
         businessNameEn = s.Settings.BusinessNameEn,
+        businessLogoDataUrl = s.Settings.BusinessLogoDataUrl,
+        countryCode = s.Settings.CountryCode,
         currencySymbolAr = s.Settings.CurrencySymbolAr,
+        currencySymbolEn = s.Settings.CurrencySymbolEn,
+        currencyDecimals = s.Settings.CurrencyDecimals,
         taxRate = s.Settings.TaxRate,
         taxEnabled = s.Settings.TaxEnabled,
         taxInclusive = s.Settings.TaxInclusive,
+        carOrdersEnabled = s.Settings.CarOrdersEnabled,
         categories = s.Categories.OrderBy(c => c.SortOrder).ToList(),
         items = s.MenuItems.Where(m => m.IsAvailable).ToList(),
         tables = s.Tables.Select(t => new { t.Id, t.Code, t.NameAr, t.NameEn }).ToList()
     })));
+
+// ==================== CAR ORDERS (SAFARI MOBILE LAN) & DUAL PRINT QUEUE ====================
+app.MapPost("/api/public/car-order", (CarOrderReq req) =>
+{
+    var enabled = store.Read(s => s.Settings.CarOrdersEnabled);
+    if (!enabled)
+        return Results.Json(new { error = "طلبات السيارة معطلة في الإعدادات / Car orders disabled" }, statusCode: 403);
+
+    if (req.Items is null || req.Items.Count == 0)
+        return Results.BadRequest(new { error = "اختر صنفاً واحداً على الأقل لطلب السيارة / Select at least one item" });
+
+    var res = store.Write(s =>
+    {
+        var adminId = s.Users.FirstOrDefault(u => u.IsActive)?.Id ?? 1;
+        return OrderService.CreateOrder(s, new CreateOrderRequest
+        {
+            OrderType = "car",
+            OrderSource = "car_safari",
+            CarPlate = req.CarPlate?.Trim() ?? "",
+            CarModelColor = req.CarModelColor?.Trim() ?? "",
+            CarLane = req.CarLane?.Trim() ?? "",
+            CustomerName = req.CustomerName?.Trim() ?? (string.IsNullOrWhiteSpace(req.CarPlate) ? "طلب سيارة" : $"سيارة {req.CarPlate}"),
+            CustomerPhone = req.CustomerPhone?.Trim() ?? "",
+            Notes = req.Notes?.Trim() ?? "",
+            PayNow = req.PayNow,
+            PaymentMethod = string.IsNullOrWhiteSpace(req.PaymentMethod) ? "cash" : req.PaymentMethod,
+            EnqueueDualPrint = true,
+            Items = req.Items
+        }, cashierId: adminId, allowWithoutShift: true);
+    });
+    return Results.Ok(res);
+});
+
+app.MapGet("/api/car-orders", () =>
+    Results.Ok(store.Read(s => s.Orders
+        .Where(o => o.OrderType == "car")
+        .OrderByDescending(o => o.Id)
+        .Take(80)
+        .Select(o => new
+        {
+            order = o,
+            tickets = OrderService.GroupKitchenTickets(o.Items)
+        })
+        .ToList())));
+
+app.MapGet("/api/print-queue/pending", () =>
+    Results.Ok(store.Read(s => s.PrintJobs
+        .Where(p => p.Status == "pending")
+        .OrderBy(p => p.Id)
+        .Select(p =>
+        {
+            var ord = s.Orders.FirstOrDefault(o => o.Id == p.OrderId);
+            return new
+            {
+                job = p,
+                order = ord,
+                kitchenTickets = ord is null ? new List<KitchenTicketGroup>() : OrderService.GroupKitchenTickets(ord.Items)
+            };
+        })
+        .Where(x => x.order is not null)
+        .ToList())));
+
+app.MapPost("/api/print-queue/{id:int}/ack", (int id) =>
+{
+    var ok = store.Write(s =>
+    {
+        var pj = s.PrintJobs.FirstOrDefault(p => p.Id == id);
+        if (pj is null) return false;
+        pj.Status = "printed";
+        pj.PrintedAt = DateTime.UtcNow.ToString("O");
+        var ord = s.Orders.FirstOrDefault(o => o.Id == pj.OrderId);
+        if (ord is not null)
+        {
+            if (pj.PrintCashier) ord.PrintedCashier = true;
+            if (pj.PrintKitchen) ord.PrintedKitchen = true;
+        }
+        return true;
+    });
+    return ok ? Results.Ok(new { ok = true }) : Results.NotFound(new { error = "Print job not found" });
+});
 
 app.MapGet("/api/public/queue", () =>
     Results.Ok(store.Read(s => new
     {
         businessNameAr = s.Settings.BusinessNameAr,
         preparing = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing")
-            .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.OrderType }).ToList(),
+            .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.CarPlate, o.OrderType }).ToList(),
         ready = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus == "ready")
-            .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.OrderType }).ToList()
+            .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.CarPlate, o.OrderType }).ToList()
     })));
 
 app.MapPost("/api/public/qr-order", (QrOrderReq req) =>
@@ -1463,3 +1554,13 @@ sealed record SetupCompleteReq(
     string? AdminNameEn,
     string? AdminPhone,
     string AdminPin);
+sealed record CarOrderReq(
+    string? CarPlate,
+    string? CarModelColor,
+    string? CarLane,
+    string? CustomerName,
+    string? CustomerPhone,
+    string? Notes,
+    bool PayNow,
+    string? PaymentMethod,
+    List<OrderItemRequest> Items);

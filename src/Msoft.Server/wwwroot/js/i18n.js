@@ -17,6 +17,7 @@
       // Navigation groups & items
       navPosGroup: 'نقطة البيع والعمليات',
       navPos: 'نقطة البيع (POS)',
+      navCars: 'طلبات السيارة (Safari)',
       navTables: 'الطاولات المفتوحة',
       navKds: 'شاشة المطبخ (KDS)',
       navOrders: 'سجل الفواتير',
@@ -155,7 +156,7 @@
 
       // Settings
       settingsTitle: '⚙️ إعدادات نظام msoft (.NET 10)',
-      zatcaRemovedBadge: 'المرحلة الثانية ZATCA ملغاة • المرحلة الأولى QR للسعودية فقط',
+      zatcaRemovedBadge: 'السعودية: متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية',
       stabCountries: '🌍 الدول وقوانين الفاتورة والضرائب',
       stabPrinters: '🖨️ الطابعات الفرعية',
       stabNetwork: '🌐 السيرفر والكلاينت و SQL Server',
@@ -195,6 +196,7 @@
       // Navigation
       navPosGroup: 'POS & Operations',
       navPos: 'Point of Sale (POS)',
+      navCars: 'Car Orders (Safari)',
       navTables: 'Dining Tables',
       navKds: 'Kitchen Display (KDS)',
       navOrders: 'Invoices History',
@@ -333,7 +335,7 @@
 
       // Settings
       settingsTitle: '⚙️ msoft (.NET 10) System Settings',
-      zatcaRemovedBadge: 'ZATCA Phase 2 Removed • Phase 1 QR for Saudi Arabia Only',
+      zatcaRemovedBadge: 'Saudi Arabia: Phase 1 Compliant Only (Not Phase 2)',
       stabCountries: '🌍 Countries, Legal Invoices & Tax',
       stabPrinters: '🖨️ Sub-Printers',
       stabNetwork: '🌐 Server/Client & SQL Server',

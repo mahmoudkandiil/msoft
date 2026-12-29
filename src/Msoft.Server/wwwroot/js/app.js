@@ -194,10 +194,38 @@
     });
   }
 
+  let printPollerTimer = null;
+  let printPollBusy = false;
+
+  function startPrintQueuePoller() {
+    if (printPollerTimer) return;
+    printPollerTimer = setInterval(async () => {
+      if (!state.token || !state.user || printPollBusy) return;
+      printPollBusy = true;
+      try {
+        const pending = await api('/api/print-queue/pending');
+        if (Array.isArray(pending) && pending.length > 0) {
+          const item = pending[0];
+          await api(`/api/print-queue/${item.job.id}/ack`, { method: 'POST' });
+          toast(state.lang === 'en'
+            ? `🚗 New Car Order ${item.order.orderNo} — Printing Cashier + Kitchen!`
+            : `🚗 طلب سيارة جديد ${item.order.orderNo} (${item.order.carPlate || ''}) — طباعة الكاشير والمطبخ معاً!`, 'success');
+          showReceiptModal({
+            order: item.order,
+            kitchenTickets: item.kitchenTickets || [],
+            dualPrint: true
+          });
+        }
+      } catch { }
+      finally { printPollBusy = false; }
+    }, 3000);
+  }
+
   async function init() {
     applyThemeAndLang();
 
     const params = new URLSearchParams(window.location.search);
+    if (params.get('car') && window.MsoftCarOrders) return window.MsoftCarOrders.renderSafariCarOrdersApp();
     if (params.get('qr')) return renderPublicQrMenu(params.get('qr'));
     if (params.get('display') === 'queue') return renderPublicQueueScreen();
 
@@ -221,6 +249,7 @@
         const me = await api('/api/auth/me');
         state.user = me.user;
         await refreshCoreData();
+        startPrintQueuePoller();
       } catch {
         state.token = '';
         state.user = null;
@@ -230,20 +259,28 @@
     render();
   }
 
+  let loginSubmitting = false;
   async function loginWithPin(pin) {
+    if (loginSubmitting) return;
+    const cleanPin = String(pin || '').trim();
+    if (!cleanPin) return;
+    loginSubmitting = true;
     try {
-      const res = await api('/api/auth/login', { method: 'POST', body: { pin } });
+      const res = await api('/api/auth/login', { method: 'POST', body: { pin: cleanPin } });
       state.token = res.token;
       state.user = res.user;
       state.pinBuffer = '';
       localStorage.setItem('msoft_token', res.token);
       await refreshCoreData();
+      startPrintQueuePoller();
       toast(state.lang === 'en' ? `Welcome ${res.user.nameEn || res.user.nameAr} — msoft` : `مرحباً ${res.user.nameAr} — msoft`, 'success');
       render();
     } catch (err) {
       state.pinBuffer = '';
       toast(err.message || (state.lang === 'en' ? 'Invalid PIN' : 'رمز PIN غير صحيح'), 'error');
       render();
+    } finally {
+      loginSubmitting = false;
     }
   }
 
@@ -344,6 +381,7 @@
         title: t('navPosGroup'),
         items: [
           { id: 'pos', label: t('navPos'), icon: '🧾' },
+          { id: 'cars', label: t('navCars'), icon: '🚗' },
           { id: 'tables', label: t('navTables'), icon: '🍽️' },
           { id: 'kds', label: t('navKds'), icon: '🔥' },
           { id: 'orders', label: t('navOrders'), icon: '📑' },
@@ -558,6 +596,10 @@
     const invoiceHtml = window.MsoftInvoice.renderCountryInvoiceHtml(order, s);
 
     const html = `
+      ${orderResult.dualPrint ? `
+        <div class="badge badge-success" style="margin-bottom:10px;display:flex;justify-content:center;padding:8px;font-size:0.86rem">
+          🚗 🖨️ ${state.lang === 'en' ? 'Car Order Received — Simultaneous Cashier Invoice + Kitchen Tickets Ready to Print!' : 'تم استلام طلب السيارة — فاتورة الكاشير + بونات المطبخ جاهزة للطباعة في وقت واحد!'}
+        </div>` : ''}
       <div id="msoft-printable-receipt">${invoiceHtml}</div>
 
       ${tickets.length ? `

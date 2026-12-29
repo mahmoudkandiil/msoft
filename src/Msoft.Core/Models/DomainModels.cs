@@ -77,19 +77,21 @@ public sealed class AppSettings
     public string TaxIdHint { get; set; } = "15 digits (3xxxxxxxxxxxxx3)";
     public string RegistryLabelAr { get; set; } = "السجل التجاري";
     public string RegistryLabelEn { get; set; } = "CR Number";
-    public string TaxAuthorityAr { get; set; } = "هيئة الزكاة والضريبة والجمارك (ZATCA — المرحلة الأولى)";
-    public string TaxAuthorityEn { get; set; } = "ZATCA (Phase 1 Simplified QR)";
-    public string LegalNoticeAr { get; set; } = "فاتورة ضريبية مبسطة متوافقة مع متطلبات المرحلة الأولى — الأسعار شاملة ضريبة القيمة المضافة 15%";
-    public string LegalNoticeEn { get; set; } = "Simplified Tax Invoice compliant with Phase 1 QR — Prices include 15% VAT";
+    public string TaxAuthorityAr { get; set; } = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
+    public string TaxAuthorityEn { get; set; } = "Phase 1 Compliant Only (Not Phase 2)";
+    public string LegalNoticeAr { get; set; } = "متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية";
+    public string LegalNoticeEn { get; set; } = "ZATCA Phase 1 Compliant Only (Not Phase 2)";
     public bool ShowTaxBreakdownTable { get; set; } = true;
     public bool SplitGstCgstSgst { get; set; } = false;
 
-    // Printing & POS
+    // Printing, POS & Car Orders (Safari LAN)
     public string ReceiptPrinterName { get; set; } = "";
     public string DefaultKitchenPrinterName { get; set; } = "";
     public string InvoiceFormat { get; set; } = "80mm"; // "80mm" | "a4"
     public bool AutoPrintReceipt { get; set; } = false;
     public bool AutoPrintKitchen { get; set; } = true;
+    public bool CarOrdersEnabled { get; set; } = true;
+    public bool AutoPrintCarOrders { get; set; } = true; // Auto-dispatch Cashier + Kitchen print simultaneously on Car Orders
     public decimal DefaultDeliveryFee { get; set; } = 15m;
     public string ReceiptFooterAr { get; set; } = "شكراً لزيارتكم — msoft";
     public string ReceiptFooterEn { get; set; } = "Thank you for visiting — msoft";
@@ -280,6 +282,14 @@ public sealed class Order
     public bool ShowTaxBreakdownTable { get; set; } = true;
     public bool SplitGstCgstSgst { get; set; } = false;
 
+    // Car Orders (Drive-Thru Safari LAN) & Simultaneous Dual Print Tracking
+    public string OrderSource { get; set; } = "pos"; // pos | car_safari | qr_table
+    public string CarPlate { get; set; } = "";
+    public string CarModelColor { get; set; } = "";
+    public string CarLane { get; set; } = "";
+    public bool PrintedCashier { get; set; } = false;
+    public bool PrintedKitchen { get; set; } = false;
+
     public string Notes { get; set; } = "";
     public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
     public string? PaidAt { get; set; }
@@ -462,9 +472,25 @@ public sealed class PayrollRun
     public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
 }
 
+public sealed class PrintJob
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public string OrderNo { get; set; } = "";
+    public string OrderType { get; set; } = "car";
+    public string OrderSource { get; set; } = "car_safari";
+    public string CarPlate { get; set; } = "";
+    public string CarModelColor { get; set; } = "";
+    public bool PrintCashier { get; set; } = true;
+    public bool PrintKitchen { get; set; } = true;
+    public string Status { get; set; } = "pending"; // pending | printed
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+    public string? PrintedAt { get; set; }
+}
+
 public sealed class DataSnapshot
 {
-    public int SchemaVersion { get; set; } = 1;
+    public int SchemaVersion { get; set; } = 2;
     public AppSettings Settings { get; set; } = new();
     public List<CountryTaxProfile> Countries { get; set; } = new();
     public List<User> Users { get; set; } = new();
@@ -487,5 +513,6 @@ public sealed class DataSnapshot
     public List<Branch> Branches { get; set; } = new();
     public List<BranchTransfer> BranchTransfers { get; set; } = new();
     public List<PayrollRun> PayrollRuns { get; set; } = new();
+    public List<PrintJob> PrintJobs { get; set; } = new();
     public Dictionary<string, int> Sequences { get; set; } = new();
 }
