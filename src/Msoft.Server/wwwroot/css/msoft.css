@@ -638,3 +638,95 @@ table.data-table th {
   .pos-layout { grid-template-columns: 1fr; overflow-y: auto; }
   .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
 }
+
+/* ==================== FIRST-RUN ONBOARDING WIZARD & PRODUCT PHOTOS ==================== */
+.wizard-card {
+  width: 100%;
+  max-width: 720px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 24px 26px;
+  box-shadow: 0 24px 64px rgba(24, 20, 18, 0.14);
+}
+.wiz-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.wiz-steps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.wiz-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.wiz-step-num {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 2px solid var(--border);
+  background: var(--surface-alt);
+  font-weight: 800;
+}
+.wiz-step.active { color: var(--primary); }
+.wiz-step.active .wiz-step-num { background: var(--primary); color: #fff; border-color: var(--primary); }
+.wiz-step.done { color: var(--success); }
+.wiz-step.done .wiz-step-num { background: var(--success); color: #fff; border-color: var(--success); }
+
+.wiz-activity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 10px;
+}
+.wiz-activity-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 13px 8px;
+  border-radius: 14px;
+  border: 2px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-weight: 800;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.wiz-activity-card:hover { border-color: var(--primary); }
+.wiz-activity-card.active { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.wiz-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.menu-card-img {
+  width: 100%;
+  height: 102px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+}
+.menu-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}

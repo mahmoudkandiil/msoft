@@ -166,6 +166,34 @@
     state.currentShift = shiftRes.shift || null;
   }
 
+  function resizeImageFile(file, maxSize = 320) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('تعذر قراءة الصورة / Failed to read image'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('ملف الصورة غير صالح / Invalid image file'));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxSize || h > maxSize) {
+            if (w >= h) { h = Math.round((h * maxSize) / w); w = maxSize; }
+            else { w = Math.round((w * maxSize) / h); h = maxSize; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, w);
+          canvas.height = Math.max(1, h);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const isPng = file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
+          resolve(canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.84));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   async function init() {
     applyThemeAndLang();
 
@@ -174,6 +202,19 @@
     if (params.get('display') === 'queue') return renderPublicQueueScreen();
 
     try { state.network = await api('/api/network-info'); } catch { }
+
+    // Check if First-Run Setup Wizard is required (fresh clean install!)
+    try {
+      const setupStatus = await api('/api/setup/status');
+      state.setupCompleted = !!setupStatus.setupCompleted;
+      state.setupMeta = setupStatus;
+      if (!state.setupCompleted && window.MsoftSetupWizard) {
+        state.token = '';
+        state.user = null;
+        localStorage.removeItem('msoft_token');
+        return window.MsoftSetupWizard.start();
+      }
+    } catch { }
 
     if (state.token) {
       try {
@@ -223,9 +264,9 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${state.lang === 'ar' ? 'English' : 'عربي'}</button>
           </div>
-          <img src="assets/logo.png" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
-          <div class="brand-title">msoft</div>
-          <div class="brand-sub">${esc(t('appSubtitle'))}</div>
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft')}</div>
+          <div class="brand-sub">msoft — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
           <div class="pin-dots">${dots}</div>
           <input id="pin-text-input" class="input" type="password" inputmode="numeric" placeholder="${esc(t('pinPlaceholder'))}" value="${esc(state.pinBuffer)}" style="text-align:center;font-size:1.05rem;letter-spacing:0.25em" />
@@ -336,10 +377,10 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="assets/logo.png" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
-              <div class="sidebar-brand">msoft</div>
-              <div class="sidebar-ver">${esc(t('sidebarVer'))}</div>
+              <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft')}</div>
+              <div class="sidebar-ver">msoft • ${esc(t('sidebarVer'))}</div>
             </div>
           </div>
           <nav class="sidebar-nav">
@@ -552,6 +593,7 @@
     esc,
     fmt,
     calcTaxPreview,
+    resizeImageFile,
     openModal,
     closeModal,
     refreshCoreData,

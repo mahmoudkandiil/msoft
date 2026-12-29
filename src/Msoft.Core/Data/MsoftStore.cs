@@ -13,6 +13,8 @@ public sealed class MsoftStore
 {
     private readonly object _sync = new();
     private readonly string _dataFilePath;
+    private readonly string? _defaultSqlCs;
+    private readonly string? _defaultProvider;
     private DataSnapshot _state;
     private string _activeProvider = "LocalFile";
     private string? _lastSqlError;
@@ -24,12 +26,23 @@ public sealed class MsoftStore
         WriteIndented = true,
     };
 
-    public MsoftStore(string dataDir, string? defaultSqlConnectionString = null, string? defaultProvider = null)
+    public MsoftStore(string dataDir, string? defaultSqlConnectionString = null, string? defaultProvider = null, bool seedDemoData = false)
     {
         Directory.CreateDirectory(dataDir);
         _dataFilePath = Path.Combine(dataDir, "msoft-data.json");
-        _state = LoadInitialState(defaultSqlConnectionString, defaultProvider);
+        _defaultSqlCs = defaultSqlConnectionString;
+        _defaultProvider = defaultProvider;
+        _state = LoadInitialState(defaultSqlConnectionString, defaultProvider, seedDemoData);
         SaveLocked();
+    }
+
+    public void ResetToFreshInstall()
+    {
+        lock (_sync)
+        {
+            _state = CreateFreshEmptySnapshot(_defaultSqlCs, _defaultProvider);
+            SaveLocked();
+        }
     }
 
     public string DataFilePath => _dataFilePath;
@@ -106,7 +119,7 @@ public sealed class MsoftStore
         return current;
     }
 
-    private DataSnapshot LoadInitialState(string? defaultSqlCs, string? defaultProvider)
+    private DataSnapshot LoadInitialState(string? defaultSqlCs, string? defaultProvider, bool seedDemoData)
     {
         DataSnapshot? loaded = null;
 
@@ -154,7 +167,9 @@ public sealed class MsoftStore
 
         if (loaded is null)
         {
-            loaded = CreateSeedSnapshot(defaultSqlCs, defaultProvider);
+            loaded = seedDemoData
+                ? CreateDemoSeedSnapshot(defaultSqlCs, defaultProvider)
+                : CreateFreshEmptySnapshot(defaultSqlCs, defaultProvider);
         }
 
         EnsureDefaults(loaded);
@@ -253,19 +268,88 @@ public sealed class MsoftStore
         }
     }
 
-    private static DataSnapshot CreateSeedSnapshot(string? defaultSqlCs, string? defaultProvider)
+    private static List<Account> CreateStandardChartOfAccounts() => new()
+    {
+        new Account { Code = "1101", NameAr = "الصندوق النقدي", NameEn = "Cash on Hand", Type = "asset", Subtype = "current_asset" },
+        new Account { Code = "1102", NameAr = "البنك / الشبكة والبطاقات", NameEn = "Bank & Card Settlements", Type = "asset", Subtype = "current_asset" },
+        new Account { Code = "1103", NameAr = "ذمم عملاء وتطبيقات التوصيل", NameEn = "Accounts Receivable & Delivery Apps", Type = "asset", Subtype = "current_asset" },
+        new Account { Code = "1105", NameAr = "مخزون الخامات والمواد", NameEn = "Food & Beverage Inventory", Type = "asset", Subtype = "current_asset" },
+        new Account { Code = "1106", NameAr = "ضريبة المدخلات القابلة للاسترداد", NameEn = "Input Tax Receivable", Type = "asset", Subtype = "current_asset" },
+        new Account { Code = "1201", NameAr = "معدات وتجهيزات المطعم", NameEn = "Kitchen & POS Equipment", Type = "asset", Subtype = "fixed_asset" },
+        new Account { Code = "2101", NameAr = "ذمم الموردين", NameEn = "Accounts Payable", Type = "liability", Subtype = "current_liability" },
+        new Account { Code = "2102", NameAr = "ضريبة المخرجات المستحقة", NameEn = "Output Tax Payable", Type = "liability", Subtype = "current_liability" },
+        new Account { Code = "2103", NameAr = "أرصدة محافظ العملاء (دفعات مقدمة)", NameEn = "Customer Wallet Liabilities", Type = "liability", Subtype = "current_liability" },
+        new Account { Code = "2105", NameAr = "رواتب ومستحقات الموظفين", NameEn = "Accrued Salaries", Type = "liability", Subtype = "current_liability" },
+        new Account { Code = "3101", NameAr = "رأس المال والأرباح المبقاة", NameEn = "Owner Equity & Retained Earnings", Type = "equity", Subtype = "equity" },
+        new Account { Code = "4101", NameAr = "إيرادات مبيعات الصالة", NameEn = "Dine-in Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
+        new Account { Code = "4102", NameAr = "إيرادات مبيعات السفري", NameEn = "Takeaway Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
+        new Account { Code = "4103", NameAr = "إيرادات مبيعات التوصيل", NameEn = "Delivery Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
+        new Account { Code = "4104", NameAr = "إيرادات رسوم التوصيل", NameEn = "Delivery Fee Revenue", Type = "revenue", Subtype = "operating_revenue" },
+        new Account { Code = "4190", NameAr = "خصومات ومردودات المبيعات", NameEn = "Sales Discounts & Returns", Type = "revenue", Subtype = "contra_revenue" },
+        new Account { Code = "5101", NameAr = "تكلفة البضاعة المباعة (COGS)", NameEn = "Cost of Goods Sold", Type = "expense", Subtype = "cogs" },
+        new Account { Code = "5102", NameAr = "تالف وهدر المطبخ", NameEn = "Kitchen Waste & Spoilage", Type = "expense", Subtype = "cogs" },
+        new Account { Code = "5201", NameAr = "مصروفات تشغيلية وإيجارات ومرافق", NameEn = "Operating & Utility Expenses", Type = "expense", Subtype = "operating_expense" },
+        new Account { Code = "5202", NameAr = "مصروف الرواتب والأجور", NameEn = "Salaries & Wages Expense", Type = "expense", Subtype = "operating_expense" },
+        new Account { Code = "5299", NameAr = "فروقات الصندوق والعجز", NameEn = "Cash Over & Short", Type = "expense", Subtype = "operating_expense" },
+    };
+
+    /// <summary>
+    /// 100% Clean fresh-install database (ZERO demo items, ZERO demo orders, ZERO demo customers/suppliers).
+    /// Launches the mobile-style First-Run Setup Wizard ("مرحباً بكم في msoft").
+    /// </summary>
+    private static DataSnapshot CreateFreshEmptySnapshot(string? defaultSqlCs, string? defaultProvider)
     {
         var s = new DataSnapshot
         {
             SchemaVersion = 1,
             Settings = new AppSettings
             {
+                SetupCompleted = false,
                 DatabaseProvider = string.IsNullOrWhiteSpace(defaultProvider) ? "SqlServer" : defaultProvider,
                 SqlServerConnectionString = string.IsNullOrWhiteSpace(defaultSqlCs)
                     ? @"Server=(localdb)\MSSQLLocalDB;Database=MsoftDb;Trusted_Connection=True;TrustServerCertificate=True;"
                     : defaultSqlCs,
             },
             Countries = CountryCatalog.CreateDefaultCountries(),
+            Accounts = CreateStandardChartOfAccounts(),
+        };
+
+        s.Branches.Add(new Branch
+        {
+            Id = 1,
+            Code = "BR-01",
+            NameAr = "الفرع الرئيسي",
+            NameEn = "Main Branch",
+            IsMain = true,
+            IsCentralKitchen = true,
+            IsActive = true
+        });
+        s.Sequences["branch"] = 1;
+        return s;
+    }
+
+    private static DataSnapshot CreateDemoSeedSnapshot(string? defaultSqlCs, string? defaultProvider)
+    {
+        var s = new DataSnapshot
+        {
+            SchemaVersion = 1,
+            Settings = new AppSettings
+            {
+                SetupCompleted = true,
+                BusinessNameAr = "msoft — مطعم ومقهى",
+                BusinessNameEn = "msoft Restaurant & Cafe",
+                VatNumber = "310245896300003",
+                CrNumber = "1010456789",
+                AddressAr = "الرياض، المملكة العربية السعودية",
+                AddressEn = "Riyadh, Saudi Arabia",
+                Phone = "0500000000",
+                DatabaseProvider = string.IsNullOrWhiteSpace(defaultProvider) ? "SqlServer" : defaultProvider,
+                SqlServerConnectionString = string.IsNullOrWhiteSpace(defaultSqlCs)
+                    ? @"Server=(localdb)\MSSQLLocalDB;Database=MsoftDb;Trusted_Connection=True;TrustServerCertificate=True;"
+                    : defaultSqlCs,
+            },
+            Countries = CountryCatalog.CreateDefaultCountries(),
+            Accounts = CreateStandardChartOfAccounts(),
         };
 
         // Users (PBKDF2-SHA256 hashed PINs: Admin 1234, Cashier 2222, Accountant 3333)
@@ -291,32 +375,6 @@ public sealed class MsoftStore
             IsActive = true
         });
         s.Sequences["branch"] = 1;
-
-        // Chart of Accounts (Standard Restaurant Double-Entry GL)
-        s.Accounts.AddRange(new[]
-        {
-            new Account { Code = "1101", NameAr = "الصندوق النقدي", NameEn = "Cash on Hand", Type = "asset", Subtype = "current_asset" },
-            new Account { Code = "1102", NameAr = "البنك / الشبكة والبطاقات", NameEn = "Bank & Card Settlements", Type = "asset", Subtype = "current_asset" },
-            new Account { Code = "1103", NameAr = "ذمم عملاء وتطبيقات التوصيل", NameEn = "Accounts Receivable & Delivery Apps", Type = "asset", Subtype = "current_asset" },
-            new Account { Code = "1105", NameAr = "مخزون الخامات والمواد", NameEn = "Food & Beverage Inventory", Type = "asset", Subtype = "current_asset" },
-            new Account { Code = "1106", NameAr = "ضريبة المدخلات القابلة للاسترداد", NameEn = "Input Tax Receivable", Type = "asset", Subtype = "current_asset" },
-            new Account { Code = "1201", NameAr = "معدات وتجهيزات المطعم", NameEn = "Kitchen & POS Equipment", Type = "asset", Subtype = "fixed_asset" },
-            new Account { Code = "2101", NameAr = "ذمم الموردين", NameEn = "Accounts Payable", Type = "liability", Subtype = "current_liability" },
-            new Account { Code = "2102", NameAr = "ضريبة المخرجات المستحقة", NameEn = "Output Tax Payable", Type = "liability", Subtype = "current_liability" },
-            new Account { Code = "2103", NameAr = "أرصدة محافظ العملاء (دفعات مقدمة)", NameEn = "Customer Wallet Liabilities", Type = "liability", Subtype = "current_liability" },
-            new Account { Code = "2105", NameAr = "رواتب ومستحقات الموظفين", NameEn = "Accrued Salaries", Type = "liability", Subtype = "current_liability" },
-            new Account { Code = "3101", NameAr = "رأس المال والأرباح المبقاة", NameEn = "Owner Equity & Retained Earnings", Type = "equity", Subtype = "equity" },
-            new Account { Code = "4101", NameAr = "إيرادات مبيعات الصالة", NameEn = "Dine-in Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
-            new Account { Code = "4102", NameAr = "إيرادات مبيعات السفري", NameEn = "Takeaway Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
-            new Account { Code = "4103", NameAr = "إيرادات مبيعات التوصيل", NameEn = "Delivery Sales Revenue", Type = "revenue", Subtype = "operating_revenue" },
-            new Account { Code = "4104", NameAr = "إيرادات رسوم التوصيل", NameEn = "Delivery Fee Revenue", Type = "revenue", Subtype = "operating_revenue" },
-            new Account { Code = "4190", NameAr = "خصومات ومردودات المبيعات", NameEn = "Sales Discounts & Returns", Type = "revenue", Subtype = "contra_revenue" },
-            new Account { Code = "5101", NameAr = "تكلفة البضاعة المباعة (COGS)", NameEn = "Cost of Goods Sold", Type = "expense", Subtype = "cogs" },
-            new Account { Code = "5102", NameAr = "تالف وهدر المطبخ", NameEn = "Kitchen Waste & Spoilage", Type = "expense", Subtype = "cogs" },
-            new Account { Code = "5201", NameAr = "مصروفات تشغيلية وإيجارات ومرافق", NameEn = "Operating & Utility Expenses", Type = "expense", Subtype = "operating_expense" },
-            new Account { Code = "5202", NameAr = "مصروف الرواتب والأجور", NameEn = "Salaries & Wages Expense", Type = "expense", Subtype = "operating_expense" },
-            new Account { Code = "5299", NameAr = "فروقات الصندوق والعجز", NameEn = "Cash Over & Short", Type = "expense", Subtype = "operating_expense" },
-        });
 
         // Balanced Opening Balance Journal Entry
         s.JournalEntries.Add(new JournalEntry

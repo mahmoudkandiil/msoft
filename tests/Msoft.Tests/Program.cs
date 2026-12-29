@@ -26,7 +26,16 @@ try
 {
     Console.WriteLine("=== msoft (.NET 10) Automated Verification Suite ===");
 
-    var store = new MsoftStore(tmpDir, defaultProvider: "LocalFile");
+    // 0. Fresh Install Clean-Start Verification (First-Run Onboarding Wizard)
+    var freshStore = new MsoftStore(Path.Combine(tmpDir, "fresh-install"), defaultProvider: "LocalFile");
+    Assert(!freshStore.Read(s => s.Settings.SetupCompleted), "Fresh install starts with SetupCompleted=false (opens First-Run Wizard)");
+    Assert(freshStore.Read(s => s.MenuItems.Count == 0 && s.Categories.Count == 0 && s.Orders.Count == 0 && s.Customers.Count == 0 && s.Users.Count == 0 && s.JournalEntries.Count == 0),
+        "Fresh install has ZERO demo items, orders, customers, users, or journal entries");
+    Assert(freshStore.Read(s => s.Countries.Count == 42 && s.Accounts.Count >= 21 && s.Branches.Count == 1),
+        "Fresh install still includes all 42 countries, standard Chart of Accounts, and Main Branch");
+
+    // Full ERP & POS Verification Store
+    var store = new MsoftStore(tmpDir, defaultProvider: "LocalFile", seedDemoData: true);
 
     // 1. Brand & ZATCA Phase 2 Removal
     var initSettings = store.Read(s => s.Settings);

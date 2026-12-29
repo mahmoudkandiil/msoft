@@ -308,13 +308,20 @@
           </div>
 
           <div class="menu-grid">
-            ${filteredItems.map(it => {
+            ${filteredItems.length === 0 ? `
+              <div class="card" style="grid-column:1 / -1;text-align:center;padding:34px 20px">
+                <div style="font-size:2rem;margin-bottom:8px">🍽️</div>
+                <div style="font-weight:800;font-size:1.05rem;margin-bottom:6px">${state.lang === 'en' ? 'No menu items added yet' : 'لا توجد أصناف مضافة في قائمتك بعد'}</div>
+                <div style="color:var(--text-muted);font-size:0.88rem;margin-bottom:14px">${state.lang === 'en' ? 'Your system started 100% clean. Add your first categories & items with or without photos.' : 'بدأ نظامك نظيفاً 100%. أضف تصنيفاتك ومنتجاتك الأولى (بصورة أو بدون صورة).'}</div>
+                <button type="button" class="btn btn-primary" id="btn-pos-goto-menu">➕ ${state.lang === 'en' ? 'Add Menu Items Now' : 'إضافة الأصناف والمنتجات الآن'}</button>
+              </div>` : filteredItems.map(it => {
               const cat = state.categories.find(c => c.id === it.categoryId);
               const prId = it.kitchenPrinterId || cat?.kitchenPrinterId;
               const pr = state.printers.find(p => p.id === prId);
               return `
                 <button type="button" class="menu-card" data-item-id="${it.id}">
                   <div>
+                    ${it.imageDataUrl ? `<img src="${it.imageDataUrl}" class="menu-card-img" alt="${esc(it.nameAr)}" />` : ''}
                     <div class="menu-card-title">${esc(pick(it.nameAr, it.nameEn))}</div>
                     <div class="menu-card-sub">${esc(state.lang === 'en' ? it.sku : (it.nameEn || it.sku))}${pr ? ` • 🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}` : ''}</div>
                   </div>
@@ -387,6 +394,7 @@
       </div>`;
 
     document.getElementById('pos-search-input').oninput = (e) => { state.posSearch = e.target.value; render(); };
+    document.getElementById('btn-pos-goto-menu')?.addEventListener('click', () => { state.view = 'menu'; render(); });
     document.getElementById('btn-pos-open-shift-top')?.addEventListener('click', openQuickShiftModal);
     document.getElementById('btn-cancel-append')?.addEventListener('click', () => { state.posActiveOpenOrderId = null; render(); });
     document.getElementById('btn-clear-cart')?.addEventListener('click', () => { state.posCart = []; render(); });

@@ -450,10 +450,25 @@
     if (settingsTab === 'business') {
       const taxIdLbl = pick(s.taxIdLabelAr || 'الرقم الضريبي', s.taxIdLabelEn || 'Tax ID');
       const regLbl = pick(s.registryLabelAr || 'السجل التجاري', s.registryLabelEn || 'Commercial Reg.');
+      let pendingLogo = s.businessLogoDataUrl || '';
       body.innerHTML = `
         <div class="grid-2">
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">🏪 ${state.lang === 'en' ? `Business Profile (${s.countryCode})` : `بيانات المنشأة (${s.countryCode})`}</div>
+            <div style="font-weight:800;margin-bottom:10px">🏪 ${state.lang === 'en' ? `Business Profile & Invoice Logo (${s.countryCode})` : `بيانات المنشأة ولوجو الفاتورة (${s.countryCode})`}</div>
+
+            <div style="display:flex;align-items:center;gap:12px;padding:10px;border:1px dashed var(--border);border-radius:12px;background:var(--surface);margin-bottom:12px">
+              <div id="bs-logo-box" style="width:66px;height:66px;border-radius:12px;border:1px solid var(--border);display:grid;place-items:center;overflow:hidden;flex-shrink:0">
+                ${pendingLogo ? `<img src="${pendingLogo}" style="width:100%;height:100%;object-fit:contain" />` : `<span style="font-size:1.5rem">🖼️</span>`}
+              </div>
+              <div style="flex:1">
+                <div style="font-weight:800;font-size:0.86rem">${state.lang === 'en' ? 'Shop Logo (Printed on Top of Every Invoice)' : 'لوجو المحل (يُطبع تلقائياً أعلى كل فاتورة)'}</div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+                  <input type="file" id="bs-logo-file" accept="image/*" style="max-width:220px;font-size:0.8rem" />
+                  ${pendingLogo ? `<button type="button" class="btn btn-sm btn-danger" id="bs-logo-clear">${state.lang === 'en' ? 'Remove' : 'إزالة'}</button>` : ''}
+                </div>
+              </div>
+            </div>
+
             <div class="field"><label>${state.lang === 'en' ? 'Business Name (Arabic)' : 'اسم المطعم / المحل (عربي)'}</label><input id="bs-ar" class="input" value="${esc(s.businessNameAr)}" /></div>
             <div class="field"><label>${state.lang === 'en' ? 'Business Name (English)' : 'اسم المطعم / المحل (إنجليزي)'}</label><input id="bs-en" class="input" value="${esc(s.businessNameEn)}" /></div>
             <div class="grid-2">
@@ -466,28 +481,55 @@
             </div>
             <div class="field"><label>${state.lang === 'en' ? 'Address (Arabic)' : 'العنوان (عربي)'}</label><input id="bs-addr" class="input" value="${esc(s.addressAr)}" /></div>
             <div class="field"><label>${state.lang === 'en' ? 'Address (English)' : 'العنوان (إنجليزي)'}</label><input id="bs-addr-en" class="input" value="${esc(s.addressEn)}" /></div>
+            <div class="grid-2">
+              <div class="field"><label>${state.lang === 'en' ? 'Receipt Footer (Arabic)' : 'تذييل الفاتورة (عربي)'}</label><input id="bs-foot-ar" class="input" value="${esc(s.receiptFooterAr)}" /></div>
+              <div class="field"><label>${state.lang === 'en' ? 'Receipt Footer (English)' : 'تذييل الفاتورة (إنجليزي)'}</label><input id="bs-foot-en" class="input" value="${esc(s.receiptFooterEn)}" /></div>
+            </div>
             <button class="btn btn-primary" id="btn-save-biz" style="width:100%">💾 ${esc(t('save'))}</button>
           </div>
 
-          <div class="card" style="background:var(--surface-alt)">
-            <div class="card-header">
-              <div style="font-weight:800">🔐 ${state.lang === 'en' ? 'Users & RBAC (PBKDF2 PIN)' : 'المستخدمون والصلاحيات (PIN مشفّر PBKDF2)'}</div>
-              <button class="btn btn-primary btn-sm" id="btn-add-user">+ User</button>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <div class="card" style="background:var(--surface-alt)">
+              <div class="card-header">
+                <div style="font-weight:800">🔐 ${state.lang === 'en' ? 'Users & RBAC (PBKDF2 PIN)' : 'المستخدمون والصلاحيات (PIN مشفّر PBKDF2)'}</div>
+                <button class="btn btn-primary btn-sm" id="btn-add-user">+ User</button>
+              </div>
+              <div class="table-wrap"><table class="data-table">
+                <thead><tr><th>${state.lang === 'en' ? 'Name' : 'الاسم'}</th><th>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</th><th>${state.lang === 'en' ? 'Salary' : 'الراتب'}</th></tr></thead>
+                <tbody>
+                  ${users.map(u => `<tr><td><b>${esc(pick(u.nameAr, u.nameEn))}</b></td><td><span class="badge">${esc(u.role)}</span></td><td>${u.monthlySalary}</td></tr>`).join('')}
+                </tbody>
+              </table></div>
             </div>
-            <div class="table-wrap"><table class="data-table">
-              <thead><tr><th>${state.lang === 'en' ? 'Name' : 'الاسم'}</th><th>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</th><th>${state.lang === 'en' ? 'Salary' : 'الراتب'}</th></tr></thead>
-              <tbody>
-                ${users.map(u => `<tr><td><b>${esc(pick(u.nameAr, u.nameEn))}</b></td><td><span class="badge">${esc(u.role)}</span></td><td>${u.monthlySalary}</td></tr>`).join('')}
-              </tbody>
-            </table></div>
+
+            <div class="card" style="background:var(--surface-alt);border:1px dashed var(--danger)">
+              <div style="font-weight:800;color:var(--danger);margin-bottom:6px">♻️ ${state.lang === 'en' ? 'Factory Reset / Fresh Start' : 'إعادة ضبط المصنع والبدء من جديد (شاشة الإعداد لأول مرة)'}</div>
+              <div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:10px">${state.lang === 'en' ? 'Clears all operational data and re-launches the First-Run Setup Wizard.' : 'يمسح جميع البيانات الحالية ويعيد فتح شاشة الإعداد الترحيبية لأول مرة بقاعدة بيانات فارغة 100%.'}</div>
+              <button class="btn btn-danger btn-sm" id="btn-factory-reset">♻️ ${state.lang === 'en' ? 'Factory Reset & Run Wizard' : 'إعادة ضبط المصنع'}</button>
+            </div>
           </div>
         </div>`;
+
+      document.getElementById('bs-logo-file').onchange = async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        try {
+          pendingLogo = await window.MsoftApp.resizeImageFile(f, 280);
+          document.getElementById('bs-logo-box').innerHTML = `<img src="${pendingLogo}" style="width:100%;height:100%;object-fit:contain" />`;
+          toast(state.lang === 'en' ? 'Logo loaded — click Save' : 'تم تحميل اللوجو — اضغط حفظ', 'success');
+        } catch (err) { toast(err.message, 'error'); }
+      };
+      document.getElementById('bs-logo-clear')?.addEventListener('click', () => {
+        pendingLogo = '';
+        document.getElementById('bs-logo-box').innerHTML = `<span style="font-size:1.5rem">🖼️</span>`;
+      });
 
       document.getElementById('btn-save-biz').onclick = async () => {
         try {
           await api('/api/settings', {
             method: 'PUT',
             body: Object.assign({}, s, {
+              businessLogoDataUrl: pendingLogo,
               businessNameAr: document.getElementById('bs-ar').value,
               businessNameEn: document.getElementById('bs-en').value,
               vatNumber: document.getElementById('bs-vat').value,
@@ -496,9 +538,22 @@
               phone: document.getElementById('bs-phone').value,
               addressAr: document.getElementById('bs-addr').value,
               addressEn: document.getElementById('bs-addr-en').value,
+              receiptFooterAr: document.getElementById('bs-foot-ar').value,
+              receiptFooterEn: document.getElementById('bs-foot-en').value,
             })
           });
           toast('✓', 'success'); render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      document.getElementById('btn-factory-reset').onclick = async () => {
+        if (!window.confirm(state.lang === 'en' ? 'Erase all data and restart First-Run Setup Wizard?' : 'هل أنت متأكد من مسح كل البيانات وإعادة تشغيل شاشة إعداد أول مرة؟')) return;
+        try {
+          await api('/api/setup/factory-reset', { method: 'POST' });
+          localStorage.removeItem('msoft_token');
+          state.token = '';
+          state.user = null;
+          window.MsoftApp.init();
         } catch (e) { toast(e.message, 'error'); }
       };
 

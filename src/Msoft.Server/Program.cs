@@ -97,6 +97,9 @@ app.Use(async (ctx, next) =>
     var isPublic =
         path.Equals("/api/health", StringComparison.OrdinalIgnoreCase) ||
         path.Equals("/api/network-info", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals("/api/setup/status", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals("/api/setup/countries", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals("/api/setup/complete", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith("/api/auth/", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith("/api/public/", StringComparison.OrdinalIgnoreCase);
 
@@ -115,6 +118,7 @@ app.Use(async (ctx, next) =>
     var isAdminOnly =
         (path.StartsWith("/api/users", StringComparison.OrdinalIgnoreCase)) ||
         (path.StartsWith("/api/backup", StringComparison.OrdinalIgnoreCase)) ||
+        (path.Equals("/api/setup/factory-reset", StringComparison.OrdinalIgnoreCase)) ||
         (path.StartsWith("/api/settings", StringComparison.OrdinalIgnoreCase) && ctx.Request.Method != "GET") ||
         (path.StartsWith("/api/database/", StringComparison.OrdinalIgnoreCase)) ||
         (path.StartsWith("/api/countries", StringComparison.OrdinalIgnoreCase) && ctx.Request.Method != "GET");
@@ -182,7 +186,8 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.1.0",
+        version = "1.2.0",
+        setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
         sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled,
@@ -190,6 +195,145 @@ app.MapGet("/api/health", () =>
         dataFile = store.DataFilePath,
         settings = snap
     });
+});
+
+// ==================== FIRST-RUN ONBOARDING WIZARD ====================
+app.MapGet("/api/setup/status", () =>
+    Results.Ok(store.Read(s => new
+    {
+        setupCompleted = s.Settings.SetupCompleted,
+        brand = s.Settings.AppBrand,
+        businessNameAr = s.Settings.BusinessNameAr,
+        businessNameEn = s.Settings.BusinessNameEn,
+        businessLogoDataUrl = s.Settings.BusinessLogoDataUrl,
+        countryCode = s.Settings.CountryCode
+    })));
+
+app.MapGet("/api/setup/countries", () => Results.Ok(store.Read(s => s.Countries)));
+
+app.MapPost("/api/setup/complete", (SetupCompleteReq req) =>
+{
+    var alreadyDone = store.Read(s => s.Settings.SetupCompleted);
+    if (alreadyDone)
+        return Results.Json(new { error = "تم إكمال الإعداد الأولي مسبقاً / Setup already completed" }, statusCode: 403);
+
+    if (string.IsNullOrWhiteSpace(req.BusinessNameAr) && string.IsNullOrWhiteSpace(req.BusinessNameEn))
+        return Results.BadRequest(new { error = "يرجى إدخال اسم النشاط / Please enter business name" });
+
+    if (string.IsNullOrWhiteSpace(req.AdminNameAr) && string.IsNullOrWhiteSpace(req.AdminNameEn))
+        return Results.BadRequest(new { error = "يرجى إدخال اسم المدير / Please enter manager name" });
+
+    if (string.IsNullOrWhiteSpace(req.AdminPin) || req.AdminPin.Trim().Length < 4)
+        return Results.BadRequest(new { error = "رمز PIN يجب أن يكون 4 أرقام على الأقل / PIN must be at least 4 digits" });
+
+    var result = store.Write(s =>
+    {
+        var country = s.Countries.FirstOrDefault(c => c.Code.Equals(req.CountryCode ?? "SA", StringComparison.OrdinalIgnoreCase))
+            ?? s.Countries[0];
+
+        CountryCatalog.ApplyProfileToSettings(
+            s.Settings,
+            country,
+            req.TaxRate,
+            req.TaxEnabled,
+            req.TaxInclusive);
+
+        s.Settings.SetupCompleted = true;
+        s.Settings.BusinessType = string.IsNullOrWhiteSpace(req.BusinessType) ? "restaurant" : req.BusinessType.Trim();
+        s.Settings.BusinessNameAr = string.IsNullOrWhiteSpace(req.BusinessNameAr) ? req.BusinessNameEn!.Trim() : req.BusinessNameAr.Trim();
+        s.Settings.BusinessNameEn = string.IsNullOrWhiteSpace(req.BusinessNameEn) ? s.Settings.BusinessNameAr : req.BusinessNameEn.Trim();
+        s.Settings.BusinessLogoDataUrl = req.BusinessLogoDataUrl ?? "";
+        s.Settings.Phone = req.Phone?.Trim() ?? "";
+        s.Settings.AddressAr = req.AddressAr?.Trim() ?? "";
+        s.Settings.AddressEn = string.IsNullOrWhiteSpace(req.AddressEn) ? s.Settings.AddressAr : req.AddressEn.Trim();
+        s.Settings.VatNumber = req.VatNumber?.Trim() ?? "";
+        s.Settings.CrNumber = req.CrNumber?.Trim() ?? "";
+        s.Settings.ActivityCode = string.IsNullOrWhiteSpace(req.ActivityCode) ? "5610" : req.ActivityCode.Trim();
+        if (!string.IsNullOrWhiteSpace(req.InvoiceLanguage)) s.Settings.InvoiceLanguage = req.InvoiceLanguage;
+        if (req.EnableZatcaPhase1Qr.HasValue) s.Settings.EnableZatcaPhase1Qr = req.EnableZatcaPhase1Qr.Value;
+        if (!string.IsNullOrWhiteSpace(req.ReceiptFooterAr)) s.Settings.ReceiptFooterAr = req.ReceiptFooterAr.Trim();
+        if (!string.IsNullOrWhiteSpace(req.ReceiptFooterEn)) s.Settings.ReceiptFooterEn = req.ReceiptFooterEn.Trim();
+
+        // Update Main Branch name to match the new business
+        var mainBranch = s.Branches.FirstOrDefault(b => b.IsMain);
+        if (mainBranch is not null)
+        {
+            mainBranch.NameAr = $"{s.Settings.BusinessNameAr} — الفرع الرئيسي";
+            mainBranch.NameEn = $"{s.Settings.BusinessNameEn} — Main Branch";
+            mainBranch.Address = s.Settings.AddressAr;
+            mainBranch.Phone = s.Settings.Phone;
+        }
+
+        // Save any custom sub-printers added during setup (if user did not skip)
+        s.KitchenPrinters.Clear();
+        if (req.KitchenPrinters is not null)
+        {
+            foreach (var p in req.KitchenPrinters.Where(x => !string.IsNullOrWhiteSpace(x.NameAr)))
+            {
+                p.Id = MsoftStore.NextId(s, "printer");
+                if (string.IsNullOrWhiteSpace(p.NameEn)) p.NameEn = p.NameAr;
+                if (string.IsNullOrWhiteSpace(p.HeaderTitleAr)) p.HeaderTitleAr = p.NameAr;
+                if (string.IsNullOrWhiteSpace(p.PaperWidth)) p.PaperWidth = "80mm";
+                p.Copies = Math.Clamp(p.Copies <= 0 ? 1 : p.Copies, 1, 5);
+                p.IsActive = true;
+                s.KitchenPrinters.Add(p);
+            }
+        }
+
+        // Optional dining tables count (0 = keep 100% empty)
+        s.Tables.Clear();
+        var tableCount = Math.Clamp(req.InitialTablesCount, 0, 50);
+        for (int i = 1; i <= tableCount; i++)
+        {
+            var tid = MsoftStore.NextId(s, "table");
+            s.Tables.Add(new DiningTable
+            {
+                Id = tid,
+                Code = $"T{i}",
+                NameAr = $"طاولة {i}",
+                NameEn = $"Table {i}",
+                Seats = 4,
+                Status = "available",
+                QrPin = Random.Shared.Next(1000, 9999).ToString()
+            });
+        }
+
+        // Create Admin user with PBKDF2-SHA256 hashed PIN
+        s.Users.Clear();
+        s.Sessions.Clear();
+        var admin = new User
+        {
+            Id = MsoftStore.NextId(s, "user"),
+            NameAr = string.IsNullOrWhiteSpace(req.AdminNameAr) ? req.AdminNameEn!.Trim() : req.AdminNameAr.Trim(),
+            NameEn = string.IsNullOrWhiteSpace(req.AdminNameEn) ? (req.AdminNameAr?.Trim() ?? "Admin") : req.AdminNameEn.Trim(),
+            Role = "admin",
+            PinHash = AuthService.HashPin(req.AdminPin.Trim()),
+            Phone = req.AdminPhone?.Trim() ?? s.Settings.Phone,
+            MonthlySalary = 0m,
+            IsActive = true
+        };
+        s.Users.Add(admin);
+
+        var token = AuthService.GenerateSessionToken();
+        s.Sessions.Add(new AuthSession
+        {
+            Token = token,
+            UserId = admin.Id,
+            Role = admin.Role,
+            CreatedAtUtc = DateTime.UtcNow,
+            ExpiresAtUtc = DateTime.UtcNow.AddDays(30)
+        });
+
+        return new { token, user = AuthService.ToPublicDto(admin), settings = s.Settings };
+    });
+
+    return Results.Ok(result);
+});
+
+app.MapPost("/api/setup/factory-reset", () =>
+{
+    store.ResetToFreshInstall();
+    return Results.Ok(new { ok = true, setupCompleted = false });
 });
 
 app.MapGet("/api/network-info", () =>
@@ -573,6 +717,7 @@ app.MapPut("/api/menu/items/{id:int}", (int id, MenuItem req) =>
         item.Price = AccountingService.Round2(Math.Max(0m, req.Price));
         item.IsAvailable = req.IsAvailable;
         item.KitchenPrinterId = req.KitchenPrinterId;
+        if (req.ImageDataUrl is not null) item.ImageDataUrl = req.ImageDataUrl;
         return item;
     });
     return Results.Ok(updated);
@@ -1293,3 +1438,28 @@ sealed record ManualJournalReq(string? EntryDate, string? DescriptionAr, string?
 sealed record PayrollRunReq(string? MonthYm, string? PaymentAccountCode);
 sealed record ResolveFeedbackReq(string? Status, string? ManagerNote);
 sealed record QrOrderReq(string TableCode, string? CustomerName, string? Notes, List<OrderItemRequest> Items);
+sealed record SetupCompleteReq(
+    string? BusinessType,
+    string? BusinessNameAr,
+    string? BusinessNameEn,
+    string? BusinessLogoDataUrl,
+    string? Phone,
+    string? AddressAr,
+    string? AddressEn,
+    string? VatNumber,
+    string? CrNumber,
+    string? ActivityCode,
+    string? ReceiptFooterAr,
+    string? ReceiptFooterEn,
+    string? CountryCode,
+    decimal? TaxRate,
+    bool? TaxEnabled,
+    bool? TaxInclusive,
+    string? InvoiceLanguage,
+    bool? EnableZatcaPhase1Qr,
+    int InitialTablesCount,
+    List<KitchenPrinter>? KitchenPrinters,
+    string? AdminNameAr,
+    string? AdminNameEn,
+    string? AdminPhone,
+    string AdminPin);

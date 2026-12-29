@@ -127,20 +127,24 @@
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>SKU</th><th>${bi('الاسم بالعربية', 'Arabic Name')}</th><th>${bi('الاسم بالإنجليزية', 'English Name')}</th><th>${bi('التصنيف', 'Category')}</th><th>${bi('السعر', 'Price')}</th><th>${bi('الطابعة الفرعية', 'Sub-Printer')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
+            <thead><tr><th>${bi('الصورة', 'Photo')}</th><th>SKU</th><th>${bi('الاسم بالعربية', 'Arabic Name')}</th><th>${bi('الاسم بالإنجليزية', 'English Name')}</th><th>${bi('التصنيف', 'Category')}</th><th>${bi('السعر', 'Price')}</th><th>${bi('الطابعة الفرعية', 'Sub-Printer')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
             <tbody>
-              ${state.items.map(it => {
+              ${state.items.length === 0 ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا توجد منتجات بعد — أضف أول تصنيف ثم أضف منتجاتك (بصورة أو بدون صورة)', 'No products yet — add a category and your first menu items (with or without photos)')}</td></tr>` : state.items.map(it => {
                 const cat = state.categories.find(c => c.id === it.categoryId);
                 const pr = state.printers.find(p => p.id === (it.kitchenPrinterId || cat?.kitchenPrinterId));
                 return `
                   <tr>
+                    <td>${it.imageDataUrl ? `<img src="${it.imageDataUrl}" class="menu-thumb" alt="${esc(it.nameAr)}" />` : `<span style="color:var(--text-muted);font-size:1.2rem">🍽️</span>`}</td>
                     <td><code>${esc(it.sku)}</code></td>
                     <td><b>${esc(it.nameAr)}</b></td>
                     <td>${esc(it.nameEn)}</td>
                     <td>${esc(pick(cat?.nameAr, cat?.nameEn))}</td>
                     <td><b>${fmt(it.price)}</b></td>
                     <td>${pr ? `<span class="badge badge-primary">🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}</span>` : bi('المطبخ الرئيسي', 'Main Kitchen')}</td>
-                    <td><button class="btn btn-danger btn-sm" data-del-item="${it.id}">${esc(t('delete'))}</button></td>
+                    <td style="display:flex;gap:6px">
+                      <button class="btn btn-sm" data-edit-item="${it.id}">${esc(t('edit'))}</button>
+                      <button class="btn btn-danger btn-sm" data-del-item="${it.id}">${esc(t('delete'))}</button>
+                    </td>
                   </tr>`;
               }).join('')}
             </tbody>
@@ -165,27 +169,85 @@
       };
     };
 
-    document.getElementById('btn-add-item').onclick = () => {
-      openModal(bi('إضافة صنف جديد (بدون إجبار على صورة)', 'Add Menu Item (Image Optional)'), `
-        <div class="field"><label>${bi('اسم الصنف (عربي)', 'Arabic Name')}</label><input id="it-ar" class="input" /></div>
-        <div class="field"><label>${bi('اسم الصنف (إنجليزي)', 'English Name')}</label><input id="it-en" class="input" /></div>
-        <div class="grid-2">
-          <div class="field"><label>${bi('التصنيف', 'Category')}</label><select id="it-cat" class="select">${state.categories.map(c => `<option value="${c.id}">${esc(pick(c.nameAr, c.nameEn))}</option>`).join('')}</select></div>
-          <div class="field"><label>${bi('السعر', 'Price')}</label><input id="it-price" class="input" type="number" step="0.5" value="25" /></div>
-        </div>
-        <div class="field"><label>${bi('تخصيص طابعة فرعية (اختياري)', 'Assign Sub-Printer (Optional)')}</label>
-          <select id="it-pr" class="select"><option value="">${bi('استخدام طابعة التصنيف', 'Use Category Printer')}</option>${state.printers.map(p => `<option value="${p.id}">${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}</select>
-        </div>
-        <button class="btn btn-primary" id="it-save" style="width:100%">${esc(t('save'))}</button>`);
-      document.getElementById('it-save').onclick = async () => {
-        try {
-          const prVal = document.getElementById('it-pr').value;
-          await api('/api/menu/items', { method: 'POST', body: { nameAr: document.getElementById('it-ar').value, nameEn: document.getElementById('it-en').value, categoryId: Number(document.getElementById('it-cat').value), price: Number(document.getElementById('it-price').value), isAvailable: true, kitchenPrinterId: prVal ? Number(prVal) : null } });
-          closeModal(); toast('✓', 'success'); render();
-        } catch (e) { toast(e.message, 'error'); }
+    const openItemEditor = (existing = null) => {
+      let imgData = existing ? (existing.imageDataUrl || '') : '';
+      const drawModal = () => {
+        openModal(existing ? bi('تعديل الصنف والصورة', 'Edit Item & Photo') : bi('إضافة صنف جديد (بصورة أو بدون)', 'Add Menu Item (Photo Optional)'), `
+          <div class="field"><label>${bi('اسم الصنف (عربي) *', 'Arabic Name *')}</label><input id="it-ar" class="input" value="${esc(existing?.nameAr || '')}" /></div>
+          <div class="field"><label>${bi('اسم الصنف (إنجليزي)', 'English Name')}</label><input id="it-en" class="input" value="${esc(existing?.nameEn || '')}" /></div>
+          <div class="grid-2">
+            <div class="field"><label>${bi('التصنيف', 'Category')}</label>
+              <select id="it-cat" class="select">
+                ${state.categories.length === 0 ? `<option value="0">${bi('بدون تصنيف (عام)', 'General')}</option>` : state.categories.map(c => `<option value="${c.id}" ${existing && existing.categoryId === c.id ? 'selected' : ''}>${esc(pick(c.nameAr, c.nameEn))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>${bi('السعر', 'Price')}</label><input id="it-price" class="input" type="number" step="0.5" value="${existing ? existing.price : 25}" /></div>
+          </div>
+          <div class="field"><label>${bi('تخصيص طابعة فرعية (اختياري)', 'Assign Sub-Printer (Optional)')}</label>
+            <select id="it-pr" class="select"><option value="">${bi('استخدام طابعة التصنيف', 'Use Category Printer')}</option>${state.printers.map(p => `<option value="${p.id}" ${existing && existing.kitchenPrinterId === p.id ? 'selected' : ''}>${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}</select>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;padding:10px;border:1px dashed var(--border);border-radius:10px;background:var(--surface-alt);margin-bottom:12px">
+            <div style="width:62px;height:62px;border-radius:10px;border:1px solid var(--border);background:var(--surface);display:grid;place-items:center;overflow:hidden;flex-shrink:0">
+              ${imgData ? `<img src="${imgData}" style="width:100%;height:100%;object-fit:cover" />` : `<span style="font-size:1.4rem">📷</span>`}
+            </div>
+            <div style="flex:1">
+              <div style="font-weight:700;font-size:0.84rem;margin-bottom:4px">${bi('صورة المنتج (اختياري)', 'Product Photo (Optional)')}</div>
+              <input type="file" id="it-img-file" accept="image/*" style="font-size:0.8rem;max-width:220px" />
+              ${imgData ? `<button type="button" class="btn btn-sm btn-danger" id="it-img-clear" style="margin-top:4px">${bi('إزالة الصورة', 'Remove')}</button>` : ''}
+            </div>
+          </div>
+          <button class="btn btn-primary" id="it-save" style="width:100%">${esc(t('save'))}</button>`);
+
+        document.getElementById('it-img-file').onchange = async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            const nameAr = document.getElementById('it-ar').value;
+            const nameEn = document.getElementById('it-en').value;
+            const price = document.getElementById('it-price').value;
+            const cat = document.getElementById('it-cat').value;
+            const pr = document.getElementById('it-pr').value;
+            imgData = await window.MsoftApp.resizeImageFile(f, 340);
+            existing = Object.assign({}, existing || {}, { nameAr, nameEn, price: Number(price), categoryId: Number(cat), kitchenPrinterId: pr ? Number(pr) : null, imageDataUrl: imgData });
+            drawModal();
+          } catch (err) { toast(err.message, 'error'); }
+        };
+        document.getElementById('it-img-clear')?.addEventListener('click', () => {
+          imgData = '';
+          if (existing) existing.imageDataUrl = '';
+          drawModal();
+        });
+        document.getElementById('it-save').onclick = async () => {
+          try {
+            const prVal = document.getElementById('it-pr').value;
+            const payload = {
+              nameAr: document.getElementById('it-ar').value.trim(),
+              nameEn: document.getElementById('it-en').value.trim(),
+              categoryId: Number(document.getElementById('it-cat').value || 0),
+              price: Number(document.getElementById('it-price').value || 0),
+              isAvailable: true,
+              kitchenPrinterId: prVal ? Number(prVal) : null,
+              imageDataUrl: imgData
+            };
+            if (existing && existing.id) {
+              await api(`/api/menu/items/${existing.id}`, { method: 'PUT', body: payload });
+            } else {
+              await api('/api/menu/items', { method: 'POST', body: payload });
+            }
+            closeModal(); toast('✓', 'success'); render();
+          } catch (e) { toast(e.message, 'error'); }
+        };
       };
+      drawModal();
     };
 
+    document.getElementById('btn-add-item').onclick = () => openItemEditor(null);
+    host.querySelectorAll('[data-edit-item]').forEach(b => {
+      b.onclick = () => {
+        const it = state.items.find(x => x.id === Number(b.dataset.editItem));
+        if (it) openItemEditor(Object.assign({}, it));
+      };
+    });
     host.querySelectorAll('[data-del-item]').forEach(b => {
       b.onclick = async () => { await api(`/api/menu/items/${b.dataset.delItem}`, { method: 'DELETE' }); toast('✓', 'success'); render(); };
     });

@@ -39,15 +39,18 @@ public sealed class CountryTaxProfile
 
 public sealed class AppSettings
 {
+    public bool SetupCompleted { get; set; } = false;
+    public string BusinessType { get; set; } = "restaurant"; // restaurant | cafe | fast_food | bakery | general
+    public string BusinessLogoDataUrl { get; set; } = "";
     public string AppBrand { get; set; } = "msoft";
-    public string BusinessNameAr { get; set; } = "msoft — مطعم ومقهى";
-    public string BusinessNameEn { get; set; } = "msoft Restaurant & Cafe";
-    public string VatNumber { get; set; } = "310245896300003";
-    public string CrNumber { get; set; } = "1010456789";
+    public string BusinessNameAr { get; set; } = "";
+    public string BusinessNameEn { get; set; } = "";
+    public string VatNumber { get; set; } = "";
+    public string CrNumber { get; set; } = "";
     public string ActivityCode { get; set; } = "5610"; // Official tax activity code (e.g. Egypt ETA / ISIC)
-    public string AddressAr { get; set; } = "الرياض، المملكة العربية السعودية";
-    public string AddressEn { get; set; } = "Riyadh, Saudi Arabia";
-    public string Phone { get; set; } = "0500000000";
+    public string AddressAr { get; set; } = "";
+    public string AddressEn { get; set; } = "";
+    public string Phone { get; set; } = "";
 
     // Country & Flexible Tax Engine (Inclusive / Exclusive / Tax-Free)
     public string CountryCode { get; set; } = "SA";
@@ -199,6 +202,7 @@ public sealed class MenuItem
     public decimal Price { get; set; }
     public bool IsAvailable { get; set; } = true;
     public int? KitchenPrinterId { get; set; } // Optional per-item override
+    public string ImageDataUrl { get; set; } = ""; // Optional product image (Base64 data URL)
 }
 
 public sealed class DiningTable

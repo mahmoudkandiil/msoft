@@ -141,6 +141,7 @@
     return `
       <div class="receipt-paper country-invoice" dir="${dir}" data-template="${esc(style)}" data-country="${esc(countryCode)}" style="border-top:4px solid ${accentColor}">
         <div style="text-align:center;margin-bottom:8px">
+          ${s.businessLogoDataUrl ? `<img src="${s.businessLogoDataUrl}" alt="logo" style="max-width:86px;max-height:64px;object-fit:contain;display:block;margin:0 auto 6px;border-radius:8px" />` : ''}
           <div style="display:inline-block;padding:3px 10px;border-radius:999px;background:${accentColor};color:#fff;font-size:0.75rem;font-weight:800;margin-bottom:6px">
             ${esc(countryCode)} • ${dual(titleAr, titleEn, invLang)}
           </div>
