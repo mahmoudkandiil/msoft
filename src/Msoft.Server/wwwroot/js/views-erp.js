@@ -112,24 +112,81 @@
     });
   };
 
-  // ==================== MENU CATALOG ====================
+  // ==================== MENU CATALOG & CATEGORIES ====================
+  let menuFilterCatId = 'all';
   window.MsoftViews.menu = async function (host) {
     await refreshCoreData();
+    if (menuFilterCatId !== 'all' && !state.categories.some(c => String(c.id) === String(menuFilterCatId))) {
+      menuFilterCatId = 'all';
+    }
+
+    const visibleItems = menuFilterCatId === 'all'
+      ? state.items
+      : state.items.filter(it => String(it.categoryId) === String(menuFilterCatId));
+
     host.innerHTML = `
+      <!-- CATEGORIES MANAGEMENT CARD (ALWAYS VISIBLE!) -->
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header">
+          <div class="card-title">📂 ${bi('التصنيفات', 'Categories')} (${state.categories.length})</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-cat">➕ ${bi('إضافة تصنيف جديد', 'Add Category')}</button>
+        </div>
+
+        ${state.categories.length === 0 ? `
+          <div style="text-align:center;padding:20px;border:1px dashed var(--border);border-radius:12px;color:var(--text-muted)">
+            <div style="font-weight:700;margin-bottom:6px">${bi('لا توجد تصنيفات بعد', 'No categories yet')}</div>
+            <div style="font-size:0.85rem">${bi('اضغط «إضافة تصنيف جديد» لإنشاء تصنيفاتك (مثل: مشويات، شاورما، مشروبات، حلويات...)', 'Click "Add Category" to create your menu categories (e.g. Grills, Shawarma, Drinks...)')}</div>
+          </div>
+        ` : `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <button type="button" class="cat-pill ${menuFilterCatId === 'all' ? 'active' : ''}" data-mcat-filter="all">${bi('الكل', 'All')} (${state.items.length})</button>
+            ${state.categories.map(c => {
+              const cnt = state.items.filter(i => i.categoryId === c.id).length;
+              return `<button type="button" class="cat-pill ${String(menuFilterCatId) === String(c.id) ? 'active' : ''}" data-mcat-filter="${c.id}">
+                <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(c.color || '#c2410c')};margin-inline-end:6px"></span>${esc(pick(c.nameAr, c.nameEn))} (${cnt})
+              </button>`;
+            }).join('')}
+          </div>
+          <div class="grid-3">
+            ${state.categories.map(c => {
+              const cnt = state.items.filter(i => i.categoryId === c.id).length;
+              const pr = state.printers.find(p => p.id === c.kitchenPrinterId);
+              return `
+                <div style="padding:12px;border:1px solid var(--border);border-inline-start:4px solid ${esc(c.color || '#c2410c')};border-radius:12px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <div style="min-width:0">
+                    <div style="font-weight:800;font-size:0.95rem">${esc(pick(c.nameAr, c.nameEn))}</div>
+                    <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px">
+                      ${cnt} ${bi('صنف', 'items')} • 🖨️ ${pr ? esc(pick(pr.nameAr, pr.nameEn)) : bi('المطبخ الرئيسي', 'Main Kitchen')}
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:4px;flex-shrink:0">
+                    <button type="button" class="btn btn-sm" data-edit-cat="${c.id}">${esc(t('edit'))}</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-cat="${c.id}">${esc(t('delete'))}</button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        `}
+      </div>
+
+      <!-- MENU ITEMS TABLE CARD -->
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🍔 ${bi('إدارة قائمة الأصناف والمنيو', 'Menu Catalog & Items')} (${state.items.length})</div>
-          <div style="display:flex;gap:8px">
+          <div class="card-title">🍔 ${bi('قائمة الأصناف والمنتجات', 'Menu Items & Products')} (${visibleItems.length}${menuFilterCatId !== 'all' ? ` / ${state.items.length}` : ''})</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <label class="btn btn-sm" style="cursor:pointer">
+              📥 ${bi('استيراد Excel/CSV', 'Import CSV')}
+              <input type="file" id="inp-import-csv" accept=".csv,text/csv" style="display:none" />
+            </label>
             <a class="btn btn-sm" href="/api/menu/export-csv?token=${encodeURIComponent(state.token)}" target="_blank">📤 ${bi('تصدير Excel/CSV', 'Export CSV')}</a>
-            <button class="btn btn-sm" id="btn-add-cat">+ ${bi('تصنيف', 'Category')}</button>
-            <button class="btn btn-primary btn-sm" id="btn-add-item">+ ${bi('صنف جديد', 'New Item')}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-item">➕ ${bi('صنف جديد', 'New Item')}</button>
           </div>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>${bi('الصورة', 'Photo')}</th><th>SKU</th><th>${bi('الاسم بالعربية', 'Arabic Name')}</th><th>${bi('الاسم بالإنجليزية', 'English Name')}</th><th>${bi('التصنيف', 'Category')}</th><th>${bi('السعر', 'Price')}</th><th>${bi('الطابعة الفرعية', 'Sub-Printer')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
             <tbody>
-              ${state.items.length === 0 ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا توجد منتجات بعد — أضف أول تصنيف ثم أضف منتجاتك (بصورة أو بدون صورة)', 'No products yet — add a category and your first menu items (with or without photos)')}</td></tr>` : state.items.map(it => {
+              ${visibleItems.length === 0 ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا توجد منتجات في هذا العرض بعد — اضغط «+ صنف جديد» لإضافة أول منتج (بصورة أو بدون صورة)', 'No items here yet — click "+ New Item" to add your first product (photo optional)')}</td></tr>` : visibleItems.map(it => {
                 const cat = state.categories.find(c => c.id === it.categoryId);
                 const pr = state.printers.find(p => p.id === (it.kitchenPrinterId || cat?.kitchenPrinterId));
                 return `
@@ -138,12 +195,12 @@
                     <td><code>${esc(it.sku)}</code></td>
                     <td><b>${esc(it.nameAr)}</b></td>
                     <td>${esc(it.nameEn)}</td>
-                    <td>${esc(pick(cat?.nameAr, cat?.nameEn))}</td>
+                    <td>${cat ? `<span class="badge">${esc(pick(cat.nameAr, cat.nameEn))}</span>` : `<span style="color:var(--text-muted)">${bi('عام', 'General')}</span>`}</td>
                     <td><b>${fmt(it.price)}</b></td>
                     <td>${pr ? `<span class="badge badge-primary">🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}</span>` : bi('المطبخ الرئيسي', 'Main Kitchen')}</td>
                     <td style="display:flex;gap:6px">
-                      <button class="btn btn-sm" data-edit-item="${it.id}">${esc(t('edit'))}</button>
-                      <button class="btn btn-danger btn-sm" data-del-item="${it.id}">${esc(t('delete'))}</button>
+                      <button type="button" class="btn btn-sm" data-edit-item="${it.id}">${esc(t('edit'))}</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-del-item="${it.id}">${esc(t('delete'))}</button>
                     </td>
                   </tr>`;
               }).join('')}
@@ -152,90 +209,209 @@
         </div>
       </div>`;
 
-    document.getElementById('btn-add-cat').onclick = () => {
-      openModal(bi('إضافة تصنيف جديد', 'Add Category'), `
-        <div class="field"><label>${bi('اسم التصنيف (عربي)', 'Arabic Name')}</label><input id="cat-ar" class="input" /></div>
-        <div class="field"><label>${bi('اسم التصنيف (إنجليزي)', 'English Name')}</label><input id="cat-en" class="input" /></div>
-        <div class="field"><label>${bi('طابعة المطبخ الافتراضية', 'Default Sub-Printer')}</label>
-          <select id="cat-pr" class="select"><option value="">${bi('المطبخ الرئيسي', 'Main Kitchen')}</option>${state.printers.map(p => `<option value="${p.id}">${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}</select>
+    host.querySelectorAll('[data-mcat-filter]').forEach(b => {
+      b.onclick = () => { menuFilterCatId = b.dataset.mcatFilter; render(); };
+    });
+
+    const openCategoryEditor = (existingCat = null) => {
+      openModal(existingCat ? bi('تعديل التصنيف', 'Edit Category') : bi('إضافة تصنيف جديد', 'Add Category'), `
+        <div class="field"><label>${bi('اسم التصنيف (بالعربية) *', 'Category Name (Arabic) *')}</label><input id="cat-ar" class="input" placeholder="${bi('مثال: مشويات / مشروبات / حلويات', 'e.g. Grills / Drinks / Desserts')}" value="${esc(existingCat?.nameAr || '')}" /></div>
+        <div class="field"><label>${bi('اسم التصنيف (بالإنجليزي — اختياري)', 'Category Name (English — Optional)')}</label><input id="cat-en" class="input" placeholder="e.g. Grills" value="${esc(existingCat?.nameEn || '')}" /></div>
+        <div class="grid-2">
+          <div class="field"><label>${bi('طابعة المطبخ الافتراضية', 'Default Sub-Printer')}</label>
+            <select id="cat-pr" class="select">
+              <option value="">${bi('المطبخ الرئيسي', 'Main Kitchen')}</option>
+              ${state.printers.map(p => `<option value="${p.id}" ${existingCat && existingCat.kitchenPrinterId === p.id ? 'selected' : ''}>${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>${bi('لون التصنيف', 'Color')}</label><input id="cat-color" class="input" type="color" value="${esc(existingCat?.color || '#c2410c')}" style="height:40px;padding:4px" /></div>
         </div>
-        <button class="btn btn-primary" id="cat-save" style="width:100%">${esc(t('save'))}</button>`);
-      document.getElementById('cat-save').onclick = async () => {
+        <button type="button" class="btn btn-primary" id="cat-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
+
+      const catArInput = document.getElementById('cat-ar');
+      if (catArInput) catArInput.focus();
+
+      let saving = false;
+      const saveCategory = async () => {
+        if (saving) return;
+        const nameAr = document.getElementById('cat-ar').value.trim();
+        const nameEn = document.getElementById('cat-en').value.trim();
+        if (!nameAr && !nameEn) {
+          toast(bi('يرجى إدخال اسم التصنيف أولاً', 'Please enter a category name first'), 'error');
+          document.getElementById('cat-ar')?.focus();
+          return;
+        }
+        saving = true;
+        const btn = document.getElementById('cat-save');
+        if (btn) btn.disabled = true;
         try {
           const prVal = document.getElementById('cat-pr').value;
-          await api('/api/menu/categories', { method: 'POST', body: { nameAr: document.getElementById('cat-ar').value, nameEn: document.getElementById('cat-en').value, kitchenPrinterId: prVal ? Number(prVal) : null } });
-          closeModal(); toast('✓', 'success'); render();
-        } catch (e) { toast(e.message, 'error'); }
+          const payload = {
+            nameAr: nameAr || nameEn,
+            nameEn: nameEn || nameAr,
+            color: document.getElementById('cat-color').value || '#c2410c',
+            kitchenPrinterId: prVal ? Number(prVal) : null
+          };
+          if (existingCat && existingCat.id) {
+            await api(`/api/menu/categories/${existingCat.id}`, { method: 'PUT', body: payload });
+            toast(bi('تم تحديث التصنيف بنجاح!', 'Category updated!'), 'success');
+          } else {
+            await api('/api/menu/categories', { method: 'POST', body: payload });
+            toast(bi('تم إضافة التصنيف بنجاح!', 'Category added!'), 'success');
+          }
+          await refreshCoreData();
+          closeModal();
+          render();
+        } catch (e) {
+          toast(e.message, 'error');
+        } finally {
+          saving = false;
+          if (btn) btn.disabled = false;
+        }
       };
+
+      document.getElementById('cat-save').onclick = saveCategory;
+      document.getElementById('cat-ar').onkeydown = (e) => { if (e.key === 'Enter') saveCategory(); };
+      document.getElementById('cat-en').onkeydown = (e) => { if (e.key === 'Enter') saveCategory(); };
     };
 
+    document.getElementById('btn-add-cat').onclick = () => openCategoryEditor(null);
+
+    host.querySelectorAll('[data-edit-cat]').forEach(b => {
+      b.onclick = () => {
+        const cat = state.categories.find(c => c.id === Number(b.dataset.editCat));
+        if (cat) openCategoryEditor(Object.assign({}, cat));
+      };
+    });
+
+    host.querySelectorAll('[data-del-cat]').forEach(b => {
+      b.onclick = async () => {
+        const id = Number(b.dataset.delCat);
+        const cat = state.categories.find(c => c.id === id);
+        if (!window.confirm(bi(`هل تريد حذف التصنيف «${cat?.nameAr || ''}»؟ (ستبقى الأصناف محفوظة تحت عام)`, `Delete category "${cat?.nameEn || cat?.nameAr || ''}"? (Items will remain under General)`))) return;
+        try {
+          await api(`/api/menu/categories/${id}`, { method: 'DELETE' });
+          if (String(state.posCategoryId) === String(id)) state.posCategoryId = 'all';
+          if (String(menuFilterCatId) === String(id)) menuFilterCatId = 'all';
+          await refreshCoreData();
+          toast(bi('تم حذف التصنيف', 'Category deleted'), 'success');
+          render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+
+    document.getElementById('inp-import-csv')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        const res = await api('/api/menu/import-csv', {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          body: text
+        });
+        await refreshCoreData();
+        toast(bi(`تم استيراد ${res.imported} صنف وإنشاء ${res.categoriesCreated} تصنيف بنجاح!`, `Imported ${res.imported} items & ${res.categoriesCreated} categories!`), 'success');
+        render();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
     const openItemEditor = (existing = null) => {
-      let imgData = existing ? (existing.imageDataUrl || '') : '';
+      const defaultCatId = existing
+        ? existing.categoryId
+        : (menuFilterCatId !== 'all' ? Number(menuFilterCatId) : (state.categories[0]?.id || 0));
+      let draft = Object.assign({
+        id: null, nameAr: '', nameEn: '', price: 25, categoryId: defaultCatId, kitchenPrinterId: null, imageDataUrl: ''
+      }, existing || {});
+
+      const syncDraft = () => {
+        const ar = document.getElementById('it-ar');
+        if (!ar) return;
+        draft.nameAr = ar.value;
+        draft.nameEn = document.getElementById('it-en')?.value ?? draft.nameEn;
+        draft.price = Number(document.getElementById('it-price')?.value ?? draft.price);
+        draft.categoryId = Number(document.getElementById('it-cat')?.value ?? draft.categoryId);
+        const prVal = document.getElementById('it-pr')?.value ?? '';
+        draft.kitchenPrinterId = prVal ? Number(prVal) : null;
+      };
+
       const drawModal = () => {
-        openModal(existing ? bi('تعديل الصنف والصورة', 'Edit Item & Photo') : bi('إضافة صنف جديد (بصورة أو بدون)', 'Add Menu Item (Photo Optional)'), `
-          <div class="field"><label>${bi('اسم الصنف (عربي) *', 'Arabic Name *')}</label><input id="it-ar" class="input" value="${esc(existing?.nameAr || '')}" /></div>
-          <div class="field"><label>${bi('اسم الصنف (إنجليزي)', 'English Name')}</label><input id="it-en" class="input" value="${esc(existing?.nameEn || '')}" /></div>
+        openModal(draft.id ? bi('تعديل الصنف والصورة', 'Edit Item & Photo') : bi('إضافة صنف جديد (بصورة أو بدون)', 'Add Menu Item (Photo Optional)'), `
+          <div class="field"><label>${bi('اسم الصنف (عربي) *', 'Arabic Name *')}</label><input id="it-ar" class="input" value="${esc(draft.nameAr)}" /></div>
+          <div class="field"><label>${bi('اسم الصنف (إنجليزي — اختياري)', 'English Name (Optional)')}</label><input id="it-en" class="input" value="${esc(draft.nameEn)}" /></div>
           <div class="grid-2">
             <div class="field"><label>${bi('التصنيف', 'Category')}</label>
               <select id="it-cat" class="select">
-                ${state.categories.length === 0 ? `<option value="0">${bi('بدون تصنيف (عام)', 'General')}</option>` : state.categories.map(c => `<option value="${c.id}" ${existing && existing.categoryId === c.id ? 'selected' : ''}>${esc(pick(c.nameAr, c.nameEn))}</option>`).join('')}
+                <option value="0" ${!draft.categoryId ? 'selected' : ''}>${bi('بدون تصنيف (عام)', 'General (No Category)')}</option>
+                ${state.categories.map(c => `<option value="${c.id}" ${Number(draft.categoryId) === c.id ? 'selected' : ''}>${esc(pick(c.nameAr, c.nameEn))}</option>`).join('')}
               </select>
             </div>
-            <div class="field"><label>${bi('السعر', 'Price')}</label><input id="it-price" class="input" type="number" step="0.5" value="${existing ? existing.price : 25}" /></div>
+            <div class="field"><label>${bi('السعر', 'Price')}</label><input id="it-price" class="input" type="number" step="0.5" min="0" value="${draft.price}" /></div>
           </div>
           <div class="field"><label>${bi('تخصيص طابعة فرعية (اختياري)', 'Assign Sub-Printer (Optional)')}</label>
-            <select id="it-pr" class="select"><option value="">${bi('استخدام طابعة التصنيف', 'Use Category Printer')}</option>${state.printers.map(p => `<option value="${p.id}" ${existing && existing.kitchenPrinterId === p.id ? 'selected' : ''}>${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}</select>
+            <select id="it-pr" class="select"><option value="">${bi('استخدام طابعة التصنيف', 'Use Category Printer')}</option>${state.printers.map(p => `<option value="${p.id}" ${draft.kitchenPrinterId === p.id ? 'selected' : ''}>${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}</select>
           </div>
           <div style="display:flex;align-items:center;gap:12px;padding:10px;border:1px dashed var(--border);border-radius:10px;background:var(--surface-alt);margin-bottom:12px">
             <div style="width:62px;height:62px;border-radius:10px;border:1px solid var(--border);background:var(--surface);display:grid;place-items:center;overflow:hidden;flex-shrink:0">
-              ${imgData ? `<img src="${imgData}" style="width:100%;height:100%;object-fit:cover" />` : `<span style="font-size:1.4rem">📷</span>`}
+              ${draft.imageDataUrl ? `<img src="${draft.imageDataUrl}" style="width:100%;height:100%;object-fit:cover" />` : `<span style="font-size:1.4rem">📷</span>`}
             </div>
             <div style="flex:1">
               <div style="font-weight:700;font-size:0.84rem;margin-bottom:4px">${bi('صورة المنتج (اختياري)', 'Product Photo (Optional)')}</div>
               <input type="file" id="it-img-file" accept="image/*" style="font-size:0.8rem;max-width:220px" />
-              ${imgData ? `<button type="button" class="btn btn-sm btn-danger" id="it-img-clear" style="margin-top:4px">${bi('إزالة الصورة', 'Remove')}</button>` : ''}
+              ${draft.imageDataUrl ? `<button type="button" class="btn btn-sm btn-danger" id="it-img-clear" style="margin-top:4px">${bi('إزالة الصورة', 'Remove')}</button>` : ''}
             </div>
           </div>
-          <button class="btn btn-primary" id="it-save" style="width:100%">${esc(t('save'))}</button>`);
+          <button type="button" class="btn btn-primary" id="it-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
 
         document.getElementById('it-img-file').onchange = async (e) => {
           const f = e.target.files?.[0];
           if (!f) return;
           try {
-            const nameAr = document.getElementById('it-ar').value;
-            const nameEn = document.getElementById('it-en').value;
-            const price = document.getElementById('it-price').value;
-            const cat = document.getElementById('it-cat').value;
-            const pr = document.getElementById('it-pr').value;
-            imgData = await window.MsoftApp.resizeImageFile(f, 340);
-            existing = Object.assign({}, existing || {}, { nameAr, nameEn, price: Number(price), categoryId: Number(cat), kitchenPrinterId: pr ? Number(pr) : null, imageDataUrl: imgData });
+            syncDraft();
+            draft.imageDataUrl = await window.MsoftApp.resizeImageFile(f, 340);
             drawModal();
           } catch (err) { toast(err.message, 'error'); }
         };
         document.getElementById('it-img-clear')?.addEventListener('click', () => {
-          imgData = '';
-          if (existing) existing.imageDataUrl = '';
+          syncDraft();
+          draft.imageDataUrl = '';
           drawModal();
         });
+        let saving = false;
         document.getElementById('it-save').onclick = async () => {
+          if (saving) return;
+          syncDraft();
+          const nameAr = (draft.nameAr || '').trim();
+          const nameEn = (draft.nameEn || '').trim();
+          if (!nameAr && !nameEn) {
+            toast(bi('يرجى إدخال اسم الصنف', 'Please enter item name'), 'error');
+            return;
+          }
+          saving = true;
+          const btn = document.getElementById('it-save');
+          if (btn) btn.disabled = true;
           try {
-            const prVal = document.getElementById('it-pr').value;
             const payload = {
-              nameAr: document.getElementById('it-ar').value.trim(),
-              nameEn: document.getElementById('it-en').value.trim(),
-              categoryId: Number(document.getElementById('it-cat').value || 0),
-              price: Number(document.getElementById('it-price').value || 0),
+              nameAr: nameAr || nameEn,
+              nameEn: nameEn || nameAr,
+              categoryId: Number(draft.categoryId || 0),
+              price: Math.max(0, Number(draft.price || 0)),
               isAvailable: true,
-              kitchenPrinterId: prVal ? Number(prVal) : null,
-              imageDataUrl: imgData
+              kitchenPrinterId: draft.kitchenPrinterId,
+              imageDataUrl: draft.imageDataUrl || ''
             };
-            if (existing && existing.id) {
-              await api(`/api/menu/items/${existing.id}`, { method: 'PUT', body: payload });
+            if (draft.id) {
+              await api(`/api/menu/items/${draft.id}`, { method: 'PUT', body: payload });
+              toast(bi('تم تحديث الصنف بنجاح!', 'Item updated!'), 'success');
             } else {
               await api('/api/menu/items', { method: 'POST', body: payload });
+              toast(bi('تم إضافة الصنف بنجاح!', 'Item added!'), 'success');
             }
-            closeModal(); toast('✓', 'success'); render();
+            await refreshCoreData();
+            closeModal();
+            render();
           } catch (e) { toast(e.message, 'error'); }
+          finally { saving = false; if (btn) btn.disabled = false; }
         };
       };
       drawModal();
@@ -249,7 +425,15 @@
       };
     });
     host.querySelectorAll('[data-del-item]').forEach(b => {
-      b.onclick = async () => { await api(`/api/menu/items/${b.dataset.delItem}`, { method: 'DELETE' }); toast('✓', 'success'); render(); };
+      b.onclick = async () => {
+        if (!window.confirm(bi('هل تريد حذف هذا الصنف؟', 'Delete this item?'))) return;
+        try {
+          await api(`/api/menu/items/${b.dataset.delItem}`, { method: 'DELETE' });
+          await refreshCoreData();
+          toast(bi('تم حذف الصنف', 'Item deleted'), 'success');
+          render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
     });
   };
 
@@ -259,14 +443,14 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📦 ${bi('المخزون والوصفات وتكلفة المبيعات (COGS)', 'Inventory, Recipes & COGS')}</div>
-          <button class="btn btn-primary btn-sm" id="btn-add-inv">+ ${bi('مادة خام جديدة', 'New Ingredient')}</button>
+          <div class="card-title">📦 ${bi('المخزون والوصفات وتكلفة المبيعات (COGS)', 'Inventory, Recipes & COGS')} (${data.items.length})</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-inv">+ ${bi('مادة خام جديدة', 'New Ingredient')}</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>SKU</th><th>${bi('المادة الخام', 'Ingredient')}</th><th>${bi('الرصيد', 'Stock')}</th><th>${bi('الوحدة', 'Unit')}</th><th>${bi('متوسط التكلفة', 'Avg Cost')}</th><th>${bi('الحالة', 'Status')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
             <tbody>
-              ${data.items.map(i => `
+              ${data.items.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا توجد مواد خام في المخزون بعد — اضغط «+ مادة خام جديدة» للبدء', 'No inventory ingredients yet — click "+ New Ingredient" to start')}</td></tr>` : data.items.map(i => `
                 <tr>
                   <td><code>${esc(i.sku)}</code></td>
                   <td><b>${esc(pick(i.nameAr, i.nameEn))}</b></td>
@@ -274,30 +458,59 @@
                   <td>${esc(i.unit)}</td>
                   <td>${fmt(i.avgCost)}</td>
                   <td><span class="badge ${i.quantity <= i.reorderLevel ? 'badge-danger' : 'badge-success'}">${i.quantity <= i.reorderLevel ? bi('منخفض', 'Low') : bi('جيد', 'OK')}</span></td>
-                  <td><button class="btn btn-sm" data-waste="${i.id}">${bi('تسجيل هدر', 'Log Waste')}</button></td>
+                  <td style="display:flex;gap:6px">
+                    <button type="button" class="btn btn-sm" data-edit-inv="${i.id}">${esc(t('edit'))}</button>
+                    <button type="button" class="btn btn-sm" data-waste="${i.id}">${bi('هدر', 'Waste')}</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-inv="${i.id}">${esc(t('delete'))}</button>
+                  </td>
                 </tr>`).join('')}
             </tbody>
           </table>
         </div>
       </div>`;
 
-    document.getElementById('btn-add-inv').onclick = () => {
-      openModal(bi('إضافة مادة مخزنية', 'Add Inventory Ingredient'), `
-        <div class="field"><label>${bi('اسم المادة', 'Name')}</label><input id="iv-name" class="input" /></div>
+    const openInvEditor = (existing = null) => {
+      openModal(existing ? bi('تعديل مادة مخزنية', 'Edit Ingredient') : bi('إضافة مادة مخزنية', 'Add Inventory Ingredient'), `
+        <div class="field"><label>${bi('اسم المادة *', 'Name *')}</label><input id="iv-name" class="input" value="${esc(existing?.nameAr || '')}" /></div>
         <div class="grid-3">
-          <div class="field"><label>${bi('الوحدة', 'Unit')}</label><input id="iv-unit" class="input" value="kg" /></div>
-          <div class="field"><label>${bi('الكمية', 'Qty')}</label><input id="iv-qty" class="input" type="number" value="10" /></div>
-          <div class="field"><label>${bi('التكلفة', 'Cost')}</label><input id="iv-cost" class="input" type="number" value="20" /></div>
+          <div class="field"><label>${bi('الوحدة', 'Unit')}</label><input id="iv-unit" class="input" value="${esc(existing?.unit || 'kg')}" /></div>
+          <div class="field"><label>${bi('الكمية', 'Qty')}</label><input id="iv-qty" class="input" type="number" step="0.1" value="${existing ? existing.quantity : 10}" /></div>
+          <div class="field"><label>${bi('التكلفة', 'Cost')}</label><input id="iv-cost" class="input" type="number" step="0.1" value="${existing ? existing.avgCost : 20}" /></div>
         </div>
-        <button class="btn btn-primary" id="iv-save" style="width:100%">${esc(t('save'))}</button>`);
+        <div class="field"><label>${bi('حد إعادة الطلب (تنبيه انخفاض)', 'Reorder Level')}</label><input id="iv-reorder" class="input" type="number" step="0.1" value="${existing ? existing.reorderLevel : 5}" /></div>
+        <button type="button" class="btn btn-primary" id="iv-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
       document.getElementById('iv-save').onclick = async () => {
+        const name = document.getElementById('iv-name').value.trim();
+        if (!name) return toast(bi('أدخل اسم المادة', 'Enter ingredient name'), 'error');
         try {
-          await api('/api/inventory', { method: 'POST', body: { nameAr: document.getElementById('iv-name').value, nameEn: document.getElementById('iv-name').value, unit: document.getElementById('iv-unit').value, quantity: Number(document.getElementById('iv-qty').value), avgCost: Number(document.getElementById('iv-cost').value) } });
+          const payload = {
+            nameAr: name, nameEn: name,
+            unit: document.getElementById('iv-unit').value.trim() || 'kg',
+            quantity: Number(document.getElementById('iv-qty').value || 0),
+            avgCost: Number(document.getElementById('iv-cost').value || 0),
+            reorderLevel: Number(document.getElementById('iv-reorder').value || 0)
+          };
+          if (existing) await api(`/api/inventory/${existing.id}`, { method: 'PUT', body: payload });
+          else await api('/api/inventory', { method: 'POST', body: payload });
           closeModal(); toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
     };
 
+    document.getElementById('btn-add-inv').onclick = () => openInvEditor(null);
+    host.querySelectorAll('[data-edit-inv]').forEach(b => {
+      b.onclick = () => {
+        const inv = data.items.find(x => x.id === Number(b.dataset.editInv));
+        if (inv) openInvEditor(inv);
+      };
+    });
+    host.querySelectorAll('[data-del-inv]').forEach(b => {
+      b.onclick = async () => {
+        if (!window.confirm(bi('حذف هذه المادة من المخزون؟', 'Delete this ingredient?'))) return;
+        try { await api(`/api/inventory/${b.dataset.delInv}`, { method: 'DELETE' }); toast('✓', 'success'); render(); }
+        catch (e) { toast(e.message, 'error'); }
+      };
+    });
     host.querySelectorAll('[data-waste]').forEach(b => {
       b.onclick = async () => {
         try {
@@ -312,31 +525,78 @@
   window.MsoftViews.purchases = async function (host) {
     const [purchases, suppliers, inv] = await Promise.all([api('/api/purchases'), api('/api/suppliers'), api('/api/inventory')]);
     host.innerHTML = `
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header">
+          <div class="card-title">🤝 ${bi('الموردون', 'Suppliers')} (${suppliers.length})</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-supplier">+ ${bi('مورد جديد', 'New Supplier')}</button>
+        </div>
+        ${suppliers.length === 0 ? `<div style="color:var(--text-muted);font-size:0.88rem">${bi('لا يوجد موردون بعد — أضف أول مورد قبل تسجيل فواتير المشتريات.', 'No suppliers yet — add a supplier first before recording purchase invoices.')}</div>` : `
+          <div class="grid-3">
+            ${suppliers.map(s => `
+              <div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center">
+                <div>
+                  <b>${esc(pick(s.nameAr, s.nameEn))}</b>
+                  <div style="font-size:0.78rem;color:var(--text-muted)">${esc(s.phone || '—')} • ${bi('الرصيد', 'Bal')}: ${fmt(s.balance)}</div>
+                </div>
+                <button type="button" class="btn btn-danger btn-sm" data-del-sup="${s.id}">${esc(t('delete'))}</button>
+              </div>`).join('')}
+          </div>`}
+      </div>
+
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🚚 ${bi('فواتير المشتريات والموردون', 'Purchases & Suppliers')}</div>
-          <button class="btn btn-primary btn-sm" id="btn-new-purchase">+ ${bi('فاتورة مشتريات', 'New Purchase')}</button>
+          <div class="card-title">🚚 ${bi('فواتير المشتريات', 'Purchase Invoices')} (${purchases.length})</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-new-purchase">+ ${bi('فاتورة مشتريات', 'New Purchase')}</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>${bi('رقم الفاتورة', 'Invoice')}</th><th>${bi('التاريخ', 'Date')}</th><th>${bi('الدفع', 'Payment')}</th><th>${bi('الصافي', 'Net')}</th><th>${bi('ضريبة المدخلات', 'Input Tax')}</th><th>${bi('الإجمالي', 'Total')}</th></tr></thead>
             <tbody>
-              ${purchases.length ? purchases.map(p => `<tr><td><b>${esc(p.invoiceNo)}</b></td><td>${esc(p.invoiceDate)}</td><td>${esc(p.paymentStatus)}</td><td>${fmt(p.subtotal)}</td><td>${fmt(p.taxAmount)}</td><td><b>${fmt(p.totalAmount)}</b></td></tr>`).join('') : `<tr><td colspan="6">${bi('لا توجد فواتير مشتريات بعد', 'No purchases yet')}</td></tr>`}
+              ${purchases.length ? purchases.map(p => `<tr><td><b>${esc(p.invoiceNo)}</b></td><td>${esc(p.invoiceDate)}</td><td>${esc(p.paymentStatus)}</td><td>${fmt(p.subtotal)}</td><td>${fmt(p.taxAmount)}</td><td><b>${fmt(p.totalAmount)}</b></td></tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">${bi('لا توجد فواتير مشتريات بعد', 'No purchases yet')}</td></tr>`}
             </tbody>
           </table>
         </div>
       </div>`;
 
+    document.getElementById('btn-add-supplier').onclick = () => {
+      openModal(bi('إضافة مورد جديد', 'Add New Supplier'), `
+        <div class="field"><label>${bi('اسم المورد *', 'Supplier Name *')}</label><input id="sup-name" class="input" placeholder="${bi('مثال: شركة الرواد للأغذية', 'e.g. Al-Rowad Foods')}" /></div>
+        <div class="field"><label>${bi('رقم الجوال / الهاتف', 'Phone')}</label><input id="sup-phone" class="input" placeholder="05xxxxxxxx" /></div>
+        <button type="button" class="btn btn-primary" id="sup-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
+      document.getElementById('sup-save').onclick = async () => {
+        const name = document.getElementById('sup-name').value.trim();
+        if (!name) return toast(bi('أدخل اسم المورد', 'Enter supplier name'), 'error');
+        try {
+          await api('/api/suppliers', { method: 'POST', body: { nameAr: name, nameEn: name, phone: document.getElementById('sup-phone').value.trim() } });
+          closeModal(); toast('✓', 'success'); render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    };
+
+    host.querySelectorAll('[data-del-sup]').forEach(b => {
+      b.onclick = async () => {
+        if (!window.confirm(bi('حذف هذا المورد؟', 'Delete this supplier?'))) return;
+        try { await api(`/api/suppliers/${b.dataset.delSup}`, { method: 'DELETE' }); toast('✓', 'success'); render(); }
+        catch (e) { toast(e.message, 'error'); }
+      };
+    });
+
     document.getElementById('btn-new-purchase').onclick = () => {
+      if (suppliers.length === 0) {
+        return toast(bi('أضف مورداً واحداً على الأقل أولاً من زر «+ مورد جديد»', 'Please add at least one supplier first'), 'error');
+      }
+      if (inv.items.length === 0) {
+        return toast(bi('أضف مادة خام في شاشة المخزون أولاً قبل تسجيل فاتورة مشتريات', 'Please add an ingredient in Inventory first'), 'error');
+      }
       openModal(bi('تسجيل فاتورة مشتريات', 'Record Purchase Invoice'), `
         <div class="field"><label>${bi('المورد', 'Supplier')}</label><select id="pu-sup" class="select">${suppliers.map(s => `<option value="${s.id}">${esc(pick(s.nameAr, s.nameEn))}</option>`).join('')}</select></div>
         <div class="field"><label>${bi('المادة المخزنية', 'Ingredient')}</label><select id="pu-inv" class="select">${inv.items.map(i => `<option value="${i.id}">${esc(pick(i.nameAr, i.nameEn))}</option>`).join('')}</select></div>
         <div class="grid-3">
-          <div class="field"><label>${bi('الكمية', 'Qty')}</label><input id="pu-qty" class="input" type="number" value="10" /></div>
-          <div class="field"><label>${bi('سعر الوحدة', 'Unit Cost')}</label><input id="pu-cost" class="input" type="number" value="25" /></div>
+          <div class="field"><label>${bi('الكمية', 'Qty')}</label><input id="pu-qty" class="input" type="number" min="0.1" step="0.1" value="10" /></div>
+          <div class="field"><label>${bi('سعر الوحدة', 'Unit Cost')}</label><input id="pu-cost" class="input" type="number" min="0" step="0.1" value="25" /></div>
           <div class="field"><label>${bi('الدفع', 'Payment')}</label><select id="pu-pm" class="select"><option value="paid_cash">${bi('نقدي', 'Cash')}</option><option value="paid_bank">${bi('بنكي', 'Bank')}</option><option value="credit">${bi('آجل', 'Credit')}</option></select></div>
         </div>
-        <button class="btn btn-primary" id="pu-save" style="width:100%">${esc(t('save'))}</button>`);
+        <button type="button" class="btn btn-primary" id="pu-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
       document.getElementById('pu-save').onclick = async () => {
         try {
           await api('/api/purchases', {
@@ -359,14 +619,14 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">💸 ${bi('المصروفات التشغيلية', 'Operating Expenses')}</div>
-          <button class="btn btn-primary btn-sm" id="btn-add-exp">+ ${bi('تسجيل مصروف', 'Add Expense')}</button>
+          <div class="card-title">💸 ${bi('المصروفات التشغيلية', 'Operating Expenses')} (${expenses.length})</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-exp">+ ${bi('تسجيل مصروف', 'Add Expense')}</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>${bi('الرقم', 'No.')}</th><th>${bi('التاريخ', 'Date')}</th><th>${bi('البيان', 'Description')}</th><th>${bi('المصدر', 'Source')}</th><th>${bi('الصافي', 'Net')}</th><th>${bi('الضريبة', 'Tax')}</th><th>${bi('الإجمالي', 'Total')}</th></tr></thead>
             <tbody>
-              ${expenses.length ? expenses.map(e => `<tr><td><b>${esc(e.expenseNo)}</b></td><td>${esc(e.expenseDate)}</td><td>${esc(e.descriptionAr)}</td><td>${esc(e.paymentSource)}</td><td>${fmt(e.amount)}</td><td>${fmt(e.taxAmount)}</td><td><b>${fmt(e.totalAmount)}</b></td></tr>`).join('') : `<tr><td colspan="7">${bi('لا توجد مصروفات مسجلة بعد', 'No expenses recorded yet')}</td></tr>`}
+              ${expenses.length ? expenses.map(e => `<tr><td><b>${esc(e.expenseNo)}</b></td><td>${esc(e.expenseDate)}</td><td>${esc(e.descriptionAr)}</td><td>${esc(e.paymentSource)}</td><td>${fmt(e.amount)}</td><td>${fmt(e.taxAmount)}</td><td><b>${fmt(e.totalAmount)}</b></td></tr>`).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--text-muted)">${bi('لا توجد مصروفات مسجلة بعد', 'No expenses recorded yet')}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -374,15 +634,19 @@
 
     document.getElementById('btn-add-exp').onclick = () => {
       openModal(bi('تسجيل مصروف تشغيلي', 'Record Expense'), `
-        <div class="field"><label>${bi('وصف المصروف', 'Description')}</label><input id="ex-desc" class="input" placeholder="Electricity / Rent" /></div>
+        <div class="field"><label>${bi('وصف المصروف *', 'Description *')}</label><input id="ex-desc" class="input" placeholder="${bi('كهرباء / إيجار / صيانة', 'Electricity / Rent / Maintenance')}" /></div>
         <div class="grid-2">
-          <div class="field"><label>${bi('المبلغ', 'Amount')}</label><input id="ex-amt" class="input" type="number" value="150" /></div>
+          <div class="field"><label>${bi('المبلغ', 'Amount')}</label><input id="ex-amt" class="input" type="number" min="0.01" step="0.5" value="150" /></div>
           <div class="field"><label>${bi('مصدر الدفع', 'Source')}</label><select id="ex-src" class="select"><option value="cash">${bi('الصندوق النقدي', 'Cash')}</option><option value="bank">${bi('البنك', 'Bank')}</option></select></div>
         </div>
-        <button class="btn btn-primary" id="ex-save" style="width:100%">${esc(t('save'))}</button>`);
+        <button type="button" class="btn btn-primary" id="ex-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
       document.getElementById('ex-save').onclick = async () => {
+        const desc = document.getElementById('ex-desc').value.trim();
+        const amt = Number(document.getElementById('ex-amt').value || 0);
+        if (!desc) return toast(bi('أدخل وصف المصروف', 'Enter description'), 'error');
+        if (amt <= 0) return toast(bi('أدخل مبلغاً موجباً', 'Enter positive amount'), 'error');
         try {
-          await api('/api/expenses', { method: 'POST', body: { descriptionAr: document.getElementById('ex-desc').value, amount: Number(document.getElementById('ex-amt').value), paymentSource: document.getElementById('ex-src').value } });
+          await api('/api/expenses', { method: 'POST', body: { descriptionAr: desc, amount: amt, paymentSource: document.getElementById('ex-src').value } });
           closeModal(); toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
@@ -396,21 +660,21 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">👥 ${bi('العملاء والمحافظ المسبقة والآجل', 'Customers, Prepaid Wallets & Credit')}</div>
-          <button class="btn btn-primary btn-sm" id="btn-add-cust">+ ${bi('عميل جديد', 'New Customer')}</button>
+          <div class="card-title">👥 ${bi('العملاء والمحافظ المسبقة والآجل', 'Customers, Prepaid Wallets & Credit')} (${customers.length})</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-cust">+ ${bi('عميل جديد', 'New Customer')}</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>${bi('العميل', 'Customer')}</th><th>${bi('الجوال', 'Phone')}</th><th>${bi('المحفظة', 'Wallet')}</th><th>${bi('الآجل', 'Credit')}</th><th>${bi('إجمالي المشتريات', 'Total Spent')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
             <tbody>
-              ${customers.map(c => `
+              ${customers.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا يوجد عملاء مسجلون بعد — اضغط «+ عميل جديد»', 'No customers yet — click "+ New Customer"')}</td></tr>` : customers.map(c => `
                 <tr>
                   <td><b>${esc(c.name)}</b></td>
                   <td>${esc(c.phone)}</td>
                   <td><b style="color:var(--success)">${fmt(c.walletBalance)}</b></td>
                   <td>${fmt(c.creditBalance)}</td>
                   <td>${fmt(c.totalSpent)}</td>
-                  <td><button class="btn btn-sm btn-primary" data-topup="${c.id}">+ ${bi('شحن محفظة 100', 'Top-up 100')}</button></td>
+                  <td><button type="button" class="btn btn-sm btn-primary" data-topup="${c.id}">+ ${bi('شحن محفظة 100', 'Top-up 100')}</button></td>
                 </tr>`).join('')}
             </tbody>
           </table>
@@ -419,12 +683,15 @@
 
     document.getElementById('btn-add-cust').onclick = () => {
       openModal(bi('إضافة عميل جديد', 'Add Customer'), `
-        <div class="field"><label>${bi('اسم العميل', 'Name')}</label><input id="cu-name" class="input" /></div>
+        <div class="field"><label>${bi('اسم العميل *', 'Name *')}</label><input id="cu-name" class="input" /></div>
         <div class="field"><label>${bi('الجوال', 'Phone')}</label><input id="cu-phone" class="input" /></div>
-        <button class="btn btn-primary" id="cu-save" style="width:100%">${esc(t('save'))}</button>`);
+        <button type="button" class="btn btn-primary" id="cu-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
       document.getElementById('cu-save').onclick = async () => {
+        const name = document.getElementById('cu-name').value.trim();
+        if (!name) return toast(bi('أدخل اسم العميل', 'Enter customer name'), 'error');
         try {
-          await api('/api/customers', { method: 'POST', body: { name: document.getElementById('cu-name').value, phone: document.getElementById('cu-phone').value } });
+          await api('/api/customers', { method: 'POST', body: { name, phone: document.getElementById('cu-phone').value.trim() } });
+          await refreshCoreData();
           closeModal(); toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };

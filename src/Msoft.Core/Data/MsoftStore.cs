@@ -208,19 +208,32 @@ public sealed class MsoftStore
     {
         s.SchemaVersion = 2;
         s.PrintJobs ??= new();
+        s.Categories ??= new();
+        s.MenuItems ??= new();
+        s.KitchenPrinters ??= new();
+        s.Suppliers ??= new();
+        s.Customers ??= new();
 
         var defaults = CountryCatalog.CreateDefaultCountries();
+        var defaultArabCodes = defaults.Select(d => d.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (s.Countries.Count == 0)
         {
             s.Countries = defaults;
         }
         else
         {
-            // Backfill legal invoicing metadata & latest Saudi wording on upgraded snapshots
-            foreach (var c in s.Countries)
+            // Prune legacy non-Arab built-in countries on upgrade (preserve any user-created custom countries)
+            s.Countries.RemoveAll(c => !c.IsCustom && !defaultArabCodes.Contains(c.Code));
+
+            // Ensure all 20 Arab countries exist & refresh legal metadata / latest Saudi wording
+            foreach (var def in defaults)
             {
-                var def = defaults.FirstOrDefault(d => d.Code.Equals(c.Code, StringComparison.OrdinalIgnoreCase));
-                if (def is not null && (string.IsNullOrWhiteSpace(c.TaxAuthorityAr) || c.Code.Equals("SA", StringComparison.OrdinalIgnoreCase)))
+                var c = s.Countries.FirstOrDefault(x => x.Code.Equals(def.Code, StringComparison.OrdinalIgnoreCase));
+                if (c is null)
+                {
+                    s.Countries.Add(def);
+                }
+                else if (string.IsNullOrWhiteSpace(c.TaxAuthorityAr) || c.Code.Equals("SA", StringComparison.OrdinalIgnoreCase))
                 {
                     c.CurrencyDecimals = def.CurrencyDecimals;
                     c.InvoiceTemplateStyle = def.InvoiceTemplateStyle;
@@ -242,6 +255,12 @@ public sealed class MsoftStore
                     c.SplitGstCgstSgst = def.SplitGstCgstSgst;
                 }
             }
+        }
+
+        // If previously selected country was a removed non-Arab country, fall back safely to Saudi Arabia
+        if (!s.Countries.Any(c => c.Code.Equals(s.Settings.CountryCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            CountryCatalog.ApplyProfileToSettings(s.Settings, s.Countries[0]);
         }
 
         // Ensure Chart of Accounts includes 4105 Car Orders Revenue (Schema v2 migration)
@@ -281,8 +300,31 @@ public sealed class MsoftStore
                 Phone = s.Settings.Phone,
                 IsActive = true
             });
-            s.Sequences["branch"] = Math.Max(s.Sequences.GetValueOrDefault("branch"), 1);
         }
+
+        // Guarantee Sequences are always >= max existing entity ID to prevent any duplicate ID collisions
+        static void SyncSeq(DataSnapshot snap, string key, IEnumerable<int> ids)
+        {
+            var max = ids.DefaultIfEmpty(0).Max();
+            if (snap.Sequences.GetValueOrDefault(key) < max) snap.Sequences[key] = max;
+        }
+        SyncSeq(s, "user", s.Users.Select(x => x.Id));
+        SyncSeq(s, "branch", s.Branches.Select(x => x.Id));
+        SyncSeq(s, "printer", s.KitchenPrinters.Select(x => x.Id));
+        SyncSeq(s, "category", s.Categories.Select(x => x.Id));
+        SyncSeq(s, "item", s.MenuItems.Select(x => x.Id));
+        SyncSeq(s, "table", s.Tables.Select(x => x.Id));
+        SyncSeq(s, "order", s.Orders.Select(x => x.Id));
+        SyncSeq(s, "shift", s.Shifts.Select(x => x.Id));
+        SyncSeq(s, "inventory", s.Inventory.Select(x => x.Id));
+        SyncSeq(s, "supplier", s.Suppliers.Select(x => x.Id));
+        SyncSeq(s, "purchase", s.Purchases.Select(x => x.Id));
+        SyncSeq(s, "expense", s.Expenses.Select(x => x.Id));
+        SyncSeq(s, "customer", s.Customers.Select(x => x.Id));
+        SyncSeq(s, "journal", s.JournalEntries.Select(x => x.Id));
+        SyncSeq(s, "payroll", s.PayrollRuns.Select(x => x.Id));
+        SyncSeq(s, "feedback", s.Feedback.Select(x => x.Id));
+        SyncSeq(s, "print_job", s.PrintJobs.Select(x => x.Id));
     }
 
     public object VerifyDatabaseIntegrity()
@@ -302,7 +344,7 @@ public sealed class MsoftStore
             var issues = new List<string>();
             if (!tb.IsBalanced) issues.Add($"ميزان المراجعة غير متوازن (Dr={tb.TotalDebit}, Cr={tb.TotalCredit})");
             if (!bs.IsBalanced) issues.Add($"الميزانية العمومية غير متوازنة (Assets={bs.TotalAssets}, L+E={bs.LiabilitiesAndEquity})");
-            if (s.Countries.Count < 42) issues.Add($"عدد الدول أقل من 42 ({s.Countries.Count})");
+            if (s.Countries.Count < 20) issues.Add($"عدد الدول العربية أقل من 20 ({s.Countries.Count})");
             if (!s.Accounts.Any(a => a.Code == "4105")) issues.Add("حساب 4105 (إيرادات طلبات السيارة) مفقود");
             if (!hasSchemaV2Tables) issues.Add("مخطط SQL Server Schema v2 غير مكتمل");
 

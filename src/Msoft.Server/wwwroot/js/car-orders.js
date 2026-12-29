@@ -186,7 +186,14 @@
         document.getElementById('car-notes-in').oninput = (e) => { carState.notes = e.target.value; };
         document.getElementById('car-notes-in').onchange = (e) => { carState.notes = e.target.value; };
         document.getElementById('car-pay-mode').onchange = (e) => { carState.payMode = e.target.value; };
-        document.getElementById('car-search-in').oninput = (e) => { syncCarInputs(); carState.search = e.target.value; draw(); };
+        document.getElementById('car-search-in').oninput = (e) => {
+          const pos = e.target.selectionStart;
+          syncCarInputs();
+          carState.search = e.target.value;
+          draw();
+          const inp = document.getElementById('car-search-in');
+          if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+        };
         root.querySelectorAll('[data-car-color]').forEach(b => {
           b.onclick = () => {
             syncCarInputs();

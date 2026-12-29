@@ -31,8 +31,8 @@ try
     Assert(!freshStore.Read(s => s.Settings.SetupCompleted), "Fresh install starts with SetupCompleted=false (opens First-Run Wizard)");
     Assert(freshStore.Read(s => s.MenuItems.Count == 0 && s.Categories.Count == 0 && s.Orders.Count == 0 && s.Customers.Count == 0 && s.Users.Count == 0 && s.JournalEntries.Count == 0),
         "Fresh install has ZERO demo items, orders, customers, users, or journal entries");
-    Assert(freshStore.Read(s => s.Countries.Count == 42 && s.Accounts.Count >= 21 && s.Branches.Count == 1),
-        "Fresh install still includes all 42 countries, standard Chart of Accounts, and Main Branch");
+    Assert(freshStore.Read(s => s.Countries.Count == 20 && s.Accounts.Count >= 21 && s.Branches.Count == 1),
+        "Fresh install includes all 20 Arab countries, standard Chart of Accounts, and Main Branch");
 
     // Full ERP & POS Verification Store
     var store = new MsoftStore(tmpDir, defaultProvider: "LocalFile", seedDemoData: true);
@@ -59,15 +59,14 @@ try
     Assert(typeof(PublicUserDto).GetProperties().All(p => !p.Name.Contains("Pin", StringComparison.OrdinalIgnoreCase)),
         "PublicUserDto never exposes PIN or PinHash");
 
-    // 4. 42 Arab & World Countries Catalog
+    // 4. 20 Arab Countries Catalog Only
     var countries = store.Read(s => s.Countries);
-    Assert(countries.Count == 42, "42 built-in countries loaded", $"got {countries.Count}");
-    Assert(countries.Count(c => c.Region == "Arab") == 20, "20 Arab countries included");
-    Assert(countries.Count(c => c.Region == "World") == 22, "22 major World countries included");
+    Assert(countries.Count == 20, "20 built-in Arab countries loaded", $"got {countries.Count}");
+    Assert(countries.All(c => c.Region == "Arab"), "All built-in countries are Arab countries only (0 non-Arab)");
     Assert(countries.Any(c => c.Code == "SA" && c.TaxRate == 15m && c.TaxInclusiveDefault), "Saudi Arabia 15% inclusive preset");
     Assert(countries.Any(c => c.Code == "EG" && c.TaxRate == 14m && !c.TaxInclusiveDefault), "Egypt 14% exclusive preset");
     Assert(countries.Any(c => c.Code == "KW" && c.TaxRate == 0m), "Kuwait 0% tax-free preset");
-    Assert(countries.Any(c => c.Code == "US" && c.TaxRate == 8.25m && !c.TaxInclusiveDefault), "USA 8.25% exclusive preset");
+    Assert(countries.Any(c => c.Code == "JO" && c.TaxRate == 16m && !c.TaxInclusiveDefault), "Jordan 16% exclusive preset");
 
     // 5. Flexible Tax Math (Inclusive / Exclusive / Tax-Free)
     var saTax = AccountingService.CalculateTax(115m, 15m, taxEnabled: true, taxInclusive: true);
@@ -244,15 +243,15 @@ try
     Assert(store2.Read(s => s.Orders.Count) == store.Read(s => s.Orders.Count),
         "Backup JSON export and restore preserves exact transactional state");
 
-    // 14. Country-Specific Legal Invoicing Rules (EG ETA, AE FTA TRN, KW Tax-Free 3-dec, IN CGST/SGST, US Sales Tax, SA Phase 1 QR)
+    // 14. Country-Specific Legal Invoicing Rules (EG ETA, AE FTA TRN, KW Tax-Free 3-dec, MA Maghreb TVA, SA Phase 1 QR)
     var egProfile = countries.First(c => c.Code == "EG");
     var aeProfile = countries.First(c => c.Code == "AE");
     var kwProfile = countries.First(c => c.Code == "KW");
-    var inProfile = countries.First(c => c.Code == "IN");
+    var maProfile = countries.First(c => c.Code == "MA");
     var saProfile = countries.First(c => c.Code == "SA");
 
     Assert(countries.All(c => !string.IsNullOrWhiteSpace(c.InvoiceTitleAr) && !string.IsNullOrWhiteSpace(c.TaxIdLabelAr) && !string.IsNullOrWhiteSpace(c.TaxAuthorityAr)),
-        "All 42 countries include full legal invoice titles, official Tax ID labels, and tax authority notices");
+        "All 20 Arab countries include full legal invoice titles, official Tax ID labels, and tax authority notices");
 
     store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, egProfile));
     var egOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
@@ -293,9 +292,9 @@ try
         && kwOrder.Order.CurrencyDecimals == 3,
         "Selecting Kuwait switches entire invoice to Tax-Free Sales Receipt with 3-decimal KWD");
 
-    store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, inProfile));
-    Assert(store.Read(s => s.Settings.SplitGstCgstSgst && s.Settings.TaxIdLabelEn == "GSTIN"),
-        "Selecting India switches invoice to GSTIN with automatic CGST+SGST split");
+    store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, maProfile));
+    Assert(store.Read(s => s.Settings.InvoiceTemplateStyle == "maghreb_tva" && s.Settings.TaxRate == 20m && s.Settings.TaxIdLabelEn.Contains("ICE")),
+        "Selecting Morocco switches invoice to Maghreb TVA (20%, ICE)");
 
     store.Write(s => CountryCatalog.ApplyProfileToSettings(s.Settings, saProfile));
     Assert(store.Read(s => s.Settings.InvoiceTemplateStyle == "zatca_p1" && s.Settings.EnableZatcaPhase1Qr),

@@ -38,7 +38,7 @@
       currencySymbolAr: 'ر.س', currencyCode: 'SAR', taxRate: 15, taxInclusiveDefault: true,
       taxIdLabelAr: 'الرقم الضريبي', taxIdLabelEn: 'VAT Number', taxIdHint: '15 digits',
       registryLabelAr: 'السجل التجاري', registryLabelEn: 'CR Number',
-      taxAuthorityAr: 'هيئة الزكاة والضريبة والجمارك (ZATCA — المرحلة الأولى)', taxAuthorityEn: 'ZATCA Phase 1 QR',
+      taxAuthorityAr: 'متوافق مع المرحلة الأولى وغير متوافق مع المرحلة الثانية', taxAuthorityEn: 'Phase 1 Compliant Only (Not Phase 2)',
       invoiceLanguageDefault: 'bilingual', enableZatcaPhase1Qr: true
     };
   }
@@ -179,11 +179,9 @@
         <h2 style="font-size:1.35rem;font-weight:900;margin-bottom:4px">${bi('2. اختر الدولة ونظام الضريبة والفاتورة', '2. Country, Tax & Legal Invoice Law')}</h2>
         <p style="color:var(--text-muted);font-size:0.86rem;margin-bottom:12px">${bi('بمجرد اختيار الدولة يتحول البرنامج والفاتورة تلقائياً لقوانين وعملة وضريبة الدولة المختارة.', 'Selecting a country automatically configures currency, tax rate, and legal invoice layout.')}</p>
 
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-          <input id="w-csearch" class="input" style="max-width:240px" placeholder="${bi('🔍 ابحث عن دولة...', '🔍 Search country...')}" value="${esc(wiz.countrySearch)}" />
-          <button type="button" class="btn btn-sm ${wiz.regionFilter === 'all' ? 'btn-primary' : ''}" data-wreg="all">${bi('الكل', 'All')} (${wiz.countries.length})</button>
-          <button type="button" class="btn btn-sm ${wiz.regionFilter === 'Arab' ? 'btn-primary' : ''}" data-wreg="Arab">${bi('العالم العربي', 'Arab World')}</button>
-          <button type="button" class="btn btn-sm ${wiz.regionFilter === 'World' ? 'btn-primary' : ''}" data-wreg="World">${bi('دول العالم', 'World')}</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <input id="w-csearch" class="input" style="max-width:260px" placeholder="${bi('🔍 ابحث عن دولة عربية...', '🔍 Search Arab country...')}" value="${esc(wiz.countrySearch)}" />
+          <span class="badge badge-primary">${bi(`الدول العربية (${wiz.countries.length})`, `Arab Countries (${wiz.countries.length})`)}</span>
         </div>
 
         <div class="country-grid" style="max-height:195px;margin-bottom:14px">
@@ -369,8 +367,14 @@
     }
 
     if (wiz.step === 3) {
-      document.getElementById('w-csearch').oninput = (e) => { syncCurrentStepInputs(); wiz.countrySearch = e.target.value; renderWizard(); };
-      root.querySelectorAll('[data-wreg]').forEach(b => { b.onclick = () => { syncCurrentStepInputs(); wiz.regionFilter = b.dataset.wreg; renderWizard(); }; });
+      document.getElementById('w-csearch').oninput = (e) => {
+        const pos = e.target.selectionStart;
+        syncCurrentStepInputs();
+        wiz.countrySearch = e.target.value;
+        renderWizard();
+        const inp = document.getElementById('w-csearch');
+        if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+      };
       root.querySelectorAll('[data-wcountry]').forEach(card => {
         card.onclick = () => { syncCurrentStepInputs(); selectCountry(card.dataset.wcountry); renderWizard(); };
       });

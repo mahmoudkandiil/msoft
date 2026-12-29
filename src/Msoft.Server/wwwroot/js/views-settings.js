@@ -156,9 +156,7 @@
 
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
           <input id="country-search-input" class="input" style="max-width:280px" placeholder="${esc(t('searchCountryPlaceholder'))}" value="${esc(countrySearch)}" />
-          <button class="btn btn-sm ${countryRegionFilter === 'all' ? 'btn-primary' : ''}" data-reg="all">${esc(t('all'))} (${state.countries.length})</button>
-          <button class="btn btn-sm ${countryRegionFilter === 'Arab' ? 'btn-primary' : ''}" data-reg="Arab">${esc(t('arabCountries'))} (${state.countries.filter(c => c.region === 'Arab').length})</button>
-          <button class="btn btn-sm ${countryRegionFilter === 'World' ? 'btn-primary' : ''}" data-reg="World">${esc(t('worldCountries'))} (${state.countries.filter(c => c.region === 'World').length})</button>
+          <span class="badge badge-primary">${esc(t('arabCountries'))} (${state.countries.length})</span>
           <button class="btn btn-sm btn-accent" id="btn-open-add-country">${esc(t('addCountryBtn'))}</button>
         </div>
 
@@ -178,8 +176,15 @@
             </div>`).join('')}
         </div>`;
 
-      document.getElementById('country-search-input').oninput = (e) => { countrySearch = e.target.value; render(); };
-      body.querySelectorAll('[data-reg]').forEach(b => { b.onclick = () => { countryRegionFilter = b.dataset.reg; render(); }; });
+      document.getElementById('country-search-input').oninput = (e) => {
+        const pos = e.target.selectionStart;
+        countrySearch = e.target.value;
+        render();
+        setTimeout(() => {
+          const inp = document.getElementById('country-search-input');
+          if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+        }, 0);
+      };
 
       let nextTaxEnabled = s.taxEnabled;
       let nextTaxInclusive = s.taxInclusive;
@@ -213,22 +218,22 @@
       document.getElementById('btn-open-add-country').onclick = () => {
         openModal(t('addCountryTitle'), `
           <div class="grid-2">
-            <div class="field"><label>Code</label><input id="nc-code" class="input" placeholder="CY" maxlength="5" /></div>
-            <div class="field"><label>Region</label><select id="nc-region" class="select"><option value="Arab">Arab</option><option value="World">World</option></select></div>
-            <div class="field"><label>Arabic Name</label><input id="nc-ar" class="input" placeholder="قبرص" /></div>
-            <div class="field"><label>English Name</label><input id="nc-en" class="input" placeholder="Cyprus" /></div>
-            <div class="field"><label>Currency Code</label><input id="nc-curr" class="input" placeholder="EUR" /></div>
-            <div class="field"><label>Tax Rate %</label><input id="nc-rate" class="input" type="number" step="0.05" value="19" /></div>
+            <div class="field"><label>Code</label><input id="nc-code" class="input" placeholder="KM" maxlength="5" /></div>
+            <div class="field"><label>Region</label><input id="nc-region" class="input" value="Arab" readonly /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'Arabic Name' : 'اسم الدولة بالعربية'}</label><input id="nc-ar" class="input" placeholder="جزر القمر" /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'English Name' : 'الاسم بالإنجليزية'}</label><input id="nc-en" class="input" placeholder="Comoros" /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'Currency Code' : 'رمز العملة'}</label><input id="nc-curr" class="input" placeholder="KMF" /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'Tax Rate %' : 'نسبة الضريبة %'}</label><input id="nc-rate" class="input" type="number" step="0.05" value="0" /></div>
           </div>
           <button class="btn btn-primary" id="btn-add-country-go" style="width:100%">${esc(t('addCountryBtn'))}</button>`);
         document.getElementById('btn-add-country-go').onclick = async () => {
           try {
             const code = document.getElementById('nc-code').value.trim().toUpperCase();
-            const curr = document.getElementById('nc-curr').value.trim().toUpperCase() || 'USD';
+            const curr = document.getElementById('nc-curr').value.trim().toUpperCase() || 'SAR';
             await api('/api/countries', {
               method: 'POST',
               body: {
-                code, region: document.getElementById('nc-region').value,
+                code, region: 'Arab',
                 nameAr: document.getElementById('nc-ar').value.trim(),
                 nameEn: document.getElementById('nc-en').value.trim() || code,
                 currencyCode: curr, currencySymbolAr: curr, currencySymbolEn: curr,
@@ -347,12 +352,19 @@
         } catch (e) { toast(e.message, 'error'); }
       };
       body.querySelectorAll('[data-del-pr]').forEach(b => {
-        b.onclick = async () => { await api(`/api/kitchen-printers/${b.dataset.delPr}`, { method: 'DELETE' }); toast('✓', 'success'); render(); };
+        b.onclick = async () => {
+          if (!window.confirm(state.lang === 'en' ? 'Delete this sub-printer?' : 'هل تريد حذف هذه الطابعة الفرعية؟')) return;
+          try { await api(`/api/kitchen-printers/${b.dataset.delPr}`, { method: 'DELETE' }); await refreshCoreData(); toast('✓', 'success'); render(); }
+          catch (e) { toast(e.message, 'error'); }
+        };
       });
       body.querySelectorAll('[data-assign-cat]').forEach(sel => {
         sel.onchange = async () => {
-          await api('/api/kitchen-printers/assign', { method: 'POST', body: { categoryId: Number(sel.dataset.assignCat), kitchenPrinterId: sel.value ? Number(sel.value) : null } });
-          toast('✓', 'success');
+          try {
+            await api('/api/kitchen-printers/assign', { method: 'POST', body: { categoryId: Number(sel.dataset.assignCat), kitchenPrinterId: sel.value ? Number(sel.value) : null } });
+            await refreshCoreData();
+            toast('✓', 'success');
+          } catch (e) { toast(e.message, 'error'); }
         };
       });
     }
@@ -410,7 +422,13 @@
             </div>
             <div id="db-health-box" style="margin-bottom:10px"></div>
             <hr style="margin:12px 0;border:none;border-top:1px solid var(--border)" />
-            <a class="btn btn-primary" href="/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ ${state.lang === 'en' ? 'Download Full Backup (JSON)' : 'تنزيل نسخة احتياطية كاملة (JSON)'}</a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <a class="btn btn-primary" href="/api/backup/export?token=${encodeURIComponent(state.token)}" target="_blank">⬇️ ${state.lang === 'en' ? 'Download Full Backup (JSON)' : 'تنزيل نسخة احتياطية كاملة (JSON)'}</a>
+              <label class="btn" style="cursor:pointer">
+                ⬆️ ${state.lang === 'en' ? 'Restore Backup (JSON)' : 'استعادة نسخة احتياطية (JSON)'}
+                <input type="file" id="inp-restore-backup" accept=".json,application/json" style="display:none" />
+              </label>
+            </div>
           </div>
         </div>`;
 
@@ -451,7 +469,7 @@
               </div>
               <div>Schema v${h.schemaVersion} • المزوّد: <b>${esc(h.activeProvider)}</b> • SQL Schema v2: ${h.sqlServerSchemaV2Ready ? '✅' : '❌'}</div>
               <div>ميزان المراجعة: ${h.trialBalanceBalanced ? '✅ متوازن' : '❌'} • الميزانية: ${h.balanceSheetBalanced ? '✅ متوازنة' : '❌'}</div>
-              <div>الدول: ${h.counts.countries} | الحسابات: ${h.counts.accounts} | الأصناف: ${h.counts.menuItems} | الفواتير: ${h.counts.orders} | طلبات السيارة: ${h.counts.carOrders}</div>
+              <div>الدول العربية: ${h.counts.countries} | الحسابات: ${h.counts.accounts} | التصنيفات: ${h.counts.categories} | الأصناف: ${h.counts.menuItems} | الفواتير: ${h.counts.orders} | طلبات السيارة: ${h.counts.carOrders}</div>
             </div>`;
           toast(h.ok ? 'قاعدة البيانات سليمة 100% (Schema v2)' : 'راجع ملاحظات الفحص', h.ok ? 'success' : 'error');
         } catch (e) { toast(e.message, 'error'); }
@@ -462,6 +480,18 @@
           toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
+      document.getElementById('inp-restore-backup')?.addEventListener('change', async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        if (!window.confirm(state.lang === 'en' ? 'Restore this backup JSON? Current data will be replaced.' : 'هل تريد استعادة هذه النسخة الاحتياطية؟ سيتم استبدال البيانات الحالية.')) return;
+        try {
+          const json = await f.text();
+          await api('/api/backup/restore', { method: 'POST', body: json });
+          await refreshCoreData();
+          toast(state.lang === 'en' ? 'Backup restored successfully!' : 'تمت استعادة النسخة الاحتياطية بنجاح!', 'success');
+          render();
+        } catch (err) { toast(err.message, 'error'); }
+      });
     }
 
     // ==================== TAB 4: BUSINESS PROFILE (DYNAMIC COUNTRY TAX ID LABELS) & USERS ====================
@@ -510,12 +540,20 @@
             <div class="card" style="background:var(--surface-alt)">
               <div class="card-header">
                 <div style="font-weight:800">🔐 ${state.lang === 'en' ? 'Users & RBAC (PBKDF2 PIN)' : 'المستخدمون والصلاحيات (PIN مشفّر PBKDF2)'}</div>
-                <button class="btn btn-primary btn-sm" id="btn-add-user">+ User</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-add-user">+ ${state.lang === 'en' ? 'User' : 'مستخدم'}</button>
               </div>
               <div class="table-wrap"><table class="data-table">
-                <thead><tr><th>${state.lang === 'en' ? 'Name' : 'الاسم'}</th><th>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</th><th>${state.lang === 'en' ? 'Salary' : 'الراتب'}</th></tr></thead>
+                <thead><tr><th>${state.lang === 'en' ? 'Name' : 'الاسم'}</th><th>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</th><th>${state.lang === 'en' ? 'Salary' : 'الراتب'}</th><th>${state.lang === 'en' ? 'Action' : 'إجراء'}</th></tr></thead>
                 <tbody>
-                  ${users.map(u => `<tr><td><b>${esc(pick(u.nameAr, u.nameEn))}</b></td><td><span class="badge">${esc(u.role)}</span></td><td>${u.monthlySalary}</td></tr>`).join('')}
+                  ${users.map(u => `<tr>
+                    <td><b>${esc(pick(u.nameAr, u.nameEn))}</b></td>
+                    <td><span class="badge">${esc(u.role)}</span></td>
+                    <td>${u.monthlySalary}</td>
+                    <td style="display:flex;gap:4px">
+                      <button type="button" class="btn btn-sm" data-edit-user="${u.id}">${esc(t('edit'))}</button>
+                      ${u.id !== 1 ? `<button type="button" class="btn btn-danger btn-sm" data-del-user="${u.id}">${esc(t('delete'))}</button>` : ''}
+                    </td>
+                  </tr>`).join('')}
                 </tbody>
               </table></div>
             </div>
@@ -575,22 +613,45 @@
         } catch (e) { toast(e.message, 'error'); }
       };
 
-      document.getElementById('btn-add-user').onclick = () => {
-        openModal(state.lang === 'en' ? 'Add User' : 'إضافة مستخدم جديد', `
-          <div class="field"><label>Name</label><input id="nu-name" class="input" /></div>
+      const openUserEditor = (existing = null) => {
+        openModal(existing ? (state.lang === 'en' ? 'Edit User' : 'تعديل المستخدم') : (state.lang === 'en' ? 'Add User' : 'إضافة مستخدم جديد'), `
+          <div class="field"><label>${state.lang === 'en' ? 'Name *' : 'الاسم *'}</label><input id="nu-name" class="input" value="${esc(existing?.nameAr || '')}" /></div>
           <div class="grid-2">
-            <div class="field"><label>Role</label><select id="nu-role" class="select"><option value="cashier">cashier</option><option value="accountant">accountant</option><option value="admin">admin</option><option value="chef">chef</option></select></div>
-            <div class="field"><label>PIN</label><input id="nu-pin" class="input" type="password" placeholder="4 digits" /></div>
+            <div class="field"><label>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</label><select id="nu-role" class="select">
+              ${['cashier', 'accountant', 'admin', 'chef'].map(r => `<option value="${r}" ${existing?.role === r ? 'selected' : ''}>${r}</option>`).join('')}
+            </select></div>
+            <div class="field"><label>${existing ? (state.lang === 'en' ? 'New PIN (optional)' : 'رمز PIN جديد (اختياري)') : 'PIN *'}</label><input id="nu-pin" class="input" type="password" placeholder="4 digits" /></div>
           </div>
-          <div class="field"><label>Monthly Salary</label><input id="nu-sal" class="input" type="number" value="4000" /></div>
-          <button class="btn btn-primary" id="nu-save" style="width:100%">${esc(t('save'))}</button>`);
+          <div class="field"><label>${state.lang === 'en' ? 'Monthly Salary' : 'الراتب الشهري'}</label><input id="nu-sal" class="input" type="number" min="0" value="${existing ? existing.monthlySalary : 4000}" /></div>
+          <button type="button" class="btn btn-primary" id="nu-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
         document.getElementById('nu-save').onclick = async () => {
+          const name = document.getElementById('nu-name').value.trim();
+          const pin = document.getElementById('nu-pin').value.trim();
+          if (!name) return toast(state.lang === 'en' ? 'Enter name' : 'أدخل الاسم', 'error');
+          if (!existing && pin.length < 4) return toast(state.lang === 'en' ? 'PIN must be at least 4 digits' : 'رمز PIN يجب أن يكون 4 أرقام على الأقل', 'error');
           try {
-            await api('/api/users', { method: 'POST', body: { nameAr: document.getElementById('nu-name').value, nameEn: document.getElementById('nu-name').value, role: document.getElementById('nu-role').value, pin: document.getElementById('nu-pin').value, monthlySalary: Number(document.getElementById('nu-sal').value || 0) } });
+            const body = { nameAr: name, nameEn: name, role: document.getElementById('nu-role').value, pin, monthlySalary: Number(document.getElementById('nu-sal').value || 0) };
+            if (existing) await api(`/api/users/${existing.id}`, { method: 'PUT', body });
+            else await api('/api/users', { method: 'POST', body });
             closeModal(); toast('✓', 'success'); render();
           } catch (e) { toast(e.message, 'error'); }
         };
       };
+
+      document.getElementById('btn-add-user').onclick = () => openUserEditor(null);
+      body.querySelectorAll('[data-edit-user]').forEach(b => {
+        b.onclick = () => {
+          const u = users.find(x => x.id === Number(b.dataset.editUser));
+          if (u) openUserEditor(u);
+        };
+      });
+      body.querySelectorAll('[data-del-user]').forEach(b => {
+        b.onclick = async () => {
+          if (!window.confirm(state.lang === 'en' ? 'Delete this user?' : 'حذف هذا المستخدم؟')) return;
+          try { await api(`/api/users/${b.dataset.delUser}`, { method: 'DELETE' }); toast('✓', 'success'); render(); }
+          catch (e) { toast(e.message, 'error'); }
+        };
+      });
     }
   };
 })();

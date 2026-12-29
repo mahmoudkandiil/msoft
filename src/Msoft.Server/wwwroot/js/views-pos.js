@@ -120,9 +120,11 @@
           ${(method === 'wallet' || method === 'credit') ? `
             <div class="field">
               <label>${esc(t('selectCustomer'))}</label>
-              <select id="pay-customer-id" class="select">
-                ${state.customers.map(c => `<option value="${c.id}" ${state.posCustomerId === c.id ? 'selected' : ''}>${esc(c.name)} (${fmt(c.walletBalance)})</option>`).join('')}
-              </select>
+              ${state.customers.length === 0
+                ? `<div class="badge badge-danger" style="padding:8px 10px;display:block">${state.lang === 'en' ? 'No customers yet — add a customer first in Customers screen.' : 'لا يوجد عملاء بعد — أضف عميلاً أولاً من شاشة العملاء والمحافظ.'}</div>`
+                : `<select id="pay-customer-id" class="select">
+                    ${state.customers.map(c => `<option value="${c.id}" ${state.posCustomerId === c.id ? 'selected' : ''}>${esc(c.name)} (${fmt(c.walletBalance)})</option>`).join('')}
+                  </select>`}
             </div>` : ''}
         </div>
 
@@ -136,7 +138,7 @@
 
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
           <button type="button" class="btn" id="btn-pay-cancel">${esc(t('cancel'))}</button>
-          <button type="button" class="btn btn-success btn-lg" id="btn-pay-confirm">${esc(t('confirmPayBtn'))}</button>
+          <button type="button" class="btn btn-success btn-lg" id="btn-pay-confirm" ${(method === 'wallet' || method === 'credit') && state.customers.length === 0 ? 'disabled' : ''}>${esc(t('confirmPayBtn'))}</button>
         </div>`;
 
       openModal(existingOpenOrder ? `${t('settleNow')} — ${existingOpenOrder.tableCode || existingOpenOrder.orderNo}` : t('confirmPaymentTitle'), html);
@@ -149,6 +151,11 @@
           const inp = document.getElementById('pay-cash-in');
           if (inp) inp.value = Number(b.dataset.quickCash).toFixed(2);
         };
+      });
+      document.getElementById('pay-split-cash')?.addEventListener('input', (e) => {
+        const cashVal = Math.min(totals.total, Math.max(0, Number(e.target.value || 0)));
+        const cardInp = document.getElementById('pay-split-card');
+        if (cardInp) cardInp.value = Math.max(0, totals.total - cashVal).toFixed(2);
       });
       document.getElementById('btn-pay-cancel').onclick = closeModal;
 
@@ -270,6 +277,9 @@
 
   // ==================== VIEW: POS REGISTER ====================
   window.MsoftViews.pos = function (host) {
+    if (state.posCategoryId !== 'all' && !state.categories.some(c => String(c.id) === String(state.posCategoryId))) {
+      state.posCategoryId = 'all';
+    }
     const filteredItems = state.items.filter(it => {
       if (!it.isAvailable) return false;
       if (state.posCategoryId !== 'all' && it.categoryId !== Number(state.posCategoryId)) return false;
@@ -311,9 +321,9 @@
             ${filteredItems.length === 0 ? `
               <div class="card" style="grid-column:1 / -1;text-align:center;padding:34px 20px">
                 <div style="font-size:2rem;margin-bottom:8px">🍽️</div>
-                <div style="font-weight:800;font-size:1.05rem;margin-bottom:6px">${state.lang === 'en' ? 'No menu items added yet' : 'لا توجد أصناف مضافة في قائمتك بعد'}</div>
-                <div style="color:var(--text-muted);font-size:0.88rem;margin-bottom:14px">${state.lang === 'en' ? 'Your system started 100% clean. Add your first categories & items with or without photos.' : 'بدأ نظامك نظيفاً 100%. أضف تصنيفاتك ومنتجاتك الأولى (بصورة أو بدون صورة).'}</div>
-                <button type="button" class="btn btn-primary" id="btn-pos-goto-menu">➕ ${state.lang === 'en' ? 'Add Menu Items Now' : 'إضافة الأصناف والمنتجات الآن'}</button>
+                <div style="font-weight:800;font-size:1.05rem;margin-bottom:6px">${state.items.length === 0 ? (state.lang === 'en' ? 'No menu items added yet' : 'لا توجد أصناف مضافة في قائمتك بعد') : (state.lang === 'en' ? 'No items in this category / search' : 'لا توجد أصناف مطابقة في هذا التصنيف أو البحث')}</div>
+                <div style="color:var(--text-muted);font-size:0.88rem;margin-bottom:14px">${state.lang === 'en' ? 'Add categories & items with or without photos from Menu Catalog.' : 'أضف تصنيفاتك ومنتجاتك (بصورة أو بدون صورة) من شاشة قائمة الأصناف.'}</div>
+                <button type="button" class="btn btn-primary" id="btn-pos-goto-menu">➕ ${state.lang === 'en' ? 'Manage Categories & Items' : 'إدارة التصنيفات والأصناف'}</button>
               </div>` : filteredItems.map(it => {
               const cat = state.categories.find(c => c.id === it.categoryId);
               const prId = it.kitchenPrinterId || cat?.kitchenPrinterId;
@@ -393,7 +403,13 @@
         </aside>
       </div>`;
 
-    document.getElementById('pos-search-input').oninput = (e) => { state.posSearch = e.target.value; render(); };
+    document.getElementById('pos-search-input').oninput = (e) => {
+      const pos = e.target.selectionStart;
+      state.posSearch = e.target.value;
+      render();
+      const inp = document.getElementById('pos-search-input');
+      if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+    };
     document.getElementById('btn-pos-goto-menu')?.addEventListener('click', () => { state.view = 'menu'; render(); });
     document.getElementById('btn-pos-open-shift-top')?.addEventListener('click', openQuickShiftModal);
     document.getElementById('btn-cancel-append')?.addEventListener('click', () => { state.posActiveOpenOrderId = null; render(); });
@@ -448,45 +464,52 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">${esc(t('tablesTitle'))}</div>
-          <button class="btn btn-primary" id="btn-add-table">${esc(t('addTable'))}</button>
+          <div class="card-title">${esc(t('tablesTitle'))} (${state.tables.length})</div>
+          <button type="button" class="btn btn-primary" id="btn-add-table">${esc(t('addTable'))}</button>
         </div>
-        <div class="grid-3">
-          ${state.tables.map(tb => `
-            <div class="card" style="border:2px solid ${tb.status === 'occupied' ? 'var(--warning)' : 'var(--border)'}">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                <strong>${esc(pick(tb.nameAr, tb.nameEn))} (${esc(tb.code)})</strong>
-                <span class="badge ${tb.status === 'occupied' ? 'badge-warning' : 'badge-success'}">
-                  ${tb.status === 'occupied' ? esc(t('occupied')) : esc(t('available'))}
-                </span>
-              </div>
-              <div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px">${esc(t('seats'))}: ${tb.seats}</div>
-              ${tb.activeOrder ? `
-                <div style="background:var(--surface-alt);padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:0.85rem">
-                  <div><b>${esc(tb.activeOrder.orderNo)}</b></div>
-                  <div>${(tb.activeOrder.items || []).length} items | <b style="color:var(--primary)">${fmt(tb.activeOrder.totalAmount)}</b></div>
+        ${state.tables.length === 0 ? `
+          <div style="text-align:center;padding:32px;color:var(--text-muted)">
+            ${state.lang === 'en' ? 'No dining tables added yet — click "+ Add Table" to create tables.' : 'لا توجد طاولات مضافة بعد — اضغط «+ إضافة طاولة» لإضافة طاولات الصالة.'}
+          </div>
+        ` : `
+          <div class="grid-3">
+            ${state.tables.map(tb => `
+              <div class="card" style="border:2px solid ${tb.status === 'occupied' ? 'var(--warning)' : 'var(--border)'}">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                  <strong>${esc(pick(tb.nameAr, tb.nameEn))} (${esc(tb.code)})</strong>
+                  <span class="badge ${tb.status === 'occupied' ? 'badge-warning' : 'badge-success'}">
+                    ${tb.status === 'occupied' ? esc(t('occupied')) : esc(t('available'))}
+                  </span>
                 </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button class="btn btn-primary btn-sm" data-append-order="${tb.activeOrder.id}" data-table-id="${tb.id}">${esc(t('addItemsToTable'))}</button>
-                  <button class="btn btn-success btn-sm" data-settle-order="${tb.activeOrder.id}">${esc(t('settleNow'))}</button>
-                </div>` : `
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button class="btn btn-primary btn-sm" data-open-table="${tb.id}">${esc(t('openTableOrder'))}</button>
-                  <a class="btn btn-sm" href="?qr=${encodeURIComponent(tb.code)}" target="_blank">${esc(t('qrMenu'))}</a>
-                </div>`}
-            </div>`).join('')}
-        </div>
+                <div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px">${esc(t('seats'))}: ${tb.seats}</div>
+                ${tb.activeOrder ? `
+                  <div style="background:var(--surface-alt);padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:0.85rem">
+                    <div><b>${esc(tb.activeOrder.orderNo)}</b></div>
+                    <div>${(tb.activeOrder.items || []).length} items | <b style="color:var(--primary)">${fmt(tb.activeOrder.totalAmount)}</b></div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-primary btn-sm" data-append-order="${tb.activeOrder.id}" data-table-id="${tb.id}">${esc(t('addItemsToTable'))}</button>
+                    <button type="button" class="btn btn-success btn-sm" data-settle-order="${tb.activeOrder.id}">${esc(t('settleNow'))}</button>
+                  </div>` : `
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-primary btn-sm" data-open-table="${tb.id}">${esc(t('openTableOrder'))}</button>
+                    <a class="btn btn-sm" href="?qr=${encodeURIComponent(tb.code)}" target="_blank">${esc(t('qrMenu'))}</a>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-table="${tb.id}">${esc(t('delete'))}</button>
+                  </div>`}
+              </div>`).join('')}
+          </div>`}
       </div>`;
 
     document.getElementById('btn-add-table').onclick = () => {
       openModal(t('addTable'), `
-        <div class="field"><label>${state.lang === 'en' ? 'Table Name' : 'اسم الطاولة'}</label><input id="nt-name" class="input" placeholder="Table 7" /></div>
-        <div class="field"><label>Code (QR)</label><input id="nt-code" class="input" placeholder="T7" /></div>
-        <div class="field"><label>${esc(t('seats'))}</label><input id="nt-seats" class="input" type="number" value="4" /></div>
-        <button class="btn btn-primary" id="nt-save" style="width:100%">${esc(t('save'))}</button>`);
+        <div class="field"><label>${state.lang === 'en' ? 'Table Name' : 'اسم الطاولة'}</label><input id="nt-name" class="input" placeholder="طاولة ${state.tables.length + 1}" /></div>
+        <div class="field"><label>Code (QR)</label><input id="nt-code" class="input" placeholder="T${state.tables.length + 1}" /></div>
+        <div class="field"><label>${esc(t('seats'))}</label><input id="nt-seats" class="input" type="number" min="1" value="4" /></div>
+        <button type="button" class="btn btn-primary" id="nt-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
       document.getElementById('nt-save').onclick = async () => {
         try {
-          await api('/api/tables', { method: 'POST', body: { nameAr: document.getElementById('nt-name').value, nameEn: document.getElementById('nt-name').value, code: document.getElementById('nt-code').value, seats: Number(document.getElementById('nt-seats').value || 4) } });
+          await api('/api/tables', { method: 'POST', body: { nameAr: document.getElementById('nt-name').value.trim(), nameEn: document.getElementById('nt-name').value.trim(), code: document.getElementById('nt-code').value.trim(), seats: Number(document.getElementById('nt-seats').value || 4) } });
+          await refreshCoreData();
           closeModal(); toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
@@ -502,6 +525,13 @@
       b.onclick = () => {
         const tb = state.tables.find(x => x.activeOrder && x.activeOrder.id === Number(b.dataset.settleOrder));
         if (tb && tb.activeOrder) openPaymentModal(tb.activeOrder);
+      };
+    });
+    host.querySelectorAll('[data-del-table]').forEach(b => {
+      b.onclick = async () => {
+        if (!window.confirm(state.lang === 'en' ? 'Delete this table?' : 'هل تريد حذف هذه الطاولة؟')) return;
+        try { await api(`/api/tables/${b.dataset.delTable}`, { method: 'DELETE' }); await refreshCoreData(); toast('✓', 'success'); render(); }
+        catch (e) { toast(e.message, 'error'); }
       };
     });
   };

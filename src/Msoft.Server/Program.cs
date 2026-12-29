@@ -217,7 +217,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.3.1",
+        version = "1.3.2",
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
         databaseProvider = store.ActiveProvider,
@@ -701,40 +701,79 @@ app.MapPost("/api/kitchen-printers/assign", (AssignPrinterReq req) =>
     return Results.Ok(new { ok = true });
 });
 
-// ==================== MENU CATALOG & CSV EXPORT ====================
+// ==================== MENU CATALOG, CATEGORIES & CSV IMPORT/EXPORT ====================
 app.MapGet("/api/menu", () =>
-    Results.Ok(store.Read(s => new { categories = s.Categories.OrderBy(c => c.SortOrder).ToList(), items = s.MenuItems })));
+    Results.Ok(store.Read(s => new { categories = s.Categories.OrderBy(c => c.SortOrder).ThenBy(c => c.Id).ToList(), items = s.MenuItems })));
 
 app.MapPost("/api/menu/categories", (MenuCategory req) =>
 {
-    if (string.IsNullOrWhiteSpace(req.NameAr))
-        return Results.BadRequest(new { error = "اسم التصنيف مطلوب" });
+    var nameAr = (req.NameAr ?? "").Trim();
+    var nameEn = (req.NameEn ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(nameEn))
+        return Results.BadRequest(new { error = "اسم التصنيف مطلوب / Category name is required" });
+
     var cat = store.Write(s =>
     {
         req.Id = MsoftStore.NextId(s, "category");
-        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        req.NameAr = string.IsNullOrWhiteSpace(nameAr) ? nameEn : nameAr;
+        req.NameEn = string.IsNullOrWhiteSpace(nameEn) ? req.NameAr : nameEn;
+        if (string.IsNullOrWhiteSpace(req.Color)) req.Color = "#c2410c";
+        if (req.SortOrder <= 0) req.SortOrder = s.Categories.Count + 1;
+        if (req.KitchenPrinterId.HasValue && req.KitchenPrinterId.Value <= 0) req.KitchenPrinterId = null;
         s.Categories.Add(req);
         return req;
     });
     return Results.Ok(cat);
 });
 
+app.MapPut("/api/menu/categories/{id:int}", (int id, MenuCategory req) =>
+{
+    var nameAr = (req.NameAr ?? "").Trim();
+    var nameEn = (req.NameEn ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(nameEn))
+        return Results.BadRequest(new { error = "اسم التصنيف مطلوب / Category name is required" });
+
+    var updated = store.Write(s =>
+    {
+        var cat = s.Categories.FirstOrDefault(c => c.Id == id)
+            ?? throw new InvalidOperationException("التصنيف غير موجود / Category not found");
+        cat.NameAr = string.IsNullOrWhiteSpace(nameAr) ? nameEn : nameAr;
+        cat.NameEn = string.IsNullOrWhiteSpace(nameEn) ? cat.NameAr : nameEn;
+        if (!string.IsNullOrWhiteSpace(req.Color)) cat.Color = req.Color.Trim();
+        if (req.SortOrder > 0) cat.SortOrder = req.SortOrder;
+        cat.KitchenPrinterId = req.KitchenPrinterId.HasValue && req.KitchenPrinterId.Value > 0 ? req.KitchenPrinterId : null;
+        return cat;
+    });
+    return Results.Ok(updated);
+});
+
 app.MapDelete("/api/menu/categories/{id:int}", (int id) =>
 {
-    store.Write(s => s.Categories.RemoveAll(c => c.Id == id));
+    store.Write(s =>
+    {
+        s.Categories.RemoveAll(c => c.Id == id);
+        // Cleanly unassign items that referenced the deleted category instead of leaving stale IDs
+        foreach (var item in s.MenuItems.Where(m => m.CategoryId == id))
+            item.CategoryId = 0;
+    });
     return Results.Ok(new { ok = true });
 });
 
 app.MapPost("/api/menu/items", (MenuItem req) =>
 {
-    if (string.IsNullOrWhiteSpace(req.NameAr))
-        return Results.BadRequest(new { error = "اسم الصنف مطلوب" });
+    var nameAr = (req.NameAr ?? "").Trim();
+    var nameEn = (req.NameEn ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(nameEn))
+        return Results.BadRequest(new { error = "اسم الصنف مطلوب / Item name is required" });
+
     var item = store.Write(s =>
     {
         req.Id = MsoftStore.NextId(s, "item");
-        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        req.NameAr = string.IsNullOrWhiteSpace(nameAr) ? nameEn : nameAr;
+        req.NameEn = string.IsNullOrWhiteSpace(nameEn) ? req.NameAr : nameEn;
         if (string.IsNullOrWhiteSpace(req.Sku)) req.Sku = $"SKU-{req.Id:D4}";
         req.Price = AccountingService.Round2(Math.Max(0m, req.Price));
+        if (req.KitchenPrinterId.HasValue && req.KitchenPrinterId.Value <= 0) req.KitchenPrinterId = null;
         s.MenuItems.Add(req);
         return req;
     });
@@ -747,13 +786,16 @@ app.MapPut("/api/menu/items/{id:int}", (int id, MenuItem req) =>
     {
         var item = s.MenuItems.FirstOrDefault(m => m.Id == id)
             ?? throw new InvalidOperationException("الصنف غير موجود");
-        item.CategoryId = req.CategoryId > 0 ? req.CategoryId : item.CategoryId;
-        if (!string.IsNullOrWhiteSpace(req.NameAr)) item.NameAr = req.NameAr;
-        if (!string.IsNullOrWhiteSpace(req.NameEn)) item.NameEn = req.NameEn;
-        if (!string.IsNullOrWhiteSpace(req.Sku)) item.Sku = req.Sku;
+        var nameAr = (req.NameAr ?? "").Trim();
+        var nameEn = (req.NameEn ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(nameAr)) item.NameAr = nameAr;
+        if (!string.IsNullOrWhiteSpace(nameEn)) item.NameEn = nameEn;
+        else if (!string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(item.NameEn)) item.NameEn = nameAr;
+        item.CategoryId = req.CategoryId >= 0 ? req.CategoryId : item.CategoryId;
+        if (!string.IsNullOrWhiteSpace(req.Sku)) item.Sku = req.Sku.Trim();
         item.Price = AccountingService.Round2(Math.Max(0m, req.Price));
         item.IsAvailable = req.IsAvailable;
-        item.KitchenPrinterId = req.KitchenPrinterId;
+        item.KitchenPrinterId = req.KitchenPrinterId.HasValue && req.KitchenPrinterId.Value > 0 ? req.KitchenPrinterId : null;
         if (req.ImageDataUrl is not null) item.ImageDataUrl = req.ImageDataUrl;
         return item;
     });
@@ -764,6 +806,127 @@ app.MapDelete("/api/menu/items/{id:int}", (int id) =>
 {
     store.Write(s => s.MenuItems.RemoveAll(m => m.Id == id));
     return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/menu/import-csv", async (HttpContext ctx) =>
+{
+    using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
+    var csvText = await reader.ReadToEndAsync();
+    if (string.IsNullOrWhiteSpace(csvText))
+        return Results.BadRequest(new { error = "ملف CSV فارغ / Empty CSV file" });
+
+    var result = store.Write(s =>
+    {
+        static List<string> ParseCsvLine(string line)
+        {
+            var cols = new List<string>();
+            var sb = new StringBuilder();
+            bool inQuotes = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char ch = line[i];
+                if (ch == '"')
+                {
+                    if (inQuotes && i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                    else inQuotes = !inQuotes;
+                }
+                else if (ch == ',' && !inQuotes)
+                {
+                    cols.Add(sb.ToString().Trim());
+                    sb.Clear();
+                }
+                else sb.Append(ch);
+            }
+            cols.Add(sb.ToString().Trim());
+            return cols;
+        }
+
+        var lines = csvText.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        int imported = 0, categoriesCreated = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].Trim().TrimStart('\uFEFF');
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            var cols = ParseCsvLine(line);
+            if (i == 0 && cols.Any(c => c.Equals("SKU", StringComparison.OrdinalIgnoreCase) || c.Equals("NameAr", StringComparison.OrdinalIgnoreCase) || c.Contains("الاسم")))
+                continue;
+
+            string sku = "", nameAr = "", nameEn = "", catName = "";
+            decimal price = 0m;
+            bool avail = true;
+
+            if (cols.Count >= 5)
+            {
+                sku = cols[0];
+                nameAr = cols[1];
+                nameEn = cols[2];
+                catName = cols[3];
+                decimal.TryParse(cols[4], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out price);
+                if (cols.Count >= 6 && bool.TryParse(cols[5], out var av)) avail = av;
+            }
+            else if (cols.Count >= 3)
+            {
+                nameAr = cols[0];
+                catName = cols[1];
+                decimal.TryParse(cols[2], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out price);
+            }
+            else continue;
+
+            if (string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(nameEn)) continue;
+            if (string.IsNullOrWhiteSpace(nameAr)) nameAr = nameEn;
+            if (string.IsNullOrWhiteSpace(nameEn)) nameEn = nameAr;
+
+            int catId = 0;
+            if (!string.IsNullOrWhiteSpace(catName))
+            {
+                var cat = s.Categories.FirstOrDefault(c => c.NameAr.Equals(catName, StringComparison.OrdinalIgnoreCase) || c.NameEn.Equals(catName, StringComparison.OrdinalIgnoreCase));
+                if (cat is null)
+                {
+                    cat = new MenuCategory
+                    {
+                        Id = MsoftStore.NextId(s, "category"),
+                        NameAr = catName,
+                        NameEn = catName,
+                        SortOrder = s.Categories.Count + 1,
+                        Color = "#c2410c"
+                    };
+                    s.Categories.Add(cat);
+                    categoriesCreated++;
+                }
+                catId = cat.Id;
+            }
+
+            var existing = !string.IsNullOrWhiteSpace(sku)
+                ? s.MenuItems.FirstOrDefault(m => m.Sku.Equals(sku, StringComparison.OrdinalIgnoreCase))
+                : s.MenuItems.FirstOrDefault(m => m.NameAr.Equals(nameAr, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is not null)
+            {
+                existing.NameAr = nameAr;
+                existing.NameEn = nameEn;
+                if (catId > 0) existing.CategoryId = catId;
+                existing.Price = AccountingService.Round2(Math.Max(0m, price));
+                existing.IsAvailable = avail;
+            }
+            else
+            {
+                var id = MsoftStore.NextId(s, "item");
+                s.MenuItems.Add(new MenuItem
+                {
+                    Id = id,
+                    CategoryId = catId,
+                    Sku = string.IsNullOrWhiteSpace(sku) ? $"SKU-{id:D4}" : sku,
+                    NameAr = nameAr,
+                    NameEn = nameEn,
+                    Price = AccountingService.Round2(Math.Max(0m, price)),
+                    IsAvailable = avail
+                });
+            }
+            imported++;
+        }
+        return new { ok = true, imported, categoriesCreated };
+    });
+    return Results.Ok(result);
 });
 
 app.MapGet("/api/menu/export-csv", () =>
@@ -974,16 +1137,50 @@ app.MapGet("/api/inventory", () => Results.Ok(store.Read(s => new { items = s.In
 
 app.MapPost("/api/inventory", (InventoryItem req) =>
 {
-    if (string.IsNullOrWhiteSpace(req.NameAr)) return Results.BadRequest(new { error = "اسم المادة مطلوب" });
+    var nameAr = (req.NameAr ?? "").Trim();
+    var nameEn = (req.NameEn ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(nameEn))
+        return Results.BadRequest(new { error = "اسم المادة مطلوب / Ingredient name is required" });
     var item = store.Write(s =>
     {
         req.Id = MsoftStore.NextId(s, "inventory");
+        req.NameAr = string.IsNullOrWhiteSpace(nameAr) ? nameEn : nameAr;
+        req.NameEn = string.IsNullOrWhiteSpace(nameEn) ? req.NameAr : nameEn;
         if (string.IsNullOrWhiteSpace(req.Sku)) req.Sku = $"INV-{req.Id:D4}";
-        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        if (string.IsNullOrWhiteSpace(req.Unit)) req.Unit = "kg";
+        req.Quantity = AccountingService.Round2(Math.Max(0m, req.Quantity));
+        req.AvgCost = AccountingService.Round2(Math.Max(0m, req.AvgCost));
         s.Inventory.Add(req);
         return req;
     });
     return Results.Ok(item);
+});
+
+app.MapPut("/api/inventory/{id:int}", (int id, InventoryItem req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var inv = s.Inventory.FirstOrDefault(i => i.Id == id)
+            ?? throw new InvalidOperationException("مادة المخزون غير موجودة");
+        if (!string.IsNullOrWhiteSpace(req.NameAr)) inv.NameAr = req.NameAr.Trim();
+        if (!string.IsNullOrWhiteSpace(req.NameEn)) inv.NameEn = req.NameEn.Trim();
+        if (!string.IsNullOrWhiteSpace(req.Unit)) inv.Unit = req.Unit.Trim();
+        inv.Quantity = AccountingService.Round2(Math.Max(0m, req.Quantity));
+        inv.AvgCost = AccountingService.Round2(Math.Max(0m, req.AvgCost));
+        inv.ReorderLevel = AccountingService.Round2(Math.Max(0m, req.ReorderLevel));
+        return inv;
+    });
+    return Results.Ok(updated);
+});
+
+app.MapDelete("/api/inventory/{id:int}", (int id) =>
+{
+    store.Write(s =>
+    {
+        s.Inventory.RemoveAll(i => i.Id == id);
+        s.Recipes.RemoveAll(r => r.InventoryItemId == id);
+    });
+    return Results.Ok(new { ok = true });
 });
 
 app.MapPost("/api/inventory/waste", (HttpContext ctx, WasteReq req) =>
@@ -1021,14 +1218,26 @@ app.MapGet("/api/suppliers", () => Results.Ok(store.Read(s => s.Suppliers)));
 
 app.MapPost("/api/suppliers", (Supplier req) =>
 {
+    var nameAr = (req.NameAr ?? "").Trim();
+    var nameEn = (req.NameEn ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(nameEn))
+        return Results.BadRequest(new { error = "اسم المورد مطلوب / Supplier name is required" });
     var sup = store.Write(s =>
     {
         req.Id = MsoftStore.NextId(s, "supplier");
-        if (string.IsNullOrWhiteSpace(req.NameEn)) req.NameEn = req.NameAr;
+        req.NameAr = string.IsNullOrWhiteSpace(nameAr) ? nameEn : nameAr;
+        req.NameEn = string.IsNullOrWhiteSpace(nameEn) ? req.NameAr : nameEn;
+        req.Phone = (req.Phone ?? "").Trim();
         s.Suppliers.Add(req);
         return req;
     });
     return Results.Ok(sup);
+});
+
+app.MapDelete("/api/suppliers/{id:int}", (int id) =>
+{
+    store.Write(s => s.Suppliers.RemoveAll(x => x.Id == id));
+    return Results.Ok(new { ok = true });
 });
 
 app.MapGet("/api/purchases", () => Results.Ok(store.Read(s => s.Purchases.OrderByDescending(p => p.Id).ToList())));
@@ -1535,7 +1744,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.1 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.3.2 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
