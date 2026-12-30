@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Msoft.Core</RootNamespace>
     <AssemblyName>Msoft.Core</AssemblyName>
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
     <Product>msoft</Product>
     <Company>msoft</Company>
     <EnableSqlServer Condition="'$(EnableSqlServer)' == ''">false</EnableSqlServer>

@@ -383,8 +383,8 @@ try
         "Trial Balance & Balance Sheet remain 100% balanced after Credit Settlement, Stocktake, Daily Close & Car Orders");
 
     var dbHealthJson = System.Text.Json.JsonSerializer.Serialize(store.VerifyDatabaseIntegrity());
-    Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":3") && dbHealthJson.Contains("\"sqlServerSchemaV3Ready\":true"),
-        "Database integrity audit reports ok=true and Schema v3 compliant");
+    Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":4") && dbHealthJson.Contains("\"sqlServerSchemaV4Ready\":true"),
+        "Database integrity audit reports ok=true and Schema v4 compliant");
 
     // 17. v1.5.0: Schema v3 tables, Local PC Backup Folder (Instant + Daily Close + Restore), DB Repair & Audited Bug Fixes
     Assert(schemaSql.Contains("dbo.Categories") && schemaSql.Contains("dbo.Customers") && schemaSql.Contains("dbo.CreditPayments")
@@ -582,6 +582,116 @@ try
     var bsFinalV160 = store.Read(AccountingService.GetBalanceSheet);
     Assert(tbFinalV160.IsBalanced && bsFinalV160.IsBalanced,
         "Trial Balance & Balance Sheet remain 100% balanced across all v1.6.0 tests");
+
+    // 21. v1.7.0: Employees, Departments RBAC, 1-8 Digit Flexible Passwords, Attendance, Delivery Drivers & Individual/Company Customers
+    AuthService.ValidatePinOrThrow("1");        // 1-digit PIN allowed!
+    AuthService.ValidatePinOrThrow("12345678"); // 8-digit PIN allowed!
+    bool rejected9Digits = false;
+    try { AuthService.ValidatePinOrThrow("123456789"); } catch (InvalidOperationException) { rejected9Digits = true; }
+    bool rejectedNonDigit = false;
+    try { AuthService.ValidatePinOrThrow("12ab"); } catch (InvalidOperationException) { rejectedNonDigit = true; }
+    Assert(rejected9Digits && rejectedNonDigit, "Flexible numeric password accepts 1 to 8 digits and rejects >8 digits or non-digits");
+
+    var oneDigitHash = AuthService.HashPin("7");
+    Assert(AuthService.VerifyPin("7", oneDigitHash) && !AuthService.VerifyPin("8", oneDigitHash),
+        "1-digit PBKDF2-SHA256 password hashes & verifies accurately");
+
+    Assert(AuthService.Departments.Length == 6
+        && AuthService.GetDepartment("management").Role == "admin"
+        && AuthService.GetDepartment("sales").Role == "cashier"
+        && AuthService.GetDepartment("kitchen").DefaultView == "kds"
+        && AuthService.GetDepartment("prep").AllowedViews.Contains("inventory")
+        && AuthService.GetDepartment("accounting").Role == "accountant"
+        && AuthService.GetDepartment("driver").Role == "driver",
+        "All 6 departments (management, sales, kitchen, prep, accounting, driver) map to exact RBAC roles & views");
+
+    // Add a Delivery Driver employee & a Company Customer, then place a Delivery order
+    var driverEmp = store.Write(s =>
+    {
+        var drv = new User
+        {
+            Id = MsoftStore.NextId(s, "user"),
+            NameAr = "خالد السائق",
+            NameEn = "Khaled Driver",
+            Department = "driver",
+            Role = AuthService.RoleForDepartment("driver"),
+            PinHash = AuthService.HashPin("5"),
+            Phone = "0559988776",
+            MonthlySalary = 3200m,
+            IsActive = true
+        };
+        s.Users.Add(drv);
+        return drv;
+    }, triggerAutoBackup: false);
+    Assert(driverEmp.Id > 1 && driverEmp.Department == "driver" && driverEmp.Role == "driver",
+        "Driver employee created with sequential ID, driver department, and 1-digit password");
+
+    var companyCust = store.Write(s =>
+    {
+        var c = new Customer
+        {
+            Id = MsoftStore.NextId(s, "customer"),
+            CustomerType = "company",
+            Name = "مكتب الرواد",
+            CompanyName = "شركة الرواد للأغذية المحدودة",
+            Phone = "0112233445",
+            Address = "الرياض - طريق الملك فهد - برج 4",
+            TaxNumber = "310987654300003",
+            CrNumber = "1010998877"
+        };
+        s.Customers.Add(c);
+        return c;
+    }, triggerAutoBackup: false);
+
+    var delCompanyOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "delivery",
+        CustomerId = companyCust.Id,
+        DriverId = driverEmp.Id,
+        PayNow = true,
+        PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 2 } }
+    }, cashierId: 1), triggerAutoBackup: false);
+    Assert(delCompanyOrder.Order.DriverId == driverEmp.Id
+        && delCompanyOrder.Order.DriverName == "خالد السائق"
+        && delCompanyOrder.Order.CustomerType == "company"
+        && delCompanyOrder.Order.IsB2bInvoice
+        && delCompanyOrder.Order.BuyerCompanyName == "شركة الرواد للأغذية المحدودة"
+        && delCompanyOrder.Order.BuyerVatNumber == "310987654300003"
+        && delCompanyOrder.Order.BuyerCrNumber == "1010998877"
+        && delCompanyOrder.Order.CustomerAddress.Contains("الملك فهد"),
+        "Delivery order binds assigned Driver + Company commercial details (CompanyName, VAT, CR, Address) automatically");
+
+    // Attendance Check-In & Check-Out
+    var attRec = store.Write(s =>
+    {
+        var rec = new AttendanceRecord
+        {
+            Id = MsoftStore.NextId(s, "attendance"),
+            EmployeeId = driverEmp.Id,
+            EmployeeNameAr = driverEmp.NameAr,
+            Department = driverEmp.Department,
+            WorkDate = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+            CheckInAt = DateTime.UtcNow.AddHours(-4).ToString("O"),
+            CheckOutAt = DateTime.UtcNow.ToString("O"),
+            WorkedHours = 4.00m,
+            Status = "checked_out"
+        };
+        s.AttendanceRecords.Add(rec);
+        return rec;
+    }, triggerAutoBackup: false);
+    Assert(attRec.WorkedHours == 4.00m && store.Read(s => s.AttendanceRecords.Count == 1),
+        "Employee Attendance record tracks check-in, check-out, and worked hours cleanly");
+
+    Assert(schemaSql.Contains("dbo.Employees") && schemaSql.Contains("dbo.AttendanceRecords")
+        && schemaSql.Contains("CustomerType") && schemaSql.Contains("DriverId") && schemaSql.Contains("BuyerCrNumber")
+        && store.Read(s => s.SchemaVersion == 4),
+        "SQL Server Schema v4 includes dbo.Employees, dbo.AttendanceRecords, Company Customer & Delivery Driver columns");
+
+    var tbFinalV170 = store.Read(AccountingService.GetTrialBalance);
+    var bsFinalV170 = store.Read(AccountingService.GetBalanceSheet);
+    Assert(tbFinalV170.IsBalanced && bsFinalV170.IsBalanced,
+        "Trial Balance & Balance Sheet remain 100% balanced across all v1.7.0 tests");
 
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;

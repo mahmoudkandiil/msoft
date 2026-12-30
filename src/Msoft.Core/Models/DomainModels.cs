@@ -129,12 +129,30 @@ public sealed class AppSettings
     public string ThemeAccent { get; set; } = "emerald"; // emerald | blue | navy | teal | purple | crimson | amber | slate
 }
 
+/// <summary>Employee attendance (check-in / check-out) log entry (Schema v4).</summary>
+public sealed class AttendanceRecord
+{
+    public int Id { get; set; }
+    public int EmployeeId { get; set; }
+    public string EmployeeNameAr { get; set; } = "";
+    public string Department { get; set; } = "";
+    public string WorkDate { get; set; } = "";
+    public string CheckInAt { get; set; } = "";
+    public string? CheckOutAt { get; set; }
+    public decimal WorkedHours { get; set; }
+    /// <summary>checked_in | checked_out</summary>
+    public string Status { get; set; } = "checked_in";
+    public string Notes { get; set; } = "";
+}
+
 public sealed class User
 {
     public int Id { get; set; }
     public string NameAr { get; set; } = "";
     public string NameEn { get; set; } = "";
-    public string Role { get; set; } = "cashier"; // admin | accountant | cashier | chef | waiter
+    public string Role { get; set; } = "cashier"; // admin | accountant | cashier | chef | waiter | driver
+    /// <summary>management | sales | kitchen | prep | accounting | driver — drives permissions.</summary>
+    public string Department { get; set; } = "";
     public string PinHash { get; set; } = "";
     public string Phone { get; set; } = "";
     public decimal MonthlySalary { get; set; }
@@ -247,6 +265,10 @@ public sealed class Order
     public string CustomerName { get; set; } = "";
     public string CustomerPhone { get; set; } = "";
     public string CustomerAddress { get; set; } = "";
+    public string CustomerType { get; set; } = "individual"; // individual | company
+    public int? DriverId { get; set; }
+    public string DriverName { get; set; } = "";
+    public string DriverPhone { get; set; } = "";
     public string DeliveryProvider { get; set; } = "";
 
     public string Status { get; set; } = "paid"; // open | paid | refunded | void
@@ -278,6 +300,7 @@ public sealed class Order
     public bool IsB2bInvoice { get; set; }
     public string BuyerCompanyName { get; set; } = "";
     public string BuyerVatNumber { get; set; } = "";
+    public string BuyerCrNumber { get; set; } = "";
     public string ZatcaPhase1QrTlv { get; set; } = "";
 
     // Country Legal Invoicing Snapshot (immutable per invoice)
@@ -429,9 +452,13 @@ public sealed class Expense
 public sealed class Customer
 {
     public int Id { get; set; }
+    public string CustomerType { get; set; } = "individual"; // individual | company
     public string Name { get; set; } = "";
     public string Phone { get; set; } = "";
     public string Address { get; set; } = "";
+    public string CompanyName { get; set; } = "";
+    public string TaxNumber { get; set; } = "";
+    public string CrNumber { get; set; } = "";
     public decimal WalletBalance { get; set; }
     public decimal CreditBalance { get; set; }
     public int OrdersCount { get; set; }
@@ -588,10 +615,11 @@ public sealed class BackupLogEntry
 
 public sealed class DataSnapshot
 {
-    public int SchemaVersion { get; set; } = 3;
+    public int SchemaVersion { get; set; } = 4;
     public AppSettings Settings { get; set; } = new();
     public List<CountryTaxProfile> Countries { get; set; } = new();
     public List<User> Users { get; set; } = new();
+    public List<AttendanceRecord> AttendanceRecords { get; set; } = new();
     public List<AuthSession> Sessions { get; set; } = new();
     public List<Account> Accounts { get; set; } = new();
     public List<JournalEntry> JournalEntries { get; set; } = new();

@@ -792,29 +792,93 @@
     };
   };
 
-  // ==================== CUSTOMERS & WALLETS ====================
+  // ==================== CUSTOMERS (INDIVIDUAL & COMPANY) & WALLETS ====================
   window.MsoftViews.customers = async function (host) {
     const customers = await api('/api/customers');
     state.customers = customers;
+    const taxIdLbl = pick(state.settings?.taxIdLabelAr || 'الرقم الضريبي', state.settings?.taxIdLabelEn || 'Tax ID');
+    const regLbl = pick(state.settings?.registryLabelAr || 'السجل التجاري', state.settings?.registryLabelEn || 'Commercial Reg.');
+
+    const openCustomerModal = (existing = null) => {
+      let ctype = existing?.customerType === 'company' ? 'company' : 'individual';
+      const paintCustModal = () => {
+        openModal(existing ? bi('تعديل بيانات العميل', 'Edit Customer') : bi('إضافة عميل جديد (فرد أو شركة)', 'Add Customer (Individual or Company)'), `
+          <div style="display:flex;gap:8px;margin-bottom:12px">
+            <button type="button" class="btn btn-sm ${ctype === 'individual' ? 'btn-primary' : ''}" id="cm-type-ind" style="flex:1">👤 ${bi('عميل فرد', 'Individual')}</button>
+            <button type="button" class="btn btn-sm ${ctype === 'company' ? 'btn-primary' : ''}" id="cm-type-com" style="flex:1">🏢 ${bi('شركة / مؤسسة', 'Company / B2B')}</button>
+          </div>
+          ${ctype === 'company' ? `
+            <div class="field"><label>${bi('اسم الشركة / المؤسسة *', 'Company Name *')}</label><input id="cu-company" class="input" value="${esc(existing?.companyName || existing?.name || '')}" /></div>
+            <div class="grid-2">
+              <div class="field"><label>${esc(taxIdLbl)}</label><input id="cu-tax" class="input" dir="ltr" value="${esc(existing?.taxNumber || '')}" /></div>
+              <div class="field"><label>${esc(regLbl)}</label><input id="cu-cr" class="input" dir="ltr" value="${esc(existing?.crNumber || '')}" /></div>
+            </div>
+            <div class="field"><label>${bi('اسم الشخص المسؤول (اختياري)', 'Contact Person (Optional)')}</label><input id="cu-name" class="input" value="${esc(existing?.name || '')}" /></div>
+          ` : `
+            <div class="field"><label>${bi('اسم العميل *', 'Customer Name *')}</label><input id="cu-name" class="input" value="${esc(existing?.name || '')}" /></div>
+          `}
+          <div class="grid-2">
+            <div class="field"><label>${bi('رقم الهاتف / الجوال *', 'Phone Number *')}</label><input id="cu-phone" class="input" dir="ltr" value="${esc(existing?.phone || '')}" /></div>
+            <div class="field"><label>${bi(ctype === 'company' ? 'العنوان التجاري' : 'عنوان العميل', ctype === 'company' ? 'Commercial Address' : 'Customer Address')}</label><input id="cu-addr" class="input" value="${esc(existing?.address || '')}" /></div>
+          </div>
+          <button type="button" class="btn btn-primary" id="cu-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
+
+        document.getElementById('cm-type-ind').onclick = () => { ctype = 'individual'; paintCustModal(); };
+        document.getElementById('cm-type-com').onclick = () => { ctype = 'company'; paintCustModal(); };
+        document.getElementById('cu-save').onclick = async () => {
+          const companyName = (document.getElementById('cu-company')?.value || '').trim();
+          const name = (document.getElementById('cu-name')?.value || '').trim() || companyName;
+          const phone = (document.getElementById('cu-phone')?.value || '').trim();
+          const address = (document.getElementById('cu-addr')?.value || '').trim();
+          const taxNumber = (document.getElementById('cu-tax')?.value || '').trim();
+          const crNumber = (document.getElementById('cu-cr')?.value || '').trim();
+          if (ctype === 'company' && !companyName) return toast(bi('أدخل اسم الشركة', 'Enter company name'), 'error');
+          if (ctype === 'individual' && !name) return toast(bi('أدخل اسم العميل', 'Enter customer name'), 'error');
+          try {
+            const payload = { customerType: ctype, name, companyName, phone, address, taxNumber, crNumber };
+            if (existing) await api(`/api/customers/${existing.id}`, { method: 'PUT', body: payload });
+            else await api('/api/customers', { method: 'POST', body: payload });
+            await refreshCoreData();
+            closeModal(); toast('✓', 'success'); render();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      };
+      paintCustModal();
+    };
+
     host.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">👥 ${bi('العملاء والمحافظ المسبقة والآجل', 'Customers, Prepaid Wallets & Credit')} (${customers.length})</div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-add-cust">+ ${bi('عميل جديد', 'New Customer')}</button>
+          <div class="card-title">👥 ${bi('العملاء (أفراد وشركات) والمحافظ والآجل', 'Customers (Individuals & Companies), Wallets & Credit')} (${customers.length})</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-cust">+ ${bi('عميل / شركة جديدة', 'New Customer / Company')}</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>${bi('العميل', 'Customer')}</th><th>${bi('الجوال', 'Phone')}</th><th>${bi('المحفظة', 'Wallet')}</th><th>${bi('الآجل', 'Credit')}</th><th>${bi('إجمالي المشتريات', 'Total Spent')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
+            <thead><tr><th>${bi('النوع', 'Type')}</th><th>${bi('العميل / الشركة', 'Customer / Company')}</th><th>${bi('الجوال والعنوان', 'Phone & Address')}</th><th>${bi('البيانات التجارية', 'Commercial Info')}</th><th>${bi('المحفظة / الآجل', 'Wallet / Credit')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
             <tbody>
-              ${customers.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا يوجد عملاء مسجلون بعد — اضغط «+ عميل جديد»', 'No customers yet — click "+ New Customer"')}</td></tr>` : customers.map(c => `
+              ${customers.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا يوجد عملاء مسجلون بعد — اضغط «+ عميل / شركة جديدة»', 'No customers yet — click "+ New Customer / Company"')}</td></tr>` : customers.map(c => `
                 <tr>
-                  <td><b>${esc(c.name)}</b></td>
-                  <td>${esc(c.phone)}</td>
-                  <td><b style="color:var(--success)">${fmt(c.walletBalance)}</b></td>
-                  <td><b style="color:${Number(c.creditBalance || 0) > 0 ? 'var(--danger)' : 'inherit'}">${fmt(c.creditBalance)}</b></td>
-                  <td>${fmt(c.totalSpent)}</td>
+                  <td><span class="badge ${c.customerType === 'company' ? 'badge-primary' : 'badge-accent'}">${c.customerType === 'company' ? bi('🏢 شركة', '🏢 Company') : bi('👤 فرد', '👤 Individual')}</span></td>
+                  <td>
+                    <b>${esc(c.customerType === 'company' ? (c.companyName || c.name) : c.name)}</b>
+                    ${c.customerType === 'company' && c.name && c.name !== c.companyName ? `<div style="font-size:0.78rem;color:var(--text-muted)">${esc(c.name)}</div>` : ''}
+                  </td>
+                  <td>
+                    <div dir="ltr" style="text-align:start">${esc(c.phone || '—')}</div>
+                    ${c.address ? `<div style="font-size:0.78rem;color:var(--text-muted)">📍 ${esc(c.address)}</div>` : ''}
+                  </td>
+                  <td style="font-size:0.8rem">
+                    ${c.customerType === 'company'
+                      ? `${c.taxNumber ? `<div>${esc(taxIdLbl)}: <b dir="ltr">${esc(c.taxNumber)}</b></div>` : ''}${c.crNumber ? `<div>${esc(regLbl)}: <b dir="ltr">${esc(c.crNumber)}</b></div>` : ''}${!c.taxNumber && !c.crNumber ? '—' : ''}`
+                      : '—'}
+                  </td>
+                  <td>
+                    <div><span style="color:var(--success);font-weight:700">${bi('محفظة', 'Wallet')}: ${fmt(c.walletBalance)}</span></div>
+                    ${Number(c.creditBalance || 0) > 0.009 ? `<div><span style="color:var(--danger);font-weight:700">${bi('آجل', 'Credit')}: ${fmt(c.creditBalance)}</span></div>` : ''}
+                  </td>
                   <td style="display:flex;gap:6px;flex-wrap:wrap">
-                    <button type="button" class="btn btn-sm btn-primary" data-topup="${c.id}">+ ${bi('شحن محفظة 100', 'Top-up 100')}</button>
+                    <button type="button" class="btn btn-sm" data-edit-cust="${c.id}">${esc(t('edit'))}</button>
+                    <button type="button" class="btn btn-sm btn-primary" data-topup="${c.id}">+ ${bi('شحن 100', 'Top-up 100')}</button>
                     ${Number(c.creditBalance || 0) > 0.009 ? `<button type="button" class="btn btn-sm btn-success" data-settle-cust-cr="${c.id}">💳 ${bi('سداد الآجل', 'Settle Credit')}</button>` : ''}
                   </td>
                 </tr>`).join('')}
@@ -823,22 +887,13 @@
         </div>
       </div>`;
 
-    document.getElementById('btn-add-cust').onclick = () => {
-      openModal(bi('إضافة عميل جديد', 'Add Customer'), `
-        <div class="field"><label>${bi('اسم العميل *', 'Name *')}</label><input id="cu-name" class="input" /></div>
-        <div class="field"><label>${bi('الجوال', 'Phone')}</label><input id="cu-phone" class="input" /></div>
-        <button type="button" class="btn btn-primary" id="cu-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
-      document.getElementById('cu-save').onclick = async () => {
-        const name = document.getElementById('cu-name').value.trim();
-        if (!name) return toast(bi('أدخل اسم العميل', 'Enter customer name'), 'error');
-        try {
-          await api('/api/customers', { method: 'POST', body: { name, phone: document.getElementById('cu-phone').value.trim() } });
-          await refreshCoreData();
-          closeModal(); toast('✓', 'success'); render();
-        } catch (e) { toast(e.message, 'error'); }
+    document.getElementById('btn-add-cust').onclick = () => openCustomerModal(null);
+    host.querySelectorAll('[data-edit-cust]').forEach(b => {
+      b.onclick = () => {
+        const c = customers.find(x => x.id === Number(b.dataset.editCust));
+        if (c) openCustomerModal(c);
       };
-    };
-
+    });
     host.querySelectorAll('[data-topup]').forEach(b => {
       b.onclick = async () => {
         try {
@@ -956,42 +1011,320 @@
     };
   };
 
-  // ==================== HR PAYROLL & FEEDBACK ====================
-  window.MsoftViews.hr = async function (host) {
-    const [runs, feedback] = await Promise.all([api('/api/hr/payroll-runs').catch(() => []), api('/api/feedback')]);
+  // ==================== EMPLOYEES, DEPARTMENTS RBAC, ATTENDANCE & PAYROLL ====================
+  let empTab = 'staff'; // staff | attendance | payroll
+  let empDeptFilter = 'all';
+  window.MsoftViews.employees = async function (host) {
+    const isAdmin = state.user?.role === 'admin' || state.user?.department === 'management';
+    const [employees, departments, attData, runs, feedback] = await Promise.all([
+      api('/api/employees').catch(() => []),
+      api('/api/departments').catch(() => state.departments || []),
+      api('/api/attendance').catch(() => ({ records: [], activeCount: 0, todayCount: 0, totalHours: 0 })),
+      api('/api/hr/payroll-runs').catch(() => []),
+      api('/api/feedback').catch(() => [])
+    ]);
+    state.departments = departments;
+
+    const deptLabel = (code) => {
+      const d = departments.find(x => x.code === code);
+      return d ? pick(d.nameAr, d.nameEn) : code;
+    };
+    const deptBadgeClass = (code) => {
+      if (code === 'management') return 'badge-primary';
+      if (code === 'driver') return 'badge-warning';
+      if (code === 'accounting') return 'badge-success';
+      return 'badge-accent';
+    };
+
+    const filteredEmps = empDeptFilter === 'all' ? employees : employees.filter(e => e.department === empDeptFilter);
+    const activeDrivers = employees.filter(e => e.department === 'driver' && e.isActive).length;
+
     host.innerHTML = `
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header">
-            <div class="card-title">💼 ${bi('مسيّر الرواتب الشهري', 'Monthly Payroll Runs')}</div>
-            <button class="btn btn-primary btn-sm" id="btn-run-payroll">${bi('صرف رواتب الشهر الحالي', 'Run Current Month Payroll')}</button>
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px">
+          <div class="card-title">🪪 ${bi('قسم الموظفين والأقسام والحضور والانصراف', 'Employees, Departments & Attendance')} (${employees.length})</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${isAdmin ? `<button type="button" class="btn btn-primary btn-sm" id="btn-add-emp">+ ${bi('إضافة موظف جديد', 'Add New Employee')}</button>` : ''}
+            <button type="button" class="btn btn-success btn-sm" id="btn-emp-kiosk-att">⏰ ${bi('تسجيل حضور / انصراف بالرقم ID', 'ID Check-In / Out')}</button>
           </div>
-          <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>${bi('الرقم', 'Run No.')}</th><th>${bi('الشهر', 'Month')}</th><th>${bi('الصافي', 'Net Paid')}</th></tr></thead>
-            <tbody>
-              ${runs.length ? runs.map(r => `<tr><td><b>${esc(r.runNo)}</b></td><td>${esc(r.monthYm)}</td><td>${fmt(r.netPaid)}</td></tr>`).join('') : `<tr><td colspan="3">${bi('لم يتم صرف رواتب بعد', 'No payroll runs yet')}</td></tr>`}
-            </tbody>
-          </table></div>
         </div>
-        <div class="card">
-          <div class="card-title" style="margin-bottom:10px">⭐ ${bi('تقييمات وشكاوى الضيوف', 'Guest Ratings & Feedback')} (${feedback.length})</div>
-          ${feedback.length ? feedback.map(f => `
-            <div style="padding:10px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px">
-              <div style="display:flex;justify-content:space-between">
-                <b>${'⭐'.repeat(f.rating)} (${f.rating}/5) — ${esc(f.tableName || 'Guest')}</b>
-                <span class="badge ${f.status === 'resolved' ? 'badge-success' : 'badge-warning'}">${esc(f.status)}</span>
-              </div>
-              <div style="font-size:0.86rem;margin-top:4px">${esc(f.comment)}</div>
-            </div>`).join('') : `<div style="color:var(--text-muted)">${bi('لا توجد تقييمات بعد', 'No guest feedback yet')}</div>`}
+
+        <div class="grid-4" style="margin-bottom:14px">
+          <div class="kpi-card"><div class="kpi-label">${bi('إجمالي الموظفين', 'Total Employees')}</div><div class="kpi-val">${employees.length}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${bi('الحاضرون الآن', 'Checked-In Now')}</div><div class="kpi-val" style="color:var(--success)">${attData.activeCount || 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${bi('السائقون النشطون (للتوصيل)', 'Active Delivery Drivers')}</div><div class="kpi-val" style="color:var(--primary)">🛵 ${activeDrivers}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${bi('إجمالي الرواتب الشهرية', 'Monthly Payroll Total')}</div><div class="kpi-val">${fmt(employees.filter(e => e.isActive).reduce((a, b) => a + Number(b.monthlySalary || 0), 0))}</div></div>
         </div>
+
+        <div class="tabs">
+          <button type="button" class="tab-btn ${empTab === 'staff' ? 'active' : ''}" data-etab="staff">🪪 ${bi('الموظفون والأقسام والصلاحيات', 'Staff & Department Permissions')} (${employees.length})</button>
+          <button type="button" class="tab-btn ${empTab === 'attendance' ? 'active' : ''}" data-etab="attendance">⏰ ${bi('سجل الحضور والانصراف', 'Attendance Log')} (${(attData.records || []).length})</button>
+          <button type="button" class="tab-btn ${empTab === 'payroll' ? 'active' : ''}" data-etab="payroll">💼 ${bi('الرواتب والتقييمات', 'Payroll & Feedback')}</button>
+        </div>
+
+        <div id="emp-tab-body"></div>
       </div>`;
 
-    document.getElementById('btn-run-payroll').onclick = async () => {
-      try {
-        const ym = new Date().toISOString().slice(0, 7);
-        await api('/api/hr/payroll-run', { method: 'POST', body: { monthYm: ym, paymentAccountCode: '1101' } });
-        toast('✓', 'success'); render();
-      } catch (e) { toast(e.message, 'error'); }
+    host.querySelectorAll('[data-etab]').forEach(b => {
+      b.onclick = () => { empTab = b.dataset.etab; render(); };
+    });
+
+    const openEmployeeEditor = (existing = null) => {
+      let chosenDept = existing?.department || 'sales';
+      const paintModal = () => {
+        const deptInfo = departments.find(d => d.code === chosenDept) || departments[0];
+        openModal(existing ? bi(`تعديل بيانات الموظف (ID #${existing.id})`, `Edit Employee (ID #${existing.id})`) : bi('إضافة موظف جديد وتحديد قسمه وصلاحياته', 'Add Employee & Assign Department Permissions'), `
+          ${existing ? `<div class="badge badge-primary" style="margin-bottom:10px;display:inline-flex">🆔 ${bi(`رقم الدخول الخاص بالموظف: ID = ${existing.id}`, `Employee Login ID = ${existing.id}`)}</div>` : `<div class="badge badge-accent" style="margin-bottom:10px;display:inline-flex">🆔 ${bi('سيتم إنشاء رقم موظف (ID) تلقائياً عند الحفظ (المدير الرئيسي = 1)', 'Sequential Employee ID will be assigned automatically (Main Admin = 1)')}</div>`}
+          <div class="grid-2">
+            <div class="field"><label>${bi('اسم الموظف *', 'Employee Name *')}</label><input id="em-name" class="input" value="${esc(existing?.nameAr || '')}" placeholder="${bi('مثال: أحمد محمد', 'e.g. Ahmed')}" /></div>
+            <div class="field"><label>${bi('رقم الجوال', 'Mobile Phone')}</label><input id="em-phone" class="input" dir="ltr" value="${esc(existing?.phone || '')}" /></div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>${bi('القسم (يحدد الصلاحيات تلقائياً) *', 'Department (Sets Permissions Automatically) *')}</label>
+              <select id="em-dept" class="select" ${existing?.id === 1 ? 'disabled' : ''}>
+                ${departments.map(d => `<option value="${esc(d.code)}" ${chosenDept === d.code ? 'selected' : ''}>${esc(pick(d.nameAr, d.nameEn))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label>${existing ? bi('رقم سري جديد (اختياري — 1 إلى 8 أرقام)', 'New Password (Optional, 1–8 digits)') : bi('الرقم السري (من رقم واحد إلى 8 أرقام) *', 'Password (1 to 8 digits) *')}</label>
+              <input id="em-pin" class="input" type="password" inputmode="numeric" maxlength="8" placeholder="${bi('مثلاً 1 أو 1234', 'e.g. 1 or 1234')}" />
+            </div>
+          </div>
+          ${deptInfo ? `
+            <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);margin-bottom:12px;font-size:0.82rem">
+              <b style="color:var(--primary)">🔐 ${bi('صلاحيات قسم', 'Permissions for')} ${esc(pick(deptInfo.nameAr, deptInfo.nameEn))}:</b>
+              <div style="margin-top:4px;color:var(--text-muted)">${esc(pick(deptInfo.permissionsSummaryAr, deptInfo.permissionsSummaryEn))}</div>
+            </div>` : ''}
+          <div class="grid-2">
+            <div class="field"><label>${bi('الراتب الشهري', 'Monthly Salary')}</label><input id="em-sal" class="input" type="number" min="0" value="${existing ? existing.monthlySalary : 3500}" /></div>
+            <div class="field" style="display:flex;align-items:flex-end;padding-bottom:8px">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700">
+                <input type="checkbox" id="em-active" ${existing ? (existing.isActive ? 'checked' : '') : 'checked'} ${existing?.id === 1 ? 'disabled' : ''} />
+                ${bi('موظف نشط (يسمح له بالدخول)', 'Active Employee')}
+              </label>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" id="em-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
+
+        document.getElementById('em-dept')?.addEventListener('change', (e) => {
+          chosenDept = e.target.value;
+          const prevName = document.getElementById('em-name')?.value || '';
+          const prevPhone = document.getElementById('em-phone')?.value || '';
+          const prevPin = document.getElementById('em-pin')?.value || '';
+          const prevSal = document.getElementById('em-sal')?.value || '';
+          paintModal();
+          if (document.getElementById('em-name')) document.getElementById('em-name').value = prevName;
+          if (document.getElementById('em-phone')) document.getElementById('em-phone').value = prevPhone;
+          if (document.getElementById('em-pin')) document.getElementById('em-pin').value = prevPin;
+          if (document.getElementById('em-sal')) document.getElementById('em-sal').value = prevSal;
+        });
+
+        document.getElementById('em-save').onclick = async () => {
+          const nameAr = document.getElementById('em-name').value.trim();
+          const pin = document.getElementById('em-pin').value.trim();
+          if (!nameAr) return toast(bi('أدخل اسم الموظف', 'Enter employee name'), 'error');
+          if (!existing && !/^\d{1,8}$/.test(pin)) return toast(bi('الرقم السري يجب أن يكون من رقم واحد إلى 8 أرقام فقط', 'Password must be 1 to 8 digits'), 'error');
+          if (existing && pin && !/^\d{1,8}$/.test(pin)) return toast(bi('الرقم السري الجديد يجب أن يكون من رقم واحد إلى 8 أرقام فقط', 'New password must be 1 to 8 digits'), 'error');
+          try {
+            const payload = {
+              nameAr,
+              nameEn: nameAr,
+              department: chosenDept,
+              phone: document.getElementById('em-phone').value.trim(),
+              pin,
+              monthlySalary: Number(document.getElementById('em-sal').value || 0),
+              isActive: document.getElementById('em-active').checked
+            };
+            const saved = existing
+              ? await api(`/api/employees/${existing.id}`, { method: 'PUT', body: payload })
+              : await api('/api/employees', { method: 'POST', body: payload });
+            await refreshCoreData();
+            closeModal();
+            toast(existing
+              ? bi(`✅ تم تحديث بيانات الموظف (ID #${saved.id})`, `✅ Employee #${saved.id} updated`)
+              : bi(`✅ تم إضافة الموظف بنجاح — رقم الدخول الخاص به: ID #${saved.id}`, `✅ Employee added — Login ID #${saved.id}`), 'success');
+            render();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      };
+      paintModal();
     };
+
+    document.getElementById('btn-add-emp')?.addEventListener('click', () => openEmployeeEditor(null));
+    document.getElementById('btn-emp-kiosk-att').onclick = () => {
+      openModal(`⏰ ${bi('تسجيل حضور أو انصراف موظف', 'Employee Check-In / Check-Out')}`, `
+        <div class="grid-2">
+          <div class="field"><label>🆔 ${bi('رقم الموظف (ID)', 'Employee ID')}</label><input id="att-k-id" class="input" type="number" min="1" value="${state.user?.id || 1}" /></div>
+          <div class="field"><label>🔐 ${bi('الرقم السري (1-8 أرقام)', 'Password (1-8 digits)')}</label><input id="att-k-pin" class="input" type="password" inputmode="numeric" maxlength="8" placeholder="${isAdmin ? bi('اختياري للمدير', 'Optional for Admin') : bi('مطلوب', 'Required')}" /></div>
+        </div>
+        <div class="field"><label>${bi('ملاحظة (اختياري)', 'Note (Optional)')}</label><input id="att-k-note" class="input" /></div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-success" id="att-k-in" style="flex:1">🟢 ${bi('تسجيل حضور', 'Check In')}</button>
+          <button type="button" class="btn btn-danger" id="att-k-out" style="flex:1">🔴 ${bi('تسجيل انصراف', 'Check Out')}</button>
+        </div>`);
+      const go = async (url) => {
+        try {
+          const res = await api(url, {
+            method: 'POST',
+            body: {
+              employeeId: Number(document.getElementById('att-k-id').value || 0) || null,
+              pin: document.getElementById('att-k-pin').value.trim() || null,
+              notes: document.getElementById('att-k-note').value.trim()
+            }
+          });
+          closeModal();
+          toast(url.includes('check-in')
+            ? bi(`🟢 تم تسجيل حضور ${res.employeeNameAr} (ID #${res.employeeId})`, `🟢 Checked in ${res.employeeNameAr}`)
+            : bi(`🔴 تم تسجيل انصراف ${res.employeeNameAr} — الساعات: ${res.workedHours}`, `🔴 Checked out ${res.employeeNameAr} (${res.workedHours}h)`), 'success');
+          render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+      document.getElementById('att-k-in').onclick = () => go('/api/attendance/check-in');
+      document.getElementById('att-k-out').onclick = () => go('/api/attendance/check-out');
+    };
+
+    const body = document.getElementById('emp-tab-body');
+
+    if (empTab === 'staff') {
+      body.innerHTML = `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="cat-pill ${empDeptFilter === 'all' ? 'active' : ''}" data-df="all">${bi('الكل', 'All')} (${employees.length})</button>
+          ${departments.map(d => {
+            const cnt = employees.filter(e => e.department === d.code).length;
+            return `<button type="button" class="cat-pill ${empDeptFilter === d.code ? 'active' : ''}" data-df="${esc(d.code)}">${esc(pick(d.nameAr, d.nameEn))} (${cnt})</button>`;
+          }).join('')}
+        </div>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>ID</th><th>${bi('الموظف', 'Employee')}</th><th>${bi('القسم والصلاحيات', 'Department & Access')}</th><th>${bi('الجوال', 'Phone')}</th><th>${bi('الراتب', 'Salary')}</th><th>${bi('الحضور الآن', 'Attendance')}</th><th>${bi('إجراء', 'Actions')}</th></tr></thead>
+          <tbody>
+            ${filteredEmps.map(e => `
+              <tr>
+                <td><span class="badge badge-primary" style="font-size:0.86rem;font-weight:900">#${e.id}</span></td>
+                <td>
+                  <b>${esc(pick(e.nameAr, e.nameEn))}</b>
+                  ${e.id === 1 ? ` <span class="badge badge-success">${bi('المدير الرئيسي', 'Main Admin')}</span>` : ''}
+                  ${!e.isActive ? ` <span class="badge badge-danger">${bi('موقوف', 'Inactive')}</span>` : ''}
+                </td>
+                <td>
+                  <span class="badge ${deptBadgeClass(e.department)}">${esc(deptLabel(e.department))}</span>
+                </td>
+                <td dir="ltr" style="text-align:start">${esc(e.phone || '—')}</td>
+                <td>${fmt(e.monthlySalary)}</td>
+                <td>
+                  ${e.isCheckedIn
+                    ? `<span class="badge badge-success">🟢 ${bi('حاضر منذ', 'In since')} ${esc((e.activeCheckInAt || '').slice(11, 16))}</span>`
+                    : `<span class="badge">${bi('غير مسجّل', 'Off')}</span>`}
+                </td>
+                <td style="display:flex;gap:5px;flex-wrap:wrap">
+                  ${isAdmin ? (e.isCheckedIn
+                    ? `<button type="button" class="btn btn-sm btn-danger" data-emp-out="${e.id}">🔴 ${bi('انصراف', 'Out')}</button>`
+                    : `<button type="button" class="btn btn-sm btn-success" data-emp-in="${e.id}">🟢 ${bi('حضور', 'In')}</button>`) : ''}
+                  ${isAdmin ? `<button type="button" class="btn btn-sm" data-edit-emp="${e.id}">${esc(t('edit'))}</button>` : ''}
+                  ${isAdmin && e.id !== 1 ? `<button type="button" class="btn btn-danger btn-sm" data-del-emp="${e.id}">${esc(t('delete'))}</button>` : ''}
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table></div>`;
+
+      body.querySelectorAll('[data-df]').forEach(b => { b.onclick = () => { empDeptFilter = b.dataset.df; render(); }; });
+      body.querySelectorAll('[data-edit-emp]').forEach(b => {
+        b.onclick = () => {
+          const emp = employees.find(x => x.id === Number(b.dataset.editEmp));
+          if (emp) openEmployeeEditor(emp);
+        };
+      });
+      body.querySelectorAll('[data-emp-in]').forEach(b => {
+        b.onclick = async () => {
+          try {
+            const res = await api('/api/attendance/check-in', { method: 'POST', body: { employeeId: Number(b.dataset.empIn) } });
+            toast(bi(`🟢 تم تسجيل حضور ${res.employeeNameAr}`, `🟢 Checked in ${res.employeeNameAr}`), 'success');
+            render();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      });
+      body.querySelectorAll('[data-emp-out]').forEach(b => {
+        b.onclick = async () => {
+          try {
+            const res = await api('/api/attendance/check-out', { method: 'POST', body: { employeeId: Number(b.dataset.empOut) } });
+            toast(bi(`🔴 تم تسجيل انصراف ${res.employeeNameAr} (${res.workedHours} ساعة)`, `🔴 Checked out ${res.employeeNameAr} (${res.workedHours}h)`), 'success');
+            render();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      });
+      body.querySelectorAll('[data-del-emp]').forEach(b => {
+        b.onclick = () => {
+          confirmDialog(
+            bi('حذف الموظف', 'Delete Employee'),
+            bi('هل أنت متأكد من حذف هذا الموظف؟', 'Are you sure you want to delete this employee?'),
+            async () => {
+              await api(`/api/employees/${b.dataset.delEmp}`, { method: 'DELETE' });
+              await refreshCoreData();
+              toast(bi('تم حذف الموظف بنجاح', 'Employee deleted'), 'success');
+              render();
+            }
+          );
+        };
+      });
+    }
+
+    if (empTab === 'attendance') {
+      const recs = attData.records || [];
+      body.innerHTML = `
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>ID</th><th>${bi('الموظف', 'Employee')}</th><th>${bi('القسم', 'Dept')}</th><th>${bi('التاريخ', 'Date')}</th><th>${bi('وقت الحضور', 'Check In')}</th><th>${bi('وقت الانصراف', 'Check Out')}</th><th>${bi('ساعات العمل', 'Hours')}</th><th>${bi('الحالة', 'Status')}</th></tr></thead>
+          <tbody>
+            ${recs.length ? recs.map(a => `
+              <tr>
+                <td><b>#${a.employeeId}</b></td>
+                <td><b>${esc(a.employeeNameAr)}</b></td>
+                <td><span class="badge ${deptBadgeClass(a.department)}">${esc(deptLabel(a.department))}</span></td>
+                <td dir="ltr">${esc(a.workDate)}</td>
+                <td dir="ltr">${esc((a.checkInAt || '').replace('T', ' ').slice(11, 19))}</td>
+                <td dir="ltr">${a.checkOutAt ? esc(a.checkOutAt.replace('T', ' ').slice(11, 19)) : '—'}</td>
+                <td><b>${Number(a.workedHours || 0).toFixed(2)} ${bi('س', 'h')}</b></td>
+                <td><span class="badge ${a.status === 'checked_in' ? 'badge-success' : 'badge-accent'}">${a.status === 'checked_in' ? bi('🟢 حاضر الآن', '🟢 Active') : bi('✅ مكتمل', '✅ Completed')}</span></td>
+              </tr>`).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px">${bi('لا توجد سجلات حضور وانصراف بعد', 'No attendance records yet')}</td></tr>`}
+          </tbody>
+        </table></div>`;
+    }
+
+    if (empTab === 'payroll') {
+      body.innerHTML = `
+        <div class="grid-2">
+          <div class="card" style="background:var(--surface-alt)">
+            <div class="card-header">
+              <div class="card-title">💼 ${bi('مسيّر الرواتب الشهري', 'Monthly Payroll Runs')}</div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-run-payroll">${bi('صرف رواتب الشهر الحالي', 'Run Current Month Payroll')}</button>
+            </div>
+            <div class="table-wrap"><table class="data-table">
+              <thead><tr><th>${bi('الرقم', 'Run No.')}</th><th>${bi('الشهر', 'Month')}</th><th>${bi('الصافي', 'Net Paid')}</th></tr></thead>
+              <tbody>
+                ${runs.length ? runs.map(r => `<tr><td><b>${esc(r.runNo)}</b></td><td>${esc(r.monthYm)}</td><td>${fmt(r.netPaid)}</td></tr>`).join('') : `<tr><td colspan="3">${bi('لم يتم صرف رواتب بعد', 'No payroll runs yet')}</td></tr>`}
+              </tbody>
+            </table></div>
+          </div>
+          <div class="card" style="background:var(--surface-alt)">
+            <div class="card-title" style="margin-bottom:10px">⭐ ${bi('تقييمات وشكاوى الضيوف', 'Guest Ratings & Feedback')} (${feedback.length})</div>
+            ${feedback.length ? feedback.map(f => `
+              <div style="padding:10px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;background:var(--surface)">
+                <div style="display:flex;justify-content:space-between">
+                  <b>${'⭐'.repeat(f.rating)} (${f.rating}/5) — ${esc(f.tableName || 'Guest')}</b>
+                  <span class="badge ${f.status === 'resolved' ? 'badge-success' : 'badge-warning'}">${esc(f.status)}</span>
+                </div>
+                <div style="font-size:0.86rem;margin-top:4px">${esc(f.comment)}</div>
+              </div>`).join('') : `<div style="color:var(--text-muted)">${bi('لا توجد تقييمات بعد', 'No guest feedback yet')}</div>`}
+          </div>
+        </div>`;
+
+      document.getElementById('btn-run-payroll').onclick = async () => {
+        try {
+          const ym = new Date().toISOString().slice(0, 7);
+          await api('/api/hr/payroll-run', { method: 'POST', body: { monthYm: ym, paymentAccountCode: '1101' } });
+          toast('✓', 'success'); render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    }
   };
+  window.MsoftViews.hr = window.MsoftViews.employees;
 })();

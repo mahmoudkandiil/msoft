@@ -150,9 +150,16 @@ app.Use(async (ctx, next) =>
         return;
     }
 
-    // Strict RBAC for Admin / Accountant routes
+    // Strict RBAC for Admin / Accountant routes (department-based permissions)
+    var isEmployeesMutation =
+        (path.StartsWith("/api/employees", StringComparison.OrdinalIgnoreCase) && ctx.Request.Method != "GET") ||
+        (path.StartsWith("/api/users", StringComparison.OrdinalIgnoreCase) && ctx.Request.Method != "GET");
+    var isEmployeesAdminList =
+        (path.Equals("/api/employees", StringComparison.OrdinalIgnoreCase) || path.Equals("/api/users", StringComparison.OrdinalIgnoreCase))
+        && ctx.Request.Method == "GET";
+
     var isAdminOnly =
-        (path.StartsWith("/api/users", StringComparison.OrdinalIgnoreCase)) ||
+        isEmployeesMutation ||
         (path.StartsWith("/api/backup", StringComparison.OrdinalIgnoreCase)) ||
         (path.Equals("/api/setup/factory-reset", StringComparison.OrdinalIgnoreCase)) ||
         (path.StartsWith("/api/settings", StringComparison.OrdinalIgnoreCase) && ctx.Request.Method != "GET") ||
@@ -162,18 +169,19 @@ app.Use(async (ctx, next) =>
     if (isAdminOnly && !AuthService.IsAdmin(user))
     {
         ctx.Response.StatusCode = 403;
-        await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية المدير مطلوبة / Admin role required" });
+        await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية قسم الإدارة مطلوبة / Management department access required" });
         return;
     }
 
     var isFinanceRoute =
+        isEmployeesAdminList ||
         path.StartsWith("/api/accounting/", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith("/api/hr/", StringComparison.OrdinalIgnoreCase);
 
     if (isFinanceRoute && !AuthService.IsFinanceOrAdmin(user))
     {
         ctx.Response.StatusCode = 403;
-        await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية المحاسب أو المدير مطلوبة / Admin or Accountant role required" });
+        await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية الإدارة أو الحسابات مطلوبة / Management or Accounting access required" });
         return;
     }
 
@@ -234,7 +242,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.6.0",
+        version = "1.7.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -273,8 +281,7 @@ app.MapPost("/api/setup/complete", (SetupCompleteReq req) =>
     if (string.IsNullOrWhiteSpace(req.AdminNameAr) && string.IsNullOrWhiteSpace(req.AdminNameEn))
         return Results.BadRequest(new { error = "يرجى إدخال اسم المدير / Please enter manager name" });
 
-    if (string.IsNullOrWhiteSpace(req.AdminPin) || req.AdminPin.Trim().Length < 4)
-        return Results.BadRequest(new { error = "رمز PIN يجب أن يكون 4 أرقام على الأقل / PIN must be at least 4 digits" });
+    AuthService.ValidatePinOrThrow(req.AdminPin);
 
     var result = store.Write(s =>
     {
@@ -348,14 +355,16 @@ app.MapPost("/api/setup/complete", (SetupCompleteReq req) =>
             });
         }
 
-        // Create Admin user with PBKDF2-SHA256 hashed PIN
+        // Create Main Admin Employee (ALWAYS ID = 1, Department = management, 1-8 digit PBKDF2-SHA256 PIN)
         s.Users.Clear();
         s.Sessions.Clear();
+        s.Sequences["user"] = 0;
         var admin = new User
         {
-            Id = MsoftStore.NextId(s, "user"),
+            Id = MsoftStore.NextId(s, "user"), // Guaranteed ID = 1
             NameAr = string.IsNullOrWhiteSpace(req.AdminNameAr) ? req.AdminNameEn!.Trim() : req.AdminNameAr.Trim(),
             NameEn = string.IsNullOrWhiteSpace(req.AdminNameEn) ? (req.AdminNameAr?.Trim() ?? "Admin") : req.AdminNameEn.Trim(),
+            Department = "management",
             Role = "admin",
             PinHash = AuthService.HashPin(req.AdminPin.Trim()),
             Phone = req.AdminPhone?.Trim() ?? s.Settings.Phone,
@@ -412,15 +421,23 @@ app.MapGet("/api/network-info", () =>
 app.MapGet("/api/database/health", () => Results.Ok(store.VerifyDatabaseIntegrity()));
 app.MapPost("/api/database/repair", () => Results.Ok(store.RepairDatabaseIntegrity()));
 
-// ==================== AUTH ====================
+// ==================== AUTH (EMPLOYEE ID + 1-8 DIGIT PASSWORD) ====================
 app.MapPost("/api/auth/login", (LoginReq req) =>
 {
     if (string.IsNullOrWhiteSpace(req.Pin))
-        return Results.BadRequest(new { error = "أدخل رمز الدخول PIN" });
+        return Results.BadRequest(new { error = "أدخل الرقم السري / Enter password" });
 
     var result = store.Write(s =>
     {
-        var user = s.Users.FirstOrDefault(u => u.IsActive && AuthService.VerifyPin(req.Pin, u.PinHash));
+        User? user;
+        if (req.EmployeeId.HasValue && req.EmployeeId.Value > 0)
+        {
+            user = s.Users.FirstOrDefault(u => u.Id == req.EmployeeId.Value && u.IsActive && AuthService.VerifyPin(req.Pin, u.PinHash));
+        }
+        else
+        {
+            user = s.Users.FirstOrDefault(u => u.IsActive && AuthService.VerifyPin(req.Pin, u.PinHash));
+        }
         if (user is null) return null;
 
         var token = AuthService.GenerateSessionToken();
@@ -438,7 +455,7 @@ app.MapPost("/api/auth/login", (LoginReq req) =>
     });
 
     return result is null
-        ? Results.Json(new { error = "رمز PIN غير صحيح / Invalid PIN" }, statusCode: 401)
+        ? Results.Json(new { error = "رقم الموظف (ID) أو الرقم السري غير صحيح / Invalid Employee ID or password" }, statusCode: 401)
         : Results.Ok(result);
 });
 
@@ -620,25 +637,73 @@ app.MapPost("/api/countries/{code}/apply", (string code, ApplyCountryReq? req) =
     return Results.Ok(settings);
 });
 
-// ==================== USERS (PIN-SAFE) ====================
-app.MapGet("/api/users", () =>
-    Results.Ok(store.Read(s => s.Users.Select(AuthService.ToPublicDto).ToList())));
+// ==================== DEPARTMENTS, EMPLOYEES & ATTENDANCE (CHECK-IN / CHECK-OUT) ====================
+app.MapGet("/api/departments", () => Results.Ok(AuthService.Departments));
 
-app.MapPost("/api/users", (UpsertUserReq req) =>
+app.MapGet("/api/employees/drivers", () =>
+    Results.Ok(store.Read(s => s.Users
+        .Where(u => u.IsActive && AuthService.NormalizeDepartment(u.Department, u.Role) == "driver")
+        .OrderBy(u => u.Id)
+        .Select(AuthService.ToPublicDto)
+        .ToList())));
+
+IResult ListEmployeesHandler() =>
+    Results.Ok(store.Read(s =>
+    {
+        var activeByEmp = s.AttendanceRecords
+            .Where(a => a.Status == "checked_in")
+            .GroupBy(a => a.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Id).First());
+
+        return s.Users.OrderBy(u => u.Id).Select(u =>
+        {
+            var dto = AuthService.ToPublicDto(u);
+            var activeAtt = activeByEmp.GetValueOrDefault(u.Id);
+            return new
+            {
+                dto.Id,
+                dto.NameAr,
+                dto.NameEn,
+                dto.Department,
+                dto.DepartmentAr,
+                dto.DepartmentEn,
+                dto.Role,
+                dto.DefaultView,
+                dto.AllowedViews,
+                dto.Phone,
+                dto.MonthlySalary,
+                dto.IsActive,
+                dto.CreatedAt,
+                isCheckedIn = activeAtt is not null,
+                activeCheckInAt = activeAtt?.CheckInAt
+            };
+        }).ToList();
+    }));
+
+IResult CreateEmployeeHandler(UpsertUserReq req)
 {
-    if (string.IsNullOrWhiteSpace(req.NameAr) || string.IsNullOrWhiteSpace(req.Pin))
-        return Results.BadRequest(new { error = "الاسم ورمز PIN مطلوبان" });
+    var nameAr = (req.NameAr ?? "").Trim();
+    var nameEn = (req.NameEn ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(nameAr) && string.IsNullOrWhiteSpace(nameEn))
+        return Results.BadRequest(new { error = "اسم الموظف مطلوب / Employee name is required" });
+    if (string.IsNullOrWhiteSpace(req.Pin))
+        return Results.BadRequest(new { error = "الرقم السري (1 إلى 8 أرقام) مطلوب / Password (1-8 digits) required" });
+
+    AuthService.ValidatePinOrThrow(req.Pin);
 
     var created = store.Write(s =>
     {
+        var dept = AuthService.NormalizeDepartment(req.Department, req.Role);
+        var role = AuthService.RoleForDepartment(dept, req.Role);
         var u = new User
         {
             Id = MsoftStore.NextId(s, "user"),
-            NameAr = req.NameAr.Trim(),
-            NameEn = string.IsNullOrWhiteSpace(req.NameEn) ? req.NameAr.Trim() : req.NameEn.Trim(),
-            Role = string.IsNullOrWhiteSpace(req.Role) ? "cashier" : req.Role.Trim().ToLowerInvariant(),
-            PinHash = AuthService.HashPin(req.Pin),
-            Phone = req.Phone ?? "",
+            NameAr = string.IsNullOrWhiteSpace(nameAr) ? nameEn : nameAr,
+            NameEn = string.IsNullOrWhiteSpace(nameEn) ? (string.IsNullOrWhiteSpace(nameAr) ? "Employee" : nameAr) : nameEn,
+            Department = dept,
+            Role = role,
+            PinHash = AuthService.HashPin(req.Pin.Trim()),
+            Phone = (req.Phone ?? "").Trim(),
             MonthlySalary = Math.Max(0m, req.MonthlySalary),
             IsActive = req.IsActive ?? true,
         };
@@ -646,35 +711,176 @@ app.MapPost("/api/users", (UpsertUserReq req) =>
         return AuthService.ToPublicDto(u);
     });
     return Results.Ok(created);
-});
+}
 
-app.MapPut("/api/users/{id:int}", (int id, UpsertUserReq req) =>
+IResult UpdateEmployeeHandler(int id, UpsertUserReq req)
 {
+    if (!string.IsNullOrWhiteSpace(req.Pin))
+        AuthService.ValidatePinOrThrow(req.Pin);
+
     var updated = store.Write(s =>
     {
         var u = s.Users.FirstOrDefault(x => x.Id == id)
-            ?? throw new InvalidOperationException("المستخدم غير موجود");
+            ?? throw new InvalidOperationException("الموظف غير موجود / Employee not found");
         if (!string.IsNullOrWhiteSpace(req.NameAr)) u.NameAr = req.NameAr.Trim();
         if (!string.IsNullOrWhiteSpace(req.NameEn)) u.NameEn = req.NameEn.Trim();
-        if (!string.IsNullOrWhiteSpace(req.Role)) u.Role = req.Role.Trim().ToLowerInvariant();
-        if (!string.IsNullOrWhiteSpace(req.Pin)) u.PinHash = AuthService.HashPin(req.Pin);
-        if (req.Phone is not null) u.Phone = req.Phone;
+        if (id != 1 && (!string.IsNullOrWhiteSpace(req.Department) || !string.IsNullOrWhiteSpace(req.Role)))
+        {
+            u.Department = AuthService.NormalizeDepartment(req.Department, req.Role);
+            u.Role = AuthService.RoleForDepartment(u.Department, req.Role);
+        }
+        if (!string.IsNullOrWhiteSpace(req.Pin)) u.PinHash = AuthService.HashPin(req.Pin.Trim());
+        if (req.Phone is not null) u.Phone = req.Phone.Trim();
         u.MonthlySalary = Math.Max(0m, req.MonthlySalary);
-        if (req.IsActive.HasValue) u.IsActive = req.IsActive.Value;
+        if (id != 1 && req.IsActive.HasValue) u.IsActive = req.IsActive.Value;
         return AuthService.ToPublicDto(u);
     });
     return Results.Ok(updated);
-});
+}
 
-app.MapDelete("/api/users/{id:int}", (int id) =>
+IResult DeleteEmployeeHandler(int id)
 {
     store.Write(s =>
     {
-        if (id == 1) throw new InvalidOperationException("لا يمكن حذف حساب المدير الأساسي");
+        if (id == 1) throw new InvalidOperationException("لا يمكن حذف حساب المدير الرئيسي (ID #1)");
         s.Users.RemoveAll(u => u.Id == id);
         s.Sessions.RemoveAll(x => x.UserId == id);
     });
     return Results.Ok(new { ok = true });
+}
+
+app.MapGet("/api/employees", ListEmployeesHandler);
+app.MapPost("/api/employees", CreateEmployeeHandler);
+app.MapPut("/api/employees/{id:int}", UpdateEmployeeHandler);
+app.MapDelete("/api/employees/{id:int}", DeleteEmployeeHandler);
+
+// Legacy aliases kept for compatibility
+app.MapGet("/api/users", ListEmployeesHandler);
+app.MapPost("/api/users", CreateEmployeeHandler);
+app.MapPut("/api/users/{id:int}", UpdateEmployeeHandler);
+app.MapDelete("/api/users/{id:int}", DeleteEmployeeHandler);
+
+app.MapGet("/api/attendance", (HttpContext ctx, string? from, string? to, int? employeeId) =>
+{
+    var curUser = CurrentUser(ctx);
+    var isMgrOrAcc = AuthService.IsFinanceOrAdmin(curUser);
+
+    var result = store.Read(s =>
+    {
+        IEnumerable<AttendanceRecord> q = s.AttendanceRecords;
+        if (!isMgrOrAcc)
+            q = q.Where(a => a.EmployeeId == curUser.Id);
+        else if (employeeId.HasValue && employeeId.Value > 0)
+            q = q.Where(a => a.EmployeeId == employeeId.Value);
+
+        if (!string.IsNullOrWhiteSpace(from))
+            q = q.Where(a => string.CompareOrdinal(a.WorkDate, from.Trim()) >= 0);
+        if (!string.IsNullOrWhiteSpace(to))
+            q = q.Where(a => string.CompareOrdinal(a.WorkDate, to.Trim()) <= 0);
+
+        var list = q.OrderByDescending(a => a.Id).Take(300).ToList();
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var activeNow = s.AttendanceRecords.Where(a => a.Status == "checked_in").ToList();
+        var todayCount = s.AttendanceRecords.Count(a => a.WorkDate == today);
+        var totalHours = AccountingService.Round2(list.Sum(a => a.WorkedHours));
+
+        return new
+        {
+            records = list,
+            activeCount = activeNow.Count,
+            todayCount,
+            totalHours,
+            myActiveRecord = s.AttendanceRecords.LastOrDefault(a => a.EmployeeId == curUser.Id && a.Status == "checked_in")
+        };
+    });
+    return Results.Ok(result);
+});
+
+app.MapPost("/api/attendance/check-in", (HttpContext ctx, AttendanceActionReq? req) =>
+{
+    var curUser = CurrentUser(ctx);
+    var rec = store.Write(s =>
+    {
+        User targetEmp;
+        if (req?.EmployeeId is > 0 && !string.IsNullOrWhiteSpace(req.Pin))
+        {
+            // Kiosk check-in using Employee ID + Password
+            targetEmp = s.Users.FirstOrDefault(u => u.Id == req.EmployeeId.Value && u.IsActive && AuthService.VerifyPin(req.Pin, u.PinHash))
+                ?? throw new InvalidOperationException("رقم الموظف (ID) أو الرقم السري غير صحيح");
+        }
+        else if (req?.EmployeeId is > 0 && AuthService.IsAdmin(curUser))
+        {
+            targetEmp = s.Users.FirstOrDefault(u => u.Id == req.EmployeeId.Value && u.IsActive)
+                ?? throw new InvalidOperationException("الموظف غير موجود أو غير نشط");
+        }
+        else
+        {
+            targetEmp = s.Users.FirstOrDefault(u => u.Id == curUser.Id && u.IsActive)
+                ?? throw new InvalidOperationException("الموظف غير موجود");
+        }
+
+        var alreadyOpen = s.AttendanceRecords.FirstOrDefault(a => a.EmployeeId == targetEmp.Id && a.Status == "checked_in");
+        if (alreadyOpen is not null)
+            throw new InvalidOperationException($"الموظف {targetEmp.NameAr} (ID #{targetEmp.Id}) مسجّل حضور بالفعل ولم يسجّل انصراف بعد");
+
+        var now = DateTime.UtcNow;
+        var entry = new AttendanceRecord
+        {
+            Id = MsoftStore.NextId(s, "attendance"),
+            EmployeeId = targetEmp.Id,
+            EmployeeNameAr = targetEmp.NameAr,
+            Department = AuthService.NormalizeDepartment(targetEmp.Department, targetEmp.Role),
+            WorkDate = now.ToString("yyyy-MM-dd"),
+            CheckInAt = now.ToString("O"),
+            CheckOutAt = null,
+            WorkedHours = 0m,
+            Status = "checked_in",
+            Notes = req?.Notes?.Trim() ?? ""
+        };
+        s.AttendanceRecords.Add(entry);
+        return entry;
+    });
+    return Results.Ok(rec);
+});
+
+app.MapPost("/api/attendance/check-out", (HttpContext ctx, AttendanceActionReq? req) =>
+{
+    var curUser = CurrentUser(ctx);
+    var rec = store.Write(s =>
+    {
+        User targetEmp;
+        if (req?.EmployeeId is > 0 && !string.IsNullOrWhiteSpace(req.Pin))
+        {
+            targetEmp = s.Users.FirstOrDefault(u => u.Id == req.EmployeeId.Value && u.IsActive && AuthService.VerifyPin(req.Pin, u.PinHash))
+                ?? throw new InvalidOperationException("رقم الموظف (ID) أو الرقم السري غير صحيح");
+        }
+        else if (req?.EmployeeId is > 0 && AuthService.IsAdmin(curUser))
+        {
+            targetEmp = s.Users.FirstOrDefault(u => u.Id == req.EmployeeId.Value)
+                ?? throw new InvalidOperationException("الموظف غير موجود");
+        }
+        else
+        {
+            targetEmp = s.Users.FirstOrDefault(u => u.Id == curUser.Id)
+                ?? throw new InvalidOperationException("الموظف غير موجود");
+        }
+
+        var open = s.AttendanceRecords.LastOrDefault(a => a.EmployeeId == targetEmp.Id && a.Status == "checked_in")
+            ?? throw new InvalidOperationException($"لا يوجد تسجيل حضور مفتوح للموظف {targetEmp.NameAr} (ID #{targetEmp.Id})");
+
+        var now = DateTime.UtcNow;
+        open.CheckOutAt = now.ToString("O");
+        open.Status = "checked_out";
+        if (DateTime.TryParse(open.CheckInAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var inUtc))
+        {
+            var hrs = (decimal)Math.Max(0.0, (now - inUtc.ToUniversalTime()).TotalHours);
+            open.WorkedHours = AccountingService.Round2(hrs);
+        }
+        if (!string.IsNullOrWhiteSpace(req?.Notes))
+            open.Notes = string.IsNullOrWhiteSpace(open.Notes) ? req.Notes.Trim() : $"{open.Notes} | {req.Notes.Trim()}";
+        return open;
+    });
+    return Results.Ok(rec);
 });
 
 // ==================== UNLIMITED CUSTOM COMMERCIAL SUB-PRINTERS ====================
@@ -1533,21 +1739,71 @@ app.MapPost("/api/expenses", (HttpContext ctx, Expense req) =>
     return Results.Ok(created);
 });
 
-// ==================== CUSTOMERS & WALLETS ====================
+// ==================== CUSTOMERS (INDIVIDUAL & COMPANY) & WALLETS ====================
 app.MapGet("/api/customers", () => Results.Ok(store.Read(s => s.Customers)));
 
 app.MapPost("/api/customers", (Customer req) =>
 {
-    if (string.IsNullOrWhiteSpace(req.Name)) return Results.BadRequest(new { error = "اسم العميل مطلوب" });
+    var ctype = string.Equals(req.CustomerType, "company", StringComparison.OrdinalIgnoreCase) ? "company" : "individual";
+    var name = (req.Name ?? "").Trim();
+    var companyName = (req.CompanyName ?? "").Trim();
+    if (ctype == "company")
+    {
+        if (string.IsNullOrWhiteSpace(companyName) && string.IsNullOrWhiteSpace(name))
+            return Results.BadRequest(new { error = "اسم الشركة مطلوب / Company name is required" });
+        if (string.IsNullOrWhiteSpace(companyName)) companyName = name;
+        if (string.IsNullOrWhiteSpace(name)) name = companyName;
+    }
+    else if (string.IsNullOrWhiteSpace(name))
+    {
+        return Results.BadRequest(new { error = "اسم العميل مطلوب / Customer name is required" });
+    }
+
     var c = store.Write(s =>
     {
         req.Id = MsoftStore.NextId(s, "customer");
+        req.CustomerType = ctype;
+        req.Name = name;
+        req.CompanyName = ctype == "company" ? companyName : "";
+        req.Phone = (req.Phone ?? "").Trim();
+        req.Address = (req.Address ?? "").Trim();
+        req.TaxNumber = ctype == "company" ? (req.TaxNumber ?? "").Trim() : "";
+        req.CrNumber = ctype == "company" ? (req.CrNumber ?? "").Trim() : "";
         req.WalletBalance = 0m;
         req.CreditBalance = 0m;
         s.Customers.Add(req);
         return req;
     });
     return Results.Ok(c);
+});
+
+app.MapPut("/api/customers/{id:int}", (int id, Customer req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var c = s.Customers.FirstOrDefault(x => x.Id == id)
+            ?? throw new InvalidOperationException("العميل غير موجود / Customer not found");
+        var ctype = string.Equals(req.CustomerType, "company", StringComparison.OrdinalIgnoreCase) ? "company" : "individual";
+        c.CustomerType = ctype;
+        if (!string.IsNullOrWhiteSpace(req.Name)) c.Name = req.Name.Trim();
+        c.Phone = (req.Phone ?? "").Trim();
+        c.Address = (req.Address ?? "").Trim();
+        if (ctype == "company")
+        {
+            c.CompanyName = string.IsNullOrWhiteSpace(req.CompanyName) ? c.Name : req.CompanyName.Trim();
+            if (string.IsNullOrWhiteSpace(c.Name)) c.Name = c.CompanyName;
+            c.TaxNumber = (req.TaxNumber ?? "").Trim();
+            c.CrNumber = (req.CrNumber ?? "").Trim();
+        }
+        else
+        {
+            c.CompanyName = "";
+            c.TaxNumber = "";
+            c.CrNumber = "";
+        }
+        return c;
+    });
+    return Results.Ok(updated);
 });
 
 app.MapPost("/api/customers/{id:int}/wallet-topup", (HttpContext ctx, int id, WalletTopupReq req) =>
@@ -2444,7 +2700,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.6.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.7.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -2463,10 +2719,11 @@ finally
 }
 
 // ==================== REQUEST DTO RECORDS ====================
-sealed record LoginReq(string Pin);
+sealed record LoginReq(int? EmployeeId, string Pin);
 sealed record TestSqlReq(string? ConnectionString);
 sealed record ApplyCountryReq(decimal? OverrideTaxRate, bool? OverrideTaxEnabled, bool? OverrideTaxInclusive);
-sealed record UpsertUserReq(string? NameAr, string? NameEn, string? Role, string? Pin, string? Phone, decimal MonthlySalary, bool? IsActive);
+sealed record UpsertUserReq(string? NameAr, string? NameEn, string? Department, string? Role, string? Pin, string? Phone, decimal MonthlySalary, bool? IsActive);
+sealed record AttendanceActionReq(int? EmployeeId, string? Pin, string? Notes);
 sealed record AssignPrinterReq(int? CategoryId, int? MenuItemId, int? KitchenPrinterId);
 sealed record TestPrintReq(string? PrinterName, string? PaperWidth, string? StationLabel);
 sealed record PrintOrderReq(bool? IncludeReceipt, bool? IncludeKitchen);

@@ -219,6 +219,8 @@ public sealed class SqlServerSyncProvider
                 DELETE FROM dbo.JournalEntries;
                 DELETE FROM dbo.StocktakeLines;
                 DELETE FROM dbo.Stocktakes;
+                DELETE FROM dbo.AttendanceRecords;
+                DELETE FROM dbo.Employees;
                 DELETE FROM dbo.BackupLogs;
                 DELETE FROM dbo.DailyClosures;
                 DELETE FROM dbo.CreditPayments;
@@ -237,6 +239,41 @@ public sealed class SqlServerSyncProvider
                 DELETE FROM dbo.Countries;
                 """;
             del.ExecuteNonQuery();
+        }
+
+        foreach (var emp in snap.Users)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Employees (Id, NameAr, NameEn, Department, Role, Phone, MonthlySalary, IsActive, CreatedAt) VALUES (@Id, @Ar, @En, @Dept, @Role, @Ph, @Sal, @Act, @Ca)";
+            cmd.Parameters.AddWithValue("@Id", emp.Id);
+            cmd.Parameters.AddWithValue("@Ar", emp.NameAr);
+            cmd.Parameters.AddWithValue("@En", emp.NameEn);
+            cmd.Parameters.AddWithValue("@Dept", emp.Department);
+            cmd.Parameters.AddWithValue("@Role", emp.Role);
+            cmd.Parameters.AddWithValue("@Ph", emp.Phone);
+            cmd.Parameters.AddWithValue("@Sal", emp.MonthlySalary);
+            cmd.Parameters.AddWithValue("@Act", emp.IsActive);
+            cmd.Parameters.AddWithValue("@Ca", emp.CreatedAt);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var att in snap.AttendanceRecords)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.AttendanceRecords (Id, EmployeeId, EmployeeNameAr, Department, WorkDate, CheckInAt, CheckOutAt, WorkedHours, Status, Notes) VALUES (@Id, @Eid, @Enm, @Dept, @Wd, @In, @Out, @Hrs, @St, @Nt)";
+            cmd.Parameters.AddWithValue("@Id", att.Id);
+            cmd.Parameters.AddWithValue("@Eid", att.EmployeeId);
+            cmd.Parameters.AddWithValue("@Enm", att.EmployeeNameAr);
+            cmd.Parameters.AddWithValue("@Dept", att.Department);
+            cmd.Parameters.AddWithValue("@Wd", att.WorkDate);
+            cmd.Parameters.AddWithValue("@In", att.CheckInAt);
+            cmd.Parameters.AddWithValue("@Out", (object?)att.CheckOutAt ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Hrs", att.WorkedHours);
+            cmd.Parameters.AddWithValue("@St", att.Status);
+            cmd.Parameters.AddWithValue("@Nt", att.Notes);
+            cmd.ExecuteNonQuery();
         }
 
         foreach (var c in snap.Countries)
@@ -340,11 +377,15 @@ public sealed class SqlServerSyncProvider
         {
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO dbo.Customers (Id, Name, Phone, Address, WalletBalance, CreditBalance, OrdersCount, TotalSpent) VALUES (@Id, @Nm, @Ph, @Ad, @Wb, @Cb, @Oc, @Ts)";
+            cmd.CommandText = "INSERT INTO dbo.Customers (Id, CustomerType, Name, Phone, Address, CompanyName, TaxNumber, CrNumber, WalletBalance, CreditBalance, OrdersCount, TotalSpent) VALUES (@Id, @Ct, @Nm, @Ph, @Ad, @Co, @Tx, @Cr, @Wb, @Cb, @Oc, @Ts)";
             cmd.Parameters.AddWithValue("@Id", cust.Id);
+            cmd.Parameters.AddWithValue("@Ct", cust.CustomerType);
             cmd.Parameters.AddWithValue("@Nm", cust.Name);
             cmd.Parameters.AddWithValue("@Ph", cust.Phone);
             cmd.Parameters.AddWithValue("@Ad", cust.Address);
+            cmd.Parameters.AddWithValue("@Co", cust.CompanyName);
+            cmd.Parameters.AddWithValue("@Tx", cust.TaxNumber);
+            cmd.Parameters.AddWithValue("@Cr", cust.CrNumber);
             cmd.Parameters.AddWithValue("@Wb", cust.WalletBalance);
             cmd.Parameters.AddWithValue("@Cb", cust.CreditBalance);
             cmd.Parameters.AddWithValue("@Oc", cust.OrdersCount);
@@ -411,8 +452,8 @@ public sealed class SqlServerSyncProvider
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, OrderSource, Status, KitchenStatus, BranchId, ShiftId, CustomerId, CustomerName, CustomerPhone, CountryCode, InvoiceTemplateStyle, CarPlate, CarModelColor, CarLane, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, CreditSettledAmount, CreditSettledAt, CreditSettlementMethod, DeliveryPaid, ZatcaPhase1QrTlv, PrintedCashier, PrintedKitchen, PaidAt)
-                VALUES (@Id, @No, @Type, @Src, @St, @Kst, @Br, @Sh, @Cid, @Cnm, @Cph, @Cc, @Style, @Plate, @Car, @Lane, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @Cset, @CsetAt, @CsetM, @DelP, @Qr, @PrC, @PrK, @PaidAt)
+                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, OrderSource, Status, KitchenStatus, BranchId, ShiftId, CustomerId, CustomerType, CustomerName, CustomerPhone, CustomerAddress, DriverId, DriverName, DriverPhone, BuyerCrNumber, CountryCode, InvoiceTemplateStyle, CarPlate, CarModelColor, CarLane, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, CreditSettledAmount, CreditSettledAt, CreditSettlementMethod, DeliveryPaid, ZatcaPhase1QrTlv, PrintedCashier, PrintedKitchen, PaidAt)
+                VALUES (@Id, @No, @Type, @Src, @St, @Kst, @Br, @Sh, @Cid, @Ctype, @Cnm, @Cph, @Caddr, @Did, @Dnm, @Dph, @Bcr, @Cc, @Style, @Plate, @Car, @Lane, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @Cset, @CsetAt, @CsetM, @DelP, @Qr, @PrC, @PrK, @PaidAt)
                 """;
             cmd.Parameters.AddWithValue("@Id", o.Id);
             cmd.Parameters.AddWithValue("@No", o.OrderNo);
@@ -423,8 +464,14 @@ public sealed class SqlServerSyncProvider
             cmd.Parameters.AddWithValue("@Br", o.BranchId);
             cmd.Parameters.AddWithValue("@Sh", (object?)o.ShiftId ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@Cid", (object?)o.CustomerId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Ctype", o.CustomerType);
             cmd.Parameters.AddWithValue("@Cnm", o.CustomerName);
             cmd.Parameters.AddWithValue("@Cph", o.CustomerPhone);
+            cmd.Parameters.AddWithValue("@Caddr", o.CustomerAddress);
+            cmd.Parameters.AddWithValue("@Did", (object?)o.DriverId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Dnm", o.DriverName);
+            cmd.Parameters.AddWithValue("@Dph", o.DriverPhone);
+            cmd.Parameters.AddWithValue("@Bcr", o.BuyerCrNumber);
             cmd.Parameters.AddWithValue("@Cc", o.CountryCode);
             cmd.Parameters.AddWithValue("@Style", o.InvoiceTemplateStyle);
             cmd.Parameters.AddWithValue("@Plate", o.CarPlate);

@@ -30,7 +30,114 @@
     state.posCart = [];
     state.posDiscount = 0;
     state.posActiveOpenOrderId = null;
+    state.posCustomerId = null;
+    state.posDriverId = null;
+    state.posCustomerSearch = '';
     state.posSubmitting = false;
+  }
+
+  function openQuickAddCustomerModal(onCreated, initialSearch = '') {
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    const s = state.settings || {};
+    const taxIdLbl = pick(s.taxIdLabelAr || 'الرقم الضريبي', s.taxIdLabelEn || 'Tax ID');
+    const regLbl = pick(s.registryLabelAr || 'السجل التجاري', s.registryLabelEn || 'Commercial Reg.');
+    let ctype = 'individual';
+    const looksLikePhone = /^\+?[\d\s-]{6,}$/.test((initialSearch || '').trim());
+    let draft = {
+      name: looksLikePhone ? '' : (initialSearch || '').trim(),
+      companyName: looksLikePhone ? '' : (initialSearch || '').trim(),
+      phone: looksLikePhone ? (initialSearch || '').trim() : '',
+      address: '',
+      taxNumber: '',
+      crNumber: ''
+    };
+
+    const paint = () => {
+      openModal(bi('إضافة عميل جديد للتوصيل (فرد أو شركة)', 'Add Delivery Customer (Individual or Company)'), `
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <button type="button" class="btn btn-sm ${ctype === 'individual' ? 'btn-primary' : ''}" id="qc-type-ind" style="flex:1">👤 ${bi('عميل فرد', 'Individual')}</button>
+          <button type="button" class="btn btn-sm ${ctype === 'company' ? 'btn-primary' : ''}" id="qc-type-com" style="flex:1">🏢 ${bi('شركة (بيانات تجارية)', 'Company (Commercial)')}</button>
+        </div>
+        ${ctype === 'company' ? `
+          <div class="field"><label>${bi('اسم الشركة / المؤسسة *', 'Company Name *')}</label><input id="qc-company" class="input" value="${esc(draft.companyName)}" placeholder="${bi('مثال: شركة الرواد للتجارة', 'e.g. Pioneers Trading Co.')}" /></div>
+          <div class="grid-2">
+            <div class="field"><label>${esc(taxIdLbl)} *</label><input id="qc-tax" class="input" dir="ltr" value="${esc(draft.taxNumber)}" placeholder="${esc(s.taxIdHint || '')}" /></div>
+            <div class="field"><label>${esc(regLbl)} *</label><input id="qc-cr" class="input" dir="ltr" value="${esc(draft.crNumber)}" /></div>
+          </div>
+          <div class="field"><label>${bi('اسم المستلم / المسؤول (اختياري)', 'Contact Person (Optional)')}</label><input id="qc-name" class="input" value="${esc(draft.name)}" /></div>
+        ` : `
+          <div class="field"><label>${bi('اسم العميل *', 'Customer Name *')}</label><input id="qc-name" class="input" value="${esc(draft.name)}" placeholder="${bi('مثال: محمد أحمد', 'e.g. Mohamed Ahmed')}" /></div>
+        `}
+        <div class="grid-2">
+          <div class="field"><label>${bi('رقم الهاتف / الجوال *', 'Phone Number *')}</label><input id="qc-phone" class="input" dir="ltr" value="${esc(draft.phone)}" placeholder="05xxxxxxxx" /></div>
+          <div class="field"><label>${bi(ctype === 'company' ? 'العنوان التجاري *' : 'عنوان العميل *', ctype === 'company' ? 'Commercial Address *' : 'Customer Address *')}</label><input id="qc-addr" class="input" value="${esc(draft.address)}" placeholder="${bi('الحي — الشارع — رقم المبنى', 'District, Street, Building')}" /></div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button type="button" class="btn" id="qc-cancel" style="flex:1">${esc(t('cancel'))}</button>
+          <button type="button" class="btn btn-success" id="qc-save" style="flex:2">💾 ${bi('حفظ واختيار العميل', 'Save & Select Customer')}</button>
+        </div>`);
+
+      const syncDraft = () => {
+        draft.name = document.getElementById('qc-name')?.value ?? draft.name;
+        draft.companyName = document.getElementById('qc-company')?.value ?? draft.companyName;
+        draft.phone = document.getElementById('qc-phone')?.value ?? draft.phone;
+        draft.address = document.getElementById('qc-addr')?.value ?? draft.address;
+        draft.taxNumber = document.getElementById('qc-tax')?.value ?? draft.taxNumber;
+        draft.crNumber = document.getElementById('qc-cr')?.value ?? draft.crNumber;
+      };
+
+      document.getElementById('qc-type-ind').onclick = () => { syncDraft(); ctype = 'individual'; paint(); };
+      document.getElementById('qc-type-com').onclick = () => { syncDraft(); ctype = 'company'; paint(); };
+      document.getElementById('qc-cancel').onclick = closeModal;
+      document.getElementById('qc-save').onclick = async () => {
+        syncDraft();
+        const phone = draft.phone.trim();
+        const address = draft.address.trim();
+        const companyName = draft.companyName.trim();
+        const name = draft.name.trim() || companyName;
+        const taxNumber = draft.taxNumber.trim();
+        const crNumber = draft.crNumber.trim();
+
+        if (ctype === 'company') {
+          if (!companyName) return toast(bi('أدخل اسم الشركة', 'Enter company name'), 'error');
+          if (!taxNumber && !crNumber) return toast(bi('أدخل الرقم الضريبي أو السجل التجاري للشركة', 'Enter company Tax ID or CR number'), 'error');
+        } else {
+          if (!name) return toast(bi('أدخل اسم العميل', 'Enter customer name'), 'error');
+        }
+        if (!phone) return toast(bi('أدخل رقم هاتف العميل', 'Enter customer phone number'), 'error');
+        if (!address) return toast(bi('أدخل عنوان العميل', 'Enter customer address'), 'error');
+
+        try {
+          const created = await api('/api/customers', {
+            method: 'POST',
+            body: { customerType: ctype, name, companyName, phone, address, taxNumber, crNumber }
+          });
+          state.customers.push(created);
+          state.posCustomerId = created.id;
+          closeModal();
+          toast(bi(`✅ تم إضافة واختيار العميل: ${ctype === 'company' ? created.companyName : created.name}`, `✅ Customer saved: ${created.name}`), 'success');
+          if (typeof onCreated === 'function') onCreated(created);
+          else render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    };
+    paint();
+  }
+
+  function validateDeliveryBeforeCheckout(onReady) {
+    if (state.posOrderType !== 'delivery') return true;
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    if (!state.posCustomerId) {
+      toast(bi('لطلب التوصيل: يجب اختيار عميل مسجّل أو إضافة بيانات العميل (فرد أو شركة) أولاً', 'For Delivery: select an existing customer or add a new customer first'), 'error');
+      openQuickAddCustomerModal(() => {
+        render();
+        if (typeof onReady === 'function') onReady();
+      }, state.posCustomerSearch || '');
+      return false;
+    }
+    return true;
   }
 
   function openQuickShiftModal() {
@@ -71,13 +178,20 @@
       openQuickShiftModal();
       return;
     }
+    if (!existingOpenOrder && !validateDeliveryBeforeCheckout(() => openPaymentModal(null))) {
+      return;
+    }
 
     const s = state.settings || {};
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
     const totals = existingOpenOrder
       ? { total: Number(existingOpenOrder.totalAmount), subtotal: Number(existingOpenOrder.subtotal), tax: Number(existingOpenOrder.taxAmount) }
       : computeCartTotals();
 
     const taxIdLabel = pick(s.taxIdLabelAr || 'الرقم الضريبي للعميل', s.taxIdLabelEn || 'Buyer Tax ID');
+    const selectedCust = state.posCustomerId ? state.customers.find(c => c.id === Number(state.posCustomerId)) : null;
+    const selectedDriver = state.posDriverId ? (state.drivers || []).find(d => d.id === Number(state.posDriverId)) : null;
 
     let method = 'cash';
     const renderModalBody = () => {
@@ -86,6 +200,13 @@
           <span style="font-weight:700">${esc(t('amountDue'))} (${esc(s.countryCode || 'SA')})</span>
           <span style="font-size:1.5rem;font-weight:800;color:var(--primary)">${fmt(totals.total)}</span>
         </div>
+
+        ${!existingOpenOrder && state.posOrderType === 'delivery' ? `
+          <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);margin-bottom:12px;font-size:0.83rem">
+            <div style="font-weight:800;color:var(--primary);margin-bottom:4px">🚚 ${bi('ملخص التوصيل', 'Delivery Summary')}</div>
+            ${selectedCust ? `<div>${selectedCust.customerType === 'company' ? '🏢' : '👤'} <b>${esc(selectedCust.customerType === 'company' ? (selectedCust.companyName || selectedCust.name) : selectedCust.name)}</b> • <span dir="ltr">${esc(selectedCust.phone || '')}</span></div><div>📍 ${esc(selectedCust.address || '—')}</div>` : ''}
+            ${selectedDriver ? `<div style="margin-top:3px">🛵 ${bi('السائق', 'Driver')}: <b>${esc(selectedDriver.nameAr)} (#${selectedDriver.id})</b></div>` : ''}
+          </div>` : ''}
 
         <div class="field">
           <label>${esc(t('paymentMethod'))}</label>
@@ -121,18 +242,18 @@
             <div class="field">
               <label>${esc(t('selectCustomer'))}</label>
               ${state.customers.length === 0
-                ? `<div class="badge badge-danger" style="padding:8px 10px;display:block">${state.lang === 'en' ? 'No customers yet — add a customer first in Customers screen.' : 'لا يوجد عملاء بعد — أضف عميلاً أولاً من شاشة العملاء والمحافظ.'}</div>`
+                ? `<div class="badge badge-danger" style="padding:8px 10px;display:block">${state.lang === 'en' ? 'No customers yet — add a customer first.' : 'لا يوجد عملاء بعد — أضف عميلاً أولاً.'}</div>`
                 : `<select id="pay-customer-id" class="select">
-                    ${state.customers.map(c => `<option value="${c.id}" ${state.posCustomerId === c.id ? 'selected' : ''}>${esc(c.name)} (${fmt(c.walletBalance)})</option>`).join('')}
+                    ${state.customers.map(c => `<option value="${c.id}" ${Number(state.posCustomerId) === c.id ? 'selected' : ''}>${c.customerType === 'company' ? '🏢 ' : '👤 '}${esc(c.customerType === 'company' ? (c.companyName || c.name) : c.name)} (${fmt(c.walletBalance)})</option>`).join('')}
                   </select>`}
             </div>` : ''}
         </div>
 
-        <details style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px">
+        <details style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px" ${selectedCust?.customerType === 'company' ? 'open' : ''}>
           <summary style="cursor:pointer;font-weight:700">${esc(t('b2bSection'))} — ${esc(pick(s.b2bInvoiceTitleAr, s.b2bInvoiceTitleEn))}</summary>
           <div class="grid-2" style="margin-top:10px">
-            <div class="field"><label>${esc(t('buyerCompany'))}</label><input id="pay-b2b-name" class="input" placeholder="..." /></div>
-            <div class="field"><label>${esc(taxIdLabel)}</label><input id="pay-b2b-vat" class="input" placeholder="${esc(s.taxIdHint || '')}" /></div>
+            <div class="field"><label>${esc(t('buyerCompany'))}</label><input id="pay-b2b-name" class="input" value="${esc(selectedCust?.customerType === 'company' ? (selectedCust.companyName || selectedCust.name) : '')}" placeholder="..." /></div>
+            <div class="field"><label>${esc(taxIdLabel)}</label><input id="pay-b2b-vat" class="input" value="${esc(selectedCust?.customerType === 'company' ? (selectedCust.taxNumber || '') : '')}" placeholder="${esc(s.taxIdHint || '')}" /></div>
           </div>
         </details>
 
@@ -181,16 +302,17 @@
 
           const buyerCompanyName = document.getElementById('pay-b2b-name')?.value.trim() || '';
           const buyerVatNumber = document.getElementById('pay-b2b-vat')?.value.trim() || '';
-          const isB2bInvoice = !!(buyerCompanyName || buyerVatNumber);
           const selectedCustomerId = document.getElementById('pay-customer-id')
             ? Number(document.getElementById('pay-customer-id').value)
-            : state.posCustomerId;
+            : (state.posCustomerId ? Number(state.posCustomerId) : null);
+          const custObj = selectedCustomerId ? state.customers.find(c => c.id === selectedCustomerId) : null;
+          const isB2bInvoice = !!(buyerCompanyName || buyerVatNumber || custObj?.customerType === 'company');
 
           let res;
           if (existingOpenOrder) {
             res = await api(`/api/orders/${existingOpenOrder.id}/pay`, {
               method: 'POST',
-              body: { paymentMethod: method, cashPaid, cardPaid, customerId: selectedCustomerId || null, isB2bInvoice, buyerCompanyName, buyerVatNumber }
+              body: { paymentMethod: method, cashPaid, cardPaid, customerId: selectedCustomerId || null, isB2bInvoice, buyerCompanyName, buyerVatNumber, buyerCrNumber: custObj?.crNumber || '' }
             });
           } else {
             res = await api('/api/orders', {
@@ -199,6 +321,7 @@
                 orderType: state.posOrderType,
                 tableId: state.posOrderType === 'dine_in' ? state.posTableId : null,
                 customerId: selectedCustomerId,
+                driverId: state.posOrderType === 'delivery' && state.posDriverId ? Number(state.posDriverId) : null,
                 discountAmount: Number(state.posDiscount || 0),
                 payNow: true,
                 paymentMethod: method,
@@ -207,6 +330,7 @@
                 isB2bInvoice,
                 buyerCompanyName,
                 buyerVatNumber,
+                buyerCrNumber: custObj?.crNumber || '',
                 items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty }))
               }
             });
@@ -358,6 +482,44 @@
                 <option value="">${esc(t('selectTable'))}</option>
                 ${state.tables.map(tb => `<option value="${tb.id}" ${Number(state.posTableId) === tb.id ? 'selected' : ''}>${esc(pick(tb.nameAr, tb.nameEn))} (${tb.status === 'occupied' ? t('occupied') : t('available')})</option>`).join('')}
               </select>` : ''}
+            ${state.posOrderType === 'delivery' ? (() => {
+              const isEn = state.lang === 'en';
+              const bi = (ar, en) => (isEn ? en : ar);
+              const q = (state.posCustomerSearch || '').trim().toLowerCase();
+              const matchedCusts = state.customers.filter(c => {
+                if (!q) return true;
+                return (c.name || '').toLowerCase().includes(q)
+                  || (c.companyName || '').toLowerCase().includes(q)
+                  || (c.phone || '').toLowerCase().includes(q)
+                  || (c.address || '').toLowerCase().includes(q);
+              });
+              const selCust = state.posCustomerId ? state.customers.find(c => c.id === Number(state.posCustomerId)) : null;
+              const drivers = state.drivers || [];
+              return `
+                <div style="margin-top:6px;padding:8px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);display:grid;gap:6px">
+                  <select id="pos-driver-select" class="select" style="padding:6px 8px;font-size:0.84rem">
+                    <option value="">🛵 ${drivers.length ? bi('اختر سائق التوصيل...', 'Select Delivery Driver...') : bi('لا يوجد سائقون (أضفهم من قسم الموظفين)', 'No drivers (add in Employees)')}</option>
+                    ${drivers.map(dr => `<option value="${dr.id}" ${Number(state.posDriverId) === dr.id ? 'selected' : ''}>🛵 #${dr.id} ${esc(dr.nameAr)}${dr.phone ? ` (${esc(dr.phone)})` : ''}</option>`).join('')}
+                  </select>
+
+                  <div style="display:flex;gap:4px">
+                    <input id="pos-cust-search" class="input" style="padding:6px 8px;font-size:0.82rem" placeholder="🔍 ${bi('ابحث عن عميل بالاسم أو الجوال...', 'Search customer by name/phone...')}" value="${esc(state.posCustomerSearch || '')}" />
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-pos-add-cust" style="white-space:nowrap">+ ${bi('عميل جديد', 'New')}</button>
+                  </div>
+
+                  <select id="pos-cust-select" class="select" style="padding:6px 8px;font-size:0.82rem">
+                    <option value="">${matchedCusts.length ? bi(`-- اختر عميل مسجّل (${matchedCusts.length}) أو أضف جديد --`, `-- Select customer (${matchedCusts.length}) or add new --`) : bi('العميل غير موجود — اضغط «+ عميل جديد»', 'Not found — click "+ New"')}</option>
+                    ${matchedCusts.map(c => `<option value="${c.id}" ${Number(state.posCustomerId) === c.id ? 'selected' : ''}>${c.customerType === 'company' ? '🏢 ' : '👤 '}${esc(c.customerType === 'company' ? (c.companyName || c.name) : c.name)} • ${esc(c.phone || '')}</option>`).join('')}
+                  </select>
+
+                  ${selCust ? `
+                    <div style="padding:6px 8px;border-radius:8px;background:rgba(5,150,105,0.09);border:1px solid var(--primary);font-size:0.78rem;line-height:1.4">
+                      <div><b>${selCust.customerType === 'company' ? '🏢' : '👤'} ${esc(selCust.customerType === 'company' ? (selCust.companyName || selCust.name) : selCust.name)}</b> • <span dir="ltr">${esc(selCust.phone || '')}</span></div>
+                      ${selCust.address ? `<div>📍 ${esc(selCust.address)}</div>` : ''}
+                      ${selCust.customerType === 'company' && (selCust.taxNumber || selCust.crNumber) ? `<div>📄 ${selCust.taxNumber ? `VAT: ${esc(selCust.taxNumber)}` : ''} ${selCust.crNumber ? `• CR: ${esc(selCust.crNumber)}` : ''}</div>` : ''}
+                    </div>` : `<div style="font-size:0.76rem;color:var(--danger);font-weight:700">⚠️ ${bi('مطلوب اختيار عميل أو إضافته لإتمام التوصيل', 'Customer required for delivery')}</div>`}
+                </div>`;
+            })() : ''}
           </div>
 
           <div class="pos-cart-items">
@@ -424,6 +586,17 @@
     });
     host.querySelectorAll('[data-otype]').forEach(b => { b.onclick = () => { state.posOrderType = b.dataset.otype; render(); }; });
     document.getElementById('pos-table-select')?.addEventListener('change', (e) => { state.posTableId = e.target.value ? Number(e.target.value) : null; });
+    document.getElementById('pos-driver-select')?.addEventListener('change', (e) => { state.posDriverId = e.target.value ? Number(e.target.value) : null; });
+    document.getElementById('pos-cust-select')?.addEventListener('change', (e) => { state.posCustomerId = e.target.value ? Number(e.target.value) : null; render(); });
+    document.getElementById('pos-cust-search')?.addEventListener('input', (e) => {
+      const pos = e.target.selectionStart;
+      state.posCustomerSearch = e.target.value;
+      render();
+      const inp = document.getElementById('pos-cust-search');
+      if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+    });
+    document.getElementById('btn-pos-add-cust')?.addEventListener('click', () => openQuickAddCustomerModal(() => render(), state.posCustomerSearch || ''));
+
     host.querySelectorAll('[data-inc]').forEach(b => { b.onclick = () => changeQty(Number(b.dataset.inc), 1); });
     host.querySelectorAll('[data-dec]').forEach(b => { b.onclick = () => changeQty(Number(b.dataset.dec), -1); });
     document.getElementById('pos-discount-input').onchange = (e) => { state.posDiscount = Math.max(0, Number(e.target.value || 0)); render(); };
@@ -434,13 +607,21 @@
     document.getElementById('btn-pos-quick-cash')?.addEventListener('click', async () => {
       if (state.posSubmitting || state.posCart.length === 0) return;
       if (!state.currentShift) return openQuickShiftModal();
+      if (!validateDeliveryBeforeCheckout(() => document.getElementById('btn-pos-quick-cash')?.click())) return;
       state.posSubmitting = true;
       try {
+        const custObj = state.posCustomerId ? state.customers.find(c => c.id === Number(state.posCustomerId)) : null;
         const res = await api('/api/orders', {
           method: 'POST',
           body: {
             orderType: state.posOrderType,
             tableId: state.posOrderType === 'dine_in' ? state.posTableId : null,
+            customerId: state.posCustomerId ? Number(state.posCustomerId) : null,
+            driverId: state.posOrderType === 'delivery' && state.posDriverId ? Number(state.posDriverId) : null,
+            isB2bInvoice: custObj?.customerType === 'company',
+            buyerCompanyName: custObj?.customerType === 'company' ? (custObj.companyName || custObj.name) : '',
+            buyerVatNumber: custObj?.customerType === 'company' ? (custObj.taxNumber || '') : '',
+            buyerCrNumber: custObj?.customerType === 'company' ? (custObj.crNumber || '') : '',
             discountAmount: Number(state.posDiscount || 0),
             payNow: true,
             paymentMethod: 'cash',
@@ -638,7 +819,10 @@
                 <tr>
                   <td><b>${esc(o.orderNo)}</b></td>
                   <td>${esc(o.customerName || '—')}</td>
-                  <td>${esc(o.orderType)} ${o.tableCode ? `(${esc(o.tableCode)})` : ''}</td>
+                  <td>
+                    ${esc(o.orderType)} ${o.tableCode ? `(${esc(o.tableCode)})` : ''}
+                    ${o.driverName ? `<div><span class="badge badge-warning">🛵 ${esc(o.driverName)}</span></div>` : ''}
+                  </td>
                   <td>${o.taxAmount.toFixed(o.currencyDecimals ?? 2)} (${o.taxRate}%)</td>
                   <td><b>${o.totalAmount.toFixed(o.currencyDecimals ?? 2)} ${esc(sym)}</b></td>
                   <td>

@@ -217,7 +217,7 @@
   }
 
   async function refreshCoreData() {
-    const [settings, network, countries, menu, tables, printers, customers, shiftRes] = await Promise.all([
+    const [settings, network, countries, menu, tables, printers, customers, shiftRes, drivers, departments] = await Promise.all([
       api('/api/settings'),
       api('/api/network-info'),
       api('/api/countries'),
@@ -226,6 +226,8 @@
       api('/api/kitchen-printers'),
       api('/api/customers'),
       api('/api/shifts/current'),
+      api('/api/employees/drivers').catch(() => []),
+      api('/api/departments').catch(() => []),
     ]);
     state.settings = settings;
     state.network = network;
@@ -236,6 +238,8 @@
     state.printers = printers || [];
     state.customers = customers || [];
     state.currentShift = shiftRes.shift || null;
+    state.drivers = drivers || [];
+    state.departments = departments || [];
   }
 
   async function refreshMenuData() {
@@ -339,24 +343,44 @@
   }
 
   let loginSubmitting = false;
-  async function loginWithPin(pin) {
+  let loginEmpIdBuffer = localStorage.getItem('msoft_last_emp_id') || '1';
+  let loginActiveField = 'pin'; // 'id' | 'pin'
+
+  async function loginWithCredentials(empIdRaw, pinRaw) {
     if (loginSubmitting) return;
-    const cleanPin = String(pin || '').trim();
-    if (!cleanPin) return;
+    const cleanId = parseInt(String(empIdRaw || '').trim(), 10);
+    const cleanPin = String(pinRaw || '').trim();
+    if (!cleanId || cleanId <= 0) {
+      toast(state.lang === 'en' ? 'Enter Employee ID (e.g. 1)' : 'أدخل رقم الموظف (ID) أولاً (مثلاً 1 للمدير)', 'error');
+      return;
+    }
+    if (!cleanPin) {
+      toast(state.lang === 'en' ? 'Enter password (1–8 digits)' : 'أدخل الرقم السري (من 1 إلى 8 أرقام)', 'error');
+      return;
+    }
     loginSubmitting = true;
     try {
-      const res = await api('/api/auth/login', { method: 'POST', body: { pin: cleanPin } });
+      const res = await api('/api/auth/login', { method: 'POST', body: { employeeId: cleanId, pin: cleanPin } });
       state.token = res.token;
       state.user = res.user;
       state.pinBuffer = '';
+      localStorage.setItem('msoft_last_emp_id', String(cleanId));
       localStorage.setItem('msoft_token', res.token);
       await refreshCoreData();
+      // Land on employee's department default view if current view is not permitted
+      const allowed = res.user.allowedViews || [];
+      if (allowed.length && !allowed.includes(state.view)) {
+        state.view = res.user.defaultView || allowed[0];
+      }
       startPrintQueuePoller();
-      toast(state.lang === 'en' ? `Welcome ${res.user.nameEn || res.user.nameAr} — msoft` : `مرحباً ${res.user.nameAr} — msoft`, 'success');
+      const deptLbl = state.lang === 'en' ? (res.user.departmentEn || res.user.role) : (res.user.departmentAr || res.user.role);
+      toast(state.lang === 'en'
+        ? `Welcome ${res.user.nameEn || res.user.nameAr} (ID #${res.user.id} • ${deptLbl})`
+        : `مرحباً ${res.user.nameAr} (رقم ${res.user.id} • ${deptLbl})`, 'success');
       render();
     } catch (err) {
       state.pinBuffer = '';
-      toast(err.message || (state.lang === 'en' ? 'Invalid PIN' : 'رمز PIN غير صحيح'), 'error');
+      toast(err.message || (state.lang === 'en' ? 'Invalid Employee ID or password' : 'رقم الموظف أو الرقم السري غير صحيح'), 'error');
       render();
     } finally {
       loginSubmitting = false;
@@ -373,30 +397,45 @@
 
   function renderLogin() {
     const root = document.getElementById('app-root');
-    const dots = [0, 1, 2, 3].map(i => `<span class="pin-dot ${i < state.pinBuffer.length ? 'filled' : ''}"></span>`).join('');
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+
     root.innerHTML = `
       <div class="login-shell">
         <div class="login-card">
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
-            <button class="btn btn-sm" id="btn-login-lang">${state.lang === 'ar' ? 'English' : 'عربي'}</button>
+            <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=1.6.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=1.7.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft')}</div>
           <div class="brand-sub">msoft — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
-          <div class="pin-dots">${dots}</div>
-          <input id="pin-text-input" class="input" type="password" inputmode="numeric" placeholder="${esc(t('pinPlaceholder'))}" value="${esc(state.pinBuffer)}" style="text-align:center;font-size:1.05rem;letter-spacing:0.25em" />
-          <div class="pin-pad">
-            ${['1','2','3','4','5','6','7','8','9'].map(n => `<button class="pin-key" data-pin="${n}">${n}</button>`).join('')}
-            <button class="pin-key" id="pin-clear">${esc(t('clear'))}</button>
-            <button class="pin-key" data-pin="0">0</button>
-            <button class="pin-key primary" id="pin-submit">${esc(t('login'))}</button>
+
+          <div style="text-align:start;margin-top:8px">
+            <div class="field" style="margin-bottom:8px">
+              <label style="font-weight:800;font-size:0.82rem">🆔 ${bi('رقم الموظف (ID) — المدير الرئيسي = 1', 'Employee ID (Main Admin = 1)')}</label>
+              <input id="emp-id-input" class="input" type="text" inputmode="numeric" placeholder="1" value="${esc(loginEmpIdBuffer)}"
+                     style="text-align:center;font-size:1.08rem;font-weight:900;border-color:${loginActiveField === 'id' ? 'var(--primary)' : 'var(--border)'}" />
+            </div>
+            <div class="field" style="margin-bottom:10px">
+              <label style="font-weight:800;font-size:0.82rem">🔐 ${bi('الرقم السري (من رقم واحد إلى 8 أرقام)', 'Secret Password (1–8 digits)')}</label>
+              <input id="pin-text-input" class="input" type="password" inputmode="numeric" maxlength="8" placeholder="${bi('أدخل الرقم السري', 'Enter password')}" value="${esc(state.pinBuffer)}"
+                     style="text-align:center;font-size:1.1rem;letter-spacing:0.25em;border-color:${loginActiveField === 'pin' ? 'var(--primary)' : 'var(--border)'}" />
+            </div>
           </div>
+
+          <div class="pin-pad">
+            ${['1','2','3','4','5','6','7','8','9'].map(n => `<button type="button" class="pin-key" data-pin="${n}">${n}</button>`).join('')}
+            <button type="button" class="pin-key" id="pin-clear">${esc(t('clear'))}</button>
+            <button type="button" class="pin-key" data-pin="0">0</button>
+            <button type="button" class="pin-key primary" id="pin-submit">${esc(t('login'))}</button>
+          </div>
+
           <div class="client-box">
             <div style="font-size:0.8rem;font-weight:700;color:var(--text-muted);margin-bottom:6px">${esc(t('clientBoxTitle'))}</div>
             <div style="display:flex;gap:6px">
               <input id="client-url-input" class="input" dir="ltr" placeholder="${esc(t('clientUrlPlaceholder'))}" value="${esc(state.serverUrl)}" />
-              <button class="btn btn-sm" id="btn-save-client-url">${esc(t('connect'))}</button>
+              <button type="button" class="btn btn-sm" id="btn-save-client-url">${esc(t('connect'))}</button>
             </div>
           </div>
         </div>
@@ -407,20 +446,58 @@
       localStorage.setItem('msoft_lang', state.lang);
       render();
     };
+
+    const idInput = document.getElementById('emp-id-input');
     const pinInput = document.getElementById('pin-text-input');
-    pinInput.addEventListener('input', (e) => { state.pinBuffer = e.target.value; });
-    pinInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') loginWithPin(state.pinBuffer); });
+
+    idInput.addEventListener('focus', () => { loginActiveField = 'id'; });
+    pinInput.addEventListener('focus', () => { loginActiveField = 'pin'; });
+
+    idInput.addEventListener('input', (e) => {
+      loginEmpIdBuffer = e.target.value.replace(/\D/g, '').slice(0, 6);
+      e.target.value = loginEmpIdBuffer;
+    });
+    idInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { loginActiveField = 'pin'; pinInput.focus(); }
+    });
+
+    pinInput.addEventListener('input', (e) => {
+      state.pinBuffer = e.target.value.replace(/\D/g, '').slice(0, 8);
+      e.target.value = state.pinBuffer;
+    });
+    pinInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loginWithCredentials(loginEmpIdBuffer, state.pinBuffer);
+    });
+
     root.querySelectorAll('[data-pin]').forEach(btn => {
       btn.onclick = () => {
-        if (state.pinBuffer.length < 8) {
-          state.pinBuffer += btn.dataset.pin;
-          renderLogin();
-          if (state.pinBuffer.length === 4) loginWithPin(state.pinBuffer);
+        if (loginActiveField === 'id') {
+          if (loginEmpIdBuffer.length < 6) {
+            loginEmpIdBuffer += btn.dataset.pin;
+            idInput.value = loginEmpIdBuffer;
+          }
+        } else {
+          if (state.pinBuffer.length < 8) {
+            state.pinBuffer += btn.dataset.pin;
+            pinInput.value = state.pinBuffer;
+          }
         }
       };
     });
-    document.getElementById('pin-clear').onclick = () => { state.pinBuffer = ''; renderLogin(); };
-    document.getElementById('pin-submit').onclick = () => loginWithPin(state.pinBuffer);
+
+    document.getElementById('pin-clear').onclick = () => {
+      if (loginActiveField === 'id') {
+        loginEmpIdBuffer = '';
+        idInput.value = '';
+        idInput.focus();
+      } else {
+        state.pinBuffer = '';
+        pinInput.value = '';
+        pinInput.focus();
+      }
+    };
+    document.getElementById('pin-submit').onclick = () => loginWithCredentials(loginEmpIdBuffer, state.pinBuffer);
+
     document.getElementById('btn-save-client-url').onclick = async () => {
       const val = document.getElementById('client-url-input').value.trim().replace(/\/+$/, '');
       if (val) {
@@ -443,11 +520,62 @@
     };
   }
 
+  function openQuickAttendanceModal() {
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    openModal(`⏰ ${bi('تسجيل حضور وانصراف الموظفين', 'Employee Attendance Check-In / Out')}`, `
+      <div style="margin-bottom:10px;font-size:0.86rem;color:var(--text-muted)">
+        ${bi('يمكنك تسجيل حضورك أو انصرافك مباشرة، أو إدخال رقم الموظف (ID) والرقم السري لأي موظف آخر.', 'Clock in/out directly for yourself, or enter any employee ID + password.')}
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>🆔 ${bi('رقم الموظف (ID)', 'Employee ID')}</label><input id="qa-emp-id" class="input" type="number" min="1" value="${state.user?.id || 1}" /></div>
+        <div class="field"><label>🔐 ${bi('الرقم السري (اختياري للمدير)', 'Password (Optional for Admin)')}</label><input id="qa-emp-pin" class="input" type="password" inputmode="numeric" maxlength="8" placeholder="${bi('للتسجيل لموظف آخر', 'For another employee')}" /></div>
+      </div>
+      <div class="field"><label>${bi('ملاحظة (اختياري)', 'Note (Optional)')}</label><input id="qa-note" class="input" placeholder="${bi('مثال: وردية صباحية', 'e.g. Morning shift')}" /></div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button type="button" class="btn btn-success" id="btn-qa-in" style="flex:1">🟢 ${bi('تسجيل حضور', 'Check In')}</button>
+        <button type="button" class="btn btn-danger" id="btn-qa-out" style="flex:1">🔴 ${bi('تسجيل انصراف', 'Check Out')}</button>
+      </div>
+    `);
+    const doAction = async (endpoint) => {
+      try {
+        const empId = Number(document.getElementById('qa-emp-id')?.value || state.user?.id || 0);
+        const pin = (document.getElementById('qa-emp-pin')?.value || '').trim();
+        const notes = (document.getElementById('qa-note')?.value || '').trim();
+        const res = await api(endpoint, { method: 'POST', body: { employeeId: empId || null, pin: pin || null, notes } });
+        closeModal();
+        toast(endpoint.includes('check-in')
+          ? bi(`✅ تم تسجيل حضور ${res.employeeNameAr} (ID #${res.employeeId})`, `✅ Checked in ${res.employeeNameAr}`)
+          : bi(`✅ تم تسجيل انصراف ${res.employeeNameAr} — ساعات العمل: ${res.workedHours} ساعة`, `✅ Checked out ${res.employeeNameAr} (${res.workedHours}h)`), 'success');
+        if (state.view === 'employees') render();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    document.getElementById('btn-qa-in').onclick = () => doAction('/api/attendance/check-in');
+    document.getElementById('btn-qa-out').onclick = () => doAction('/api/attendance/check-out');
+  }
+
   function render() {
     applyThemeAndLang();
     if (!state.user) return renderLogin();
 
     const s = state.settings || {};
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    const allowedViews = Array.isArray(state.user.allowedViews) && state.user.allowedViews.length > 0
+      ? state.user.allowedViews
+      : ['pos', 'car_orders', 'tables', 'kds', 'orders', 'shifts', 'dashboard', 'reports', 'menu', 'inventory', 'purchases', 'expenses', 'customers', 'accounting', 'branches', 'employees', 'settings'];
+
+    const canAccess = (viewId) => {
+      if (state.user.role === 'admin' || state.user.department === 'management') return true;
+      const mapped = viewId === 'cars' ? 'car_orders' : (viewId === 'hr' ? 'employees' : viewId);
+      return allowedViews.includes(mapped) || allowedViews.includes(viewId);
+    };
+
+    if (!canAccess(state.view)) {
+      const defView = state.user.defaultView === 'car_orders' ? 'cars' : (state.user.defaultView || 'orders');
+      state.view = defView;
+    }
+
     const taxBadge = !s.taxEnabled || Number(s.taxRate) <= 0
       ? t('taxFreeShort')
       : `${s.taxRate}% • ${s.taxInclusive ? t('inclusiveShort') : t('exclusiveShort')}`;
@@ -455,7 +583,7 @@
       ? `Client → ${state.serverUrl}`
       : (s.deploymentMode === 'client' ? t('clientModeBadge') : `Server • ${state.network?.primaryServerUrl || ':5050'}`);
 
-    const navGroups = [
+    const allNavGroups = [
       {
         title: t('navPosGroup'),
         items: [
@@ -482,20 +610,27 @@
       {
         title: t('navFinGroup'),
         items: [
+          { id: 'employees', label: bi('الموظفين والحضور', 'Employees & Attendance'), icon: '🪪' },
           { id: 'accounting', label: t('navAccounting'), icon: '⚖️' },
           { id: 'branches', label: t('navBranches'), icon: '🏢' },
-          { id: 'hr', label: t('navHr'), icon: '⭐' },
           { id: 'settings', label: t('navSettings'), icon: '⚙️' },
         ]
       }
     ];
+
+    const navGroups = allNavGroups
+      .map(g => ({ title: g.title, items: g.items.filter(it => canAccess(it.id)) }))
+      .filter(g => g.items.length > 0);
+
+    const isAdminOrAcc = state.user.role === 'admin' || state.user.department === 'management' || state.user.department === 'accounting';
+    const userDeptLabel = isEn ? (state.user.departmentEn || state.user.role) : (state.user.departmentAr || state.user.role);
 
     const root = document.getElementById('app-root');
     root.innerHTML = `
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.6.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.7.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft')}</div>
               <div class="sidebar-ver">msoft • ${esc(t('sidebarVer'))}</div>
@@ -513,7 +648,7 @@
           <div class="sidebar-footer">
             <div>
               <div style="font-weight:700;font-size:0.86rem">${esc(pick(state.user.nameAr, state.user.nameEn))}</div>
-              <div style="font-size:0.74rem;color:var(--sidebar-muted)">${esc(state.user.role)}</div>
+              <div style="font-size:0.74rem;color:var(--sidebar-muted)">ID #${state.user.id} • ${esc(userDeptLabel)}</div>
             </div>
             <button class="btn btn-sm" id="btn-logout">${esc(t('logout'))}</button>
           </div>
@@ -522,16 +657,18 @@
         <div class="main-area">
           <header class="topbar">
             <div class="topbar-group">
-              <span class="badge ${state.currentShift ? 'badge-success' : 'badge-danger'}" id="topbar-shift-badge" style="cursor:pointer">
-                ${state.currentShift ? `🟢 ${esc(t('shiftOpenBadge'))}: ${esc(state.currentShift.shiftNo)}` : `🔴 ${esc(t('noShiftBadge'))}`}
-              </span>
+              ${canAccess('shifts') ? `
+                <span class="badge ${state.currentShift ? 'badge-success' : 'badge-danger'}" id="topbar-shift-badge" style="cursor:pointer">
+                  ${state.currentShift ? `🟢 ${esc(t('shiftOpenBadge'))}: ${esc(state.currentShift.shiftNo)}` : `🔴 ${esc(t('noShiftBadge'))}`}
+                </span>` : ''}
               <span class="badge badge-primary" id="topbar-country-badge" style="cursor:pointer">
                 ${esc(s.countryCode || 'SA')} • ${esc(taxBadge)}
               </span>
               <span class="badge badge-accent">${esc(modeLabel)}</span>
             </div>
             <div class="topbar-group">
-              <button type="button" class="btn btn-sm btn-danger" id="btn-topbar-daily-close">🔒 ${esc(t('dailyCloseBtn'))}</button>
+              <button type="button" class="btn btn-sm btn-success" id="btn-topbar-attendance">⏰ ${bi('حضور / انصراف', 'Clock In/Out')}</button>
+              ${isAdminOrAcc ? `<button type="button" class="btn btn-sm btn-danger" id="btn-topbar-daily-close">🔒 ${esc(t('dailyCloseBtn'))}</button>` : ''}
               <button type="button" class="btn btn-sm" id="btn-topbar-accent">🎨 ${esc(t('themeColorBtn'))}</button>
               <a class="btn btn-sm" href="?display=queue" target="_blank">📺 ${esc(t('queueScreen'))}</a>
               <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? `☀️ ${esc(t('lightMode'))}` : `🌙 ${esc(t('darkMode'))}`}</button>
@@ -547,9 +684,10 @@
       btn.onclick = () => { state.view = btn.dataset.view; render(); };
     });
     document.getElementById('btn-logout').onclick = logout;
-    document.getElementById('btn-topbar-daily-close').onclick = () => {
+    document.getElementById('btn-topbar-attendance').onclick = openQuickAttendanceModal;
+    document.getElementById('btn-topbar-daily-close')?.addEventListener('click', () => {
       if (window.MsoftReports) window.MsoftReports.openDailyCloseModal(() => render());
-    };
+    });
     document.getElementById('btn-topbar-accent').onclick = openAccentColorModal;
     document.getElementById('btn-toggle-theme').onclick = () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -561,13 +699,15 @@
       localStorage.setItem('msoft_lang', state.lang);
       render();
     };
-    document.getElementById('topbar-shift-badge').onclick = () => { state.view = 'shifts'; render(); };
-    document.getElementById('topbar-country-badge').onclick = () => { state.view = 'settings'; render(); };
+    document.getElementById('topbar-shift-badge')?.addEventListener('click', () => { if (canAccess('shifts')) { state.view = 'shifts'; render(); } });
+    document.getElementById('topbar-country-badge').onclick = () => { if (canAccess('settings')) { state.view = 'settings'; render(); } };
 
     const host = document.getElementById('view-host');
     const views = window.MsoftViews || {};
     if (views[state.view]) {
       views[state.view](host);
+    } else if (state.view === 'employees' && views.hr) {
+      views.hr(host);
     } else {
       host.innerHTML = `<div class="card">...</div>`;
     }

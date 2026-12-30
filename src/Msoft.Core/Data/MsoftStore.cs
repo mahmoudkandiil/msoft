@@ -710,7 +710,7 @@ public sealed class MsoftStore : IDisposable
 
     private static void EnsureDefaults(DataSnapshot s)
     {
-        s.SchemaVersion = 3;
+        s.SchemaVersion = 4;
         s.PrintJobs ??= new();
         s.Categories ??= new();
         s.MenuItems ??= new();
@@ -721,6 +721,21 @@ public sealed class MsoftStore : IDisposable
         s.Stocktakes ??= new();
         s.DailyClosures ??= new();
         s.BackupLogs ??= new();
+        s.AttendanceRecords ??= new();
+
+        // Normalize all employees' Department & Role so legacy accounts upgrade cleanly
+        foreach (var u in s.Users)
+        {
+            u.Department = AuthService.NormalizeDepartment(u.Department, u.Role);
+            u.Role = AuthService.RoleForDepartment(u.Department, u.Role);
+        }
+
+        // Normalize customer types (individual | company)
+        foreach (var c in s.Customers)
+        {
+            if (string.IsNullOrWhiteSpace(c.CustomerType) || (c.CustomerType != "individual" && c.CustomerType != "company"))
+                c.CustomerType = "individual";
+        }
 
         var defaults = CountryCatalog.CreateDefaultCountries();
         var defaultArabCodes = defaults.Select(d => d.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -849,6 +864,7 @@ public sealed class MsoftStore : IDisposable
         SyncSeq(s, "stocktake", s.Stocktakes.Select(x => x.Id));
         SyncSeq(s, "daily_closure", s.DailyClosures.Select(x => x.Id));
         SyncSeq(s, "backup_log", s.BackupLogs.Select(x => x.Id));
+        SyncSeq(s, "attendance", s.AttendanceRecords.Select(x => x.Id));
     }
 
     public object VerifyDatabaseIntegrity()
@@ -869,6 +885,9 @@ public sealed class MsoftStore : IDisposable
                 sqlSchema.Contains("dbo.PrintJobs") &&
                 sqlSchema.Contains("CreditSettledAmount") &&
                 sqlSchema.Contains("CarPlate");
+            var hasSchemaV4Tables = hasSchemaV3Tables &&
+                sqlSchema.Contains("dbo.Employees") &&
+                sqlSchema.Contains("dbo.AttendanceRecords");
 
             var catIds = s.Categories.Select(c => c.Id).ToHashSet();
             var printerIds = s.KitchenPrinters.Select(p => p.Id).ToHashSet();
@@ -894,7 +913,7 @@ public sealed class MsoftStore : IDisposable
             if (!bs.IsBalanced) issues.Add($"الميزانية العمومية غير متوازنة (Assets={bs.TotalAssets}, L+E={bs.LiabilitiesAndEquity})");
             if (s.Countries.Count < 20) issues.Add($"عدد الدول العربية أقل من 20 ({s.Countries.Count})");
             if (!s.Accounts.Any(a => a.Code == "4105")) issues.Add("حساب 4105 (إيرادات طلبات السيارة) مفقود");
-            if (!hasSchemaV3Tables) issues.Add("مخطط SQL Server Schema v3 غير مكتمل");
+            if (!hasSchemaV4Tables) issues.Add("مخطط SQL Server Schema v4 غير مكتمل");
             if (orphanMenuItems > 0) issues.Add($"يوجد {orphanMenuItems} صنف مرتبط بتصنيف محذوف (يمكن إصلاحه تلقائياً)");
             if (orphanPrinterLinks > 0) issues.Add($"يوجد {orphanPrinterLinks} ارتباط بطابعة فرعية محذوفة (يمكن إصلاحه تلقائياً)");
             if (staleTables > 0) issues.Add($"يوجد {staleTables} طاولة مشغولة بدون فاتورة مفتوحة (يمكن إصلاحها تلقائياً)");
@@ -911,6 +930,7 @@ public sealed class MsoftStore : IDisposable
                 sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled,
                 sqlServerSchemaV2Ready = hasSchemaV3Tables,
                 sqlServerSchemaV3Ready = hasSchemaV3Tables,
+                sqlServerSchemaV4Ready = hasSchemaV4Tables,
                 lastSqlError = _lastSqlError,
                 trialBalanceBalanced = tb.IsBalanced,
                 balanceSheetBalanced = bs.IsBalanced,
@@ -1094,9 +1114,9 @@ public sealed class MsoftStore : IDisposable
         // Users (PBKDF2-SHA256 hashed PINs: Admin 1234, Cashier 2222, Accountant 3333)
         s.Users.AddRange(new[]
         {
-            new User { Id = 1, NameAr = "المدير العام", NameEn = "General Manager", Role = "admin", PinHash = AuthService.HashPin("1234"), Phone = "0500000001", MonthlySalary = 8000m, IsActive = true },
-            new User { Id = 2, NameAr = "كاشير الصالة", NameEn = "POS Cashier", Role = "cashier", PinHash = AuthService.HashPin("2222"), Phone = "0500000002", MonthlySalary = 4500m, IsActive = true },
-            new User { Id = 3, NameAr = "المحاسب", NameEn = "Accountant", Role = "accountant", PinHash = AuthService.HashPin("3333"), Phone = "0500000003", MonthlySalary = 6000m, IsActive = true },
+            new User { Id = 1, NameAr = "المدير العام", NameEn = "General Manager", Role = "admin", Department = "management", PinHash = AuthService.HashPin("1234"), Phone = "0500000001", MonthlySalary = 8000m, IsActive = true },
+            new User { Id = 2, NameAr = "كاشير الصالة", NameEn = "POS Cashier", Role = "cashier", Department = "sales", PinHash = AuthService.HashPin("2222"), Phone = "0500000002", MonthlySalary = 4500m, IsActive = true },
+            new User { Id = 3, NameAr = "المحاسب", NameEn = "Accountant", Role = "accountant", Department = "accounting", PinHash = AuthService.HashPin("3333"), Phone = "0500000003", MonthlySalary = 6000m, IsActive = true },
         });
         s.Sequences["user"] = 3;
 

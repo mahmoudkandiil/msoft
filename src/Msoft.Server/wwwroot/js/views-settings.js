@@ -67,7 +67,6 @@
     }
     const s = state.settings;
     const net = state.network || {};
-    const users = await api('/api/users').catch(() => []);
 
     host.innerHTML = `
       <div class="card">
@@ -893,7 +892,7 @@
               <div style="font-weight:800;color:${h.ok ? 'var(--success)' : 'var(--danger)'};margin-bottom:4px">
                 ${h.ok ? bi('✅ قاعدة البيانات سليمة 100% ومتوافقة مع Schema v3', '✅ Database 100% healthy & Schema v3 ready') : bi('⚠️ ملاحظات فحص قاعدة البيانات', '⚠️ Database audit issues found')}
               </div>
-              <div>Schema v${h.schemaVersion} • ${bi('المزوّد', 'Provider')}: <b>${esc(h.activeProvider)}</b> • SQL Schema v3: ${h.sqlServerSchemaV3Ready ? '✅' : '❌'}</div>
+              <div>Schema v${h.schemaVersion} • ${bi('المزوّد', 'Provider')}: <b>${esc(h.activeProvider)}</b> • SQL Schema v4: ${h.sqlServerSchemaV4Ready ? '✅' : '❌'}</div>
               <div>${bi('ميزان المراجعة', 'Trial Balance')}: ${h.trialBalanceBalanced ? '✅' : '❌'} • ${bi('الميزانية', 'Balance Sheet')}: ${h.balanceSheetBalanced ? '✅' : '❌'}</div>
               <div>${bi('الفواتير', 'Orders')}: ${h.counts.orders} | ${bi('العملاء', 'Customers')}: ${h.counts.customers} | ${bi('سداد آجل', 'Credit Pmts')}: ${h.counts.creditPayments} | ${bi('الجرد', 'Stocktakes')}: ${h.counts.stocktakes} | ${bi('إغلاق يومي', 'EOD')}: ${h.counts.dailyClosures}</div>
               ${(h.issues || []).length ? `<ul style="margin:6px 0 0 16px;color:var(--danger)">${h.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
@@ -1013,7 +1012,7 @@
               <div style="font-weight:800;color:${h.ok ? 'var(--success)' : 'var(--danger)'};margin-bottom:4px">
                 ${h.ok ? '✅ قاعدة البيانات سليمة 100% ومتوافقة مع Schema v3' : '⚠️ ملاحظات فحص قاعدة البيانات'}
               </div>
-              <div>Schema v${h.schemaVersion} • المزوّد: <b>${esc(h.activeProvider)}</b> • SQL Schema v3: ${h.sqlServerSchemaV3Ready ? '✅' : '❌'}</div>
+              <div>Schema v${h.schemaVersion} • المزوّد: <b>${esc(h.activeProvider)}</b> • SQL Schema v4: ${h.sqlServerSchemaV4Ready ? '✅' : '❌'}</div>
               <div>ميزان المراجعة: ${h.trialBalanceBalanced ? '✅ متوازن' : '❌'} • الميزانية: ${h.balanceSheetBalanced ? '✅ متوازنة' : '❌'}</div>
               <div>الدول العربية: ${h.counts.countries} | الحسابات: ${h.counts.accounts} | التصنيفات: ${h.counts.categories} | الأصناف: ${h.counts.menuItems} | الفواتير: ${h.counts.orders} | إغلاق يومي: ${h.counts.dailyClosures}</div>
               ${(h.issues || []).length ? `<ul style="margin:6px 0 0 16px;color:var(--danger)">${h.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
@@ -1097,25 +1096,14 @@
           </div>
 
           <div style="display:flex;flex-direction:column;gap:14px">
-            <div class="card" style="background:var(--surface-alt)">
-              <div class="card-header">
-                <div style="font-weight:800">🔐 ${state.lang === 'en' ? 'Users & RBAC (PBKDF2 PIN)' : 'المستخدمون والصلاحيات (PIN مشفّر PBKDF2)'}</div>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-add-user">+ ${state.lang === 'en' ? 'User' : 'مستخدم'}</button>
+            <div class="card" style="background:var(--surface-alt);border:1px solid var(--primary)">
+              <div style="font-weight:900;font-size:1rem;color:var(--primary);margin-bottom:6px">🪪 ${state.lang === 'en' ? 'Employees, Departments & Attendance' : 'قسم الموظفين والأقسام والحضور والانصراف'}</div>
+              <div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:12px;line-height:1.5">
+                ${state.lang === 'en'
+                  ? 'User management has been replaced by the full Employees section — manage employee IDs (Main Admin = ID #1), 1–8 digit passwords, department-based permissions (Management, Sales, Kitchen, Prep, Accounting, Drivers), and Check-In / Check-Out attendance.'
+                  : 'تم استبدال قسم المستخدمين بقسم «الموظفين والحضور» المتكامل — لإدارة أرقام الموظفين (ID #1 للمدير الرئيسي)، الرقم السري (1–8 أرقام)، تحديد الصلاحيات تلقائياً حسب القسم (إدارة، مبيعات، مطبخ، تحضير، حسابات، سائقين)، وسجل الحضور والانصراف.'}
               </div>
-              <div class="table-wrap"><table class="data-table">
-                <thead><tr><th>${state.lang === 'en' ? 'Name' : 'الاسم'}</th><th>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</th><th>${state.lang === 'en' ? 'Salary' : 'الراتب'}</th><th>${state.lang === 'en' ? 'Action' : 'إجراء'}</th></tr></thead>
-                <tbody>
-                  ${users.map(u => `<tr>
-                    <td><b>${esc(pick(u.nameAr, u.nameEn))}</b></td>
-                    <td><span class="badge">${esc(u.role)}</span></td>
-                    <td>${u.monthlySalary}</td>
-                    <td style="display:flex;gap:4px">
-                      <button type="button" class="btn btn-sm" data-edit-user="${u.id}">${esc(t('edit'))}</button>
-                      ${u.id !== 1 ? `<button type="button" class="btn btn-danger btn-sm" data-del-user="${u.id}">${esc(t('delete'))}</button>` : ''}
-                    </td>
-                  </tr>`).join('')}
-                </tbody>
-              </table></div>
+              <button type="button" class="btn btn-primary" id="btn-goto-employees" style="width:100%">🪪 ${state.lang === 'en' ? 'Open Employees & Attendance Section' : 'فتح قسم الموظفين والحضور والانصراف'}</button>
             </div>
 
             <div class="card" style="background:var(--surface-alt);border:1px dashed var(--danger)">
@@ -1125,6 +1113,11 @@
             </div>
           </div>
         </div>`;
+
+      document.getElementById('btn-goto-employees').onclick = () => {
+        state.view = 'employees';
+        render();
+      };
 
       document.getElementById('bs-logo-file').onchange = async (e) => {
         const f = e.target.files?.[0];
@@ -1177,52 +1170,6 @@
           state.lang === 'en' ? 'Yes, Reset All' : 'نعم، مسح وإعادة البدء'
         );
       };
-
-      const openUserEditor = (existing = null) => {
-        openModal(existing ? (state.lang === 'en' ? 'Edit User' : 'تعديل المستخدم') : (state.lang === 'en' ? 'Add User' : 'إضافة مستخدم جديد'), `
-          <div class="field"><label>${state.lang === 'en' ? 'Name *' : 'الاسم *'}</label><input id="nu-name" class="input" value="${esc(existing?.nameAr || '')}" /></div>
-          <div class="grid-2">
-            <div class="field"><label>${state.lang === 'en' ? 'Role' : 'الصلاحية'}</label><select id="nu-role" class="select">
-              ${['cashier', 'accountant', 'admin', 'chef'].map(r => `<option value="${r}" ${existing?.role === r ? 'selected' : ''}>${r}</option>`).join('')}
-            </select></div>
-            <div class="field"><label>${existing ? (state.lang === 'en' ? 'New PIN (optional)' : 'رمز PIN جديد (اختياري)') : 'PIN *'}</label><input id="nu-pin" class="input" type="password" placeholder="4 digits" /></div>
-          </div>
-          <div class="field"><label>${state.lang === 'en' ? 'Monthly Salary' : 'الراتب الشهري'}</label><input id="nu-sal" class="input" type="number" min="0" value="${existing ? existing.monthlySalary : 4000}" /></div>
-          <button type="button" class="btn btn-primary" id="nu-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
-        document.getElementById('nu-save').onclick = async () => {
-          const name = document.getElementById('nu-name').value.trim();
-          const pin = document.getElementById('nu-pin').value.trim();
-          if (!name) return toast(state.lang === 'en' ? 'Enter name' : 'أدخل الاسم', 'error');
-          if (!existing && pin.length < 4) return toast(state.lang === 'en' ? 'PIN must be at least 4 digits' : 'رمز PIN يجب أن يكون 4 أرقام على الأقل', 'error');
-          try {
-            const body = { nameAr: name, nameEn: name, role: document.getElementById('nu-role').value, pin, monthlySalary: Number(document.getElementById('nu-sal').value || 0) };
-            if (existing) await api(`/api/users/${existing.id}`, { method: 'PUT', body });
-            else await api('/api/users', { method: 'POST', body });
-            closeModal(); toast('✓', 'success'); render();
-          } catch (e) { toast(e.message, 'error'); }
-        };
-      };
-
-      document.getElementById('btn-add-user').onclick = () => openUserEditor(null);
-      body.querySelectorAll('[data-edit-user]').forEach(b => {
-        b.onclick = () => {
-          const u = users.find(x => x.id === Number(b.dataset.editUser));
-          if (u) openUserEditor(u);
-        };
-      });
-      body.querySelectorAll('[data-del-user]').forEach(b => {
-        b.onclick = () => {
-          confirmDialog(
-            state.lang === 'en' ? 'Delete User' : 'حذف المستخدم',
-            state.lang === 'en' ? 'Are you sure you want to delete this user?' : 'هل تريد حذف هذا المستخدم؟',
-            async () => {
-              await api(`/api/users/${b.dataset.delUser}`, { method: 'DELETE' });
-              toast(state.lang === 'en' ? 'User deleted' : 'تم حذف المستخدم', 'success');
-              render();
-            }
-          );
-        };
-      });
     }
   };
 })();

@@ -88,7 +88,7 @@
     if (wiz.step === 1) {
       stepHtml = `
         <div style="text-align:center;padding:12px 6px">
-          <img src="assets/logo.png?v=1.6.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
+          <img src="assets/logo.png?v=1.7.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
           <h1 style="font-size:2rem;font-weight:900;color:var(--primary);margin-top:8px">${bi('مرحباً بكم في msoft', 'Welcome to msoft')}</h1>
           <p style="color:var(--text-muted);font-size:1rem;max-width:460px;margin:10px auto 22px">
             ${bi('لنقم بإعداد نظامك لأول مرة في خطوات بسيطة كالهاتف الذكي — يبدأ النظام ببيانات نظيفة 100% جاهزة لنشاطك الفعلي.', 'Let us set up your system in a few quick steps — starts 100% clean with zero demo data, ready for your real business.')}
@@ -259,16 +259,20 @@
     // ==================== STEP 5: ADMIN MANAGER ACCOUNT & LAUNCH ====================
     if (wiz.step === 5) {
       stepHtml = `
-        <h2 style="font-size:1.35rem;font-weight:900;margin-bottom:4px">${bi('4. بيانات المدير العام ورمز الدخول (PIN)', '4. Manager Account & Secret PIN')}</h2>
-        <p style="color:var(--text-muted);font-size:0.88rem;margin-bottom:14px">${bi('أنشئ حساب المدير الخاص بك — سيبدأ البرنامج بقاعدة بيانات نظيفة 100% خالية من أي بيانات تجريبية.', 'Create your personal Manager account — msoft will launch 100% clean with zero demo data.')}</p>
+        <h2 style="font-size:1.35rem;font-weight:900;margin-bottom:4px">${bi('4. بيانات المدير الرئيسي (ID #1) والرقم السري', '4. Main Admin Account (ID #1) & Password')}</h2>
+        <p style="color:var(--text-muted);font-size:0.88rem;margin-bottom:14px">${bi('المدير الرئيسي يحمل رقم الموظف ID #1 تلقائياً — اختر رقماً سرياً من رقم واحد وحتى 8 أرقام كما تشاء.', 'Main Admin automatically gets Employee ID #1 — choose any numeric password from 1 to 8 digits.')}</p>
+
+        <div class="badge badge-primary" style="margin-bottom:12px;display:inline-flex;padding:6px 12px;font-size:0.86rem">
+          🆔 ${bi('رقم الدخول الخاص بالمدير الرئيسي: ID = 1 (قسم الإدارة — صلاحية كاملة)', 'Main Admin Login ID = 1 (Management Dept — Full Access)')}
+        </div>
 
         <div class="grid-2">
-          <div class="field"><label>${bi('اسم المدير العام *', 'Manager Full Name *')}</label><input id="w-adm-ar" class="input" placeholder="${bi('مثال: محمود قنديل', 'e.g. Mahmoud')}" value="${esc(wiz.adminNameAr)}" /></div>
+          <div class="field"><label>${bi('اسم المدير الرئيسي *', 'Main Admin Name *')}</label><input id="w-adm-ar" class="input" placeholder="${bi('مثال: محمود قنديل', 'e.g. Mahmoud')}" value="${esc(wiz.adminNameAr)}" /></div>
           <div class="field"><label>${bi('رقم الجوال (اختياري)', 'Mobile (Optional)')}</label><input id="w-adm-phone" class="input" value="${esc(wiz.adminPhone || wiz.phone)}" /></div>
         </div>
         <div class="field">
-          <label>${bi('رمز الدخول السري PIN (4 إلى 8 أرقام) *', 'Secret Login PIN (4–8 digits) *')}</label>
-          <input id="w-adm-pin" class="input" type="password" inputmode="numeric" placeholder="1234" value="${esc(wiz.adminPin)}" style="font-size:1.1rem;letter-spacing:0.25em" />
+          <label>${bi('الرقم السري (من رقم واحد إلى 8 أرقام — مثلاً 1 أو 1234 أو 8 أرقام) *', 'Secret Numeric Password (1 to 8 digits) *')}</label>
+          <input id="w-adm-pin" class="input" type="password" inputmode="numeric" maxlength="8" placeholder="${bi('أدخل من 1 إلى 8 أرقام', 'Enter 1 to 8 digits')}" value="${esc(wiz.adminPin)}" style="font-size:1.1rem;letter-spacing:0.25em" />
         </div>
 
         <div style="padding:12px 14px;border-radius:12px;background:var(--success-soft);color:var(--success);font-weight:700;font-size:0.86rem;margin:12px 0">
@@ -418,8 +422,9 @@
     if (wiz.step === 5) {
       document.getElementById('wiz-finish').onclick = async () => {
         syncCurrentStepInputs();
-        if (!wiz.adminNameAr.trim()) return toast(bi('أدخل اسم المدير العام', 'Enter manager name'), 'error');
-        if (!wiz.adminPin || wiz.adminPin.trim().length < 4) return toast(bi('رمز PIN يجب أن يكون 4 أرقام على الأقل', 'PIN must be at least 4 digits'), 'error');
+        if (!wiz.adminNameAr.trim()) return toast(bi('أدخل اسم المدير الرئيسي', 'Enter main admin name'), 'error');
+        const cleanPin = (wiz.adminPin || '').trim();
+        if (!/^\d{1,8}$/.test(cleanPin)) return toast(bi('الرقم السري يجب أن يتكون من رقم واحد إلى 8 أرقام فقط', 'Password must be 1 to 8 digits'), 'error');
         wiz.submitting = true;
         renderWizard();
         try {

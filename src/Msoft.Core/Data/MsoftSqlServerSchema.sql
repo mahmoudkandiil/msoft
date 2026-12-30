@@ -407,3 +407,49 @@ BEGIN
     );
     CREATE INDEX IX_JournalLines_AccountCode ON dbo.JournalLines (AccountCode);
 END;
+
+-- ==================== SCHEMA v4: EMPLOYEES, ATTENDANCE, COMPANY CUSTOMERS & DELIVERY DRIVERS ====================
+IF OBJECT_ID('dbo.Employees', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Employees (
+        Id INT NOT NULL PRIMARY KEY,
+        NameAr NVARCHAR(150) NOT NULL,
+        NameEn NVARCHAR(150) NOT NULL DEFAULT '',
+        Department NVARCHAR(30) NOT NULL DEFAULT 'sales',
+        Role NVARCHAR(30) NOT NULL DEFAULT 'cashier',
+        Phone NVARCHAR(40) NOT NULL DEFAULT '',
+        MonthlySalary DECIMAL(18,2) NOT NULL DEFAULT 0,
+        IsActive BIT NOT NULL DEFAULT 1,
+        CreatedAt NVARCHAR(40) NOT NULL DEFAULT ''
+    );
+END;
+
+IF OBJECT_ID('dbo.AttendanceRecords', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.AttendanceRecords (
+        Id INT NOT NULL PRIMARY KEY,
+        EmployeeId INT NOT NULL,
+        EmployeeNameAr NVARCHAR(150) NOT NULL DEFAULT '',
+        Department NVARCHAR(30) NOT NULL DEFAULT 'sales',
+        WorkDate NVARCHAR(20) NOT NULL DEFAULT '',
+        CheckInAt NVARCHAR(40) NOT NULL DEFAULT '',
+        CheckOutAt NVARCHAR(40) NULL,
+        WorkedHours DECIMAL(10,2) NOT NULL DEFAULT 0,
+        Status NVARCHAR(20) NOT NULL DEFAULT 'checked_in',
+        Notes NVARCHAR(300) NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IX_Attendance_Date ON dbo.AttendanceRecords (WorkDate DESC, EmployeeId);
+END;
+
+-- Safe idempotent v3 -> v4 column migrations for Customers & Orders
+IF COL_LENGTH('dbo.Customers', 'CustomerType') IS NULL ALTER TABLE dbo.Customers ADD CustomerType NVARCHAR(20) NOT NULL DEFAULT 'individual';
+IF COL_LENGTH('dbo.Customers', 'CompanyName') IS NULL ALTER TABLE dbo.Customers ADD CompanyName NVARCHAR(200) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Customers', 'TaxNumber') IS NULL ALTER TABLE dbo.Customers ADD TaxNumber NVARCHAR(60) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Customers', 'CrNumber') IS NULL ALTER TABLE dbo.Customers ADD CrNumber NVARCHAR(60) NOT NULL DEFAULT '';
+
+IF COL_LENGTH('dbo.Orders', 'CustomerType') IS NULL ALTER TABLE dbo.Orders ADD CustomerType NVARCHAR(20) NOT NULL DEFAULT 'individual';
+IF COL_LENGTH('dbo.Orders', 'CustomerAddress') IS NULL ALTER TABLE dbo.Orders ADD CustomerAddress NVARCHAR(300) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'DriverId') IS NULL ALTER TABLE dbo.Orders ADD DriverId INT NULL;
+IF COL_LENGTH('dbo.Orders', 'DriverName') IS NULL ALTER TABLE dbo.Orders ADD DriverName NVARCHAR(150) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'DriverPhone') IS NULL ALTER TABLE dbo.Orders ADD DriverPhone NVARCHAR(40) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'BuyerCrNumber') IS NULL ALTER TABLE dbo.Orders ADD BuyerCrNumber NVARCHAR(60) NOT NULL DEFAULT '';

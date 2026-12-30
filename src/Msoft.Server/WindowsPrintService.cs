@@ -297,8 +297,12 @@ public static class WindowsPrintService
             total = Fmt(order.TotalAmount),
             customerName = order.CustomerName ?? "",
             customerPhone = order.CustomerPhone ?? "",
+            customerAddress = order.CustomerAddress ?? "",
             buyerCompany = order.IsB2bInvoice ? (order.BuyerCompanyName ?? "") : "",
             buyerVat = order.IsB2bInvoice ? (order.BuyerVatNumber ?? "") : "",
+            buyerCr = order.IsB2bInvoice ? (order.BuyerCrNumber ?? "") : "",
+            driverName = order.DriverName ?? "",
+            driverPhone = order.DriverPhone ?? "",
             footer = settings.ReceiptFooterAr ?? "شكراً لزيارتكم",
             items = order.Items.Select(i => new
             {
@@ -587,17 +591,24 @@ public static class WindowsPrintService
                     $g.DrawString("$($data.total) $($data.currency)", $fTotal, $brush, (New-Object System.Drawing.RectangleF($margin + 4, $y + 4, $usableW * 0.46, 22)), $sfLeft)
                     $y += 33
 
-                    if (-not [string]::IsNullOrWhiteSpace($data.buyerCompany) -or -not [string]::IsNullOrWhiteSpace($data.customerName)) {
+                    if (-not [string]::IsNullOrWhiteSpace($data.buyerCompany) -or -not [string]::IsNullOrWhiteSpace($data.customerName) -or -not [string]::IsNullOrWhiteSpace($data.driverName)) {
                         DrawDash
                         if (-not [string]::IsNullOrWhiteSpace($data.buyerCompany)) {
                             DrawRow 'الشركة' ([string]$data.buyerCompany) $fSub 1
                             if (-not [string]::IsNullOrWhiteSpace($data.buyerVat)) { DrawRow 'الرقم الضريبي' ([string]$data.buyerVat) $fSub 1 }
+                            if (-not [string]::IsNullOrWhiteSpace($data.buyerCr)) { DrawRow 'السجل التجاري' ([string]$data.buyerCr) $fSub 1 }
                         }
                         if (-not [string]::IsNullOrWhiteSpace($data.customerName)) {
                             DrawRow 'العميل' ([string]$data.customerName) $fSub 1
                         }
                         if (-not [string]::IsNullOrWhiteSpace($data.customerPhone)) {
                             DrawRow 'الجوال' ([string]$data.customerPhone) $fSub 1
+                        }
+                        if (-not [string]::IsNullOrWhiteSpace($data.customerAddress)) {
+                            DrawRow 'العنوان' ([string]$data.customerAddress) $fSub 1
+                        }
+                        if (-not [string]::IsNullOrWhiteSpace($data.driverName)) {
+                            DrawRow 'السائق' ("$($data.driverName) $($data.driverPhone)".Trim()) $fSub 1
                         }
                     }
 

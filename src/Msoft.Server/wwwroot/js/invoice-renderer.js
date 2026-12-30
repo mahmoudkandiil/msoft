@@ -182,15 +182,17 @@
             <div class="inv-row"><span>${dual('الباقي للعميل', 'Change', invLang)}</span><span class="inv-num"><b>${fm(order.changeGiven)}</b></span></div>` : ''}
         </div>
 
-        <!-- BOTTOM: CUSTOMER DETAILS -->
-        ${hasCustomerBlock ? `
+        <!-- BOTTOM: CUSTOMER & DELIVERY DRIVER DETAILS -->
+        ${(hasCustomerBlock || order.driverName || order.buyerCrNumber) ? `
           <div class="tr-customer">
-            <div class="tr-customer-title">${dual('بيانات العميل', 'Customer Details', invLang)}</div>
-            ${order.customerName ? `<div>${dual('الاسم', 'Name', invLang)}: <b>${esc(order.customerName)}</b></div>` : ''}
+            <div class="tr-customer-title">${dual(order.customerType === 'company' || order.isB2bInvoice ? 'بيانات الشركة / العميل' : 'بيانات العميل', order.customerType === 'company' || order.isB2bInvoice ? 'Company / Customer Details' : 'Customer Details', invLang)}</div>
+            ${order.buyerCompanyName ? `<div>${dual('الشركة', 'Company', invLang)}: <b>${esc(order.buyerCompanyName)}</b></div>` : ''}
+            ${order.customerName && order.customerName !== order.buyerCompanyName ? `<div>${dual('الاسم', 'Name', invLang)}: <b>${esc(order.customerName)}</b></div>` : ''}
+            ${order.buyerVatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerVatNumber)}</b></div>` : ''}
+            ${order.buyerCrNumber ? `<div>${dual(regLabelAr, regLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerCrNumber)}</b></div>` : ''}
             ${order.customerPhone ? `<div>${dual('الجوال', 'Phone', invLang)}: <b dir="ltr">${esc(order.customerPhone)}</b></div>` : ''}
             ${order.customerAddress ? `<div>${dual('العنوان', 'Address', invLang)}: ${esc(order.customerAddress)}</div>` : ''}
-            ${order.buyerCompanyName ? `<div>${dual('الشركة', 'Company', invLang)}: <b>${esc(order.buyerCompanyName)}</b></div>` : ''}
-            ${order.buyerVatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerVatNumber)}</b></div>` : ''}
+            ${order.driverName ? `<div>🛵 ${dual('السائق', 'Driver', invLang)}: <b>${esc(order.driverName)}</b>${order.driverPhone ? ` (<span dir="ltr">${esc(order.driverPhone)}</span>)` : ''}</div>` : ''}
           </div>` : ''}
 
         <div class="tr-footer">
@@ -226,6 +228,7 @@
         ${(order.carPlate || order.carModelColor) ? `
           <div class="tr-car-box" style="margin:6px 0">🚗 ${esc(order.carPlate || '')} ${esc(order.carModelColor || '')}</div>` : ''}
         ${order.customerName ? `<div style="font-size:0.8rem;margin-bottom:4px">العميل: <b>${esc(order.customerName)}</b></div>` : ''}
+        ${order.driverName ? `<div style="font-size:0.8rem;margin-bottom:4px">🛵 السائق: <b>${esc(order.driverName)}</b></div>` : ''}
         <div class="ks-divider"></div>
         <div class="ks-items">
           ${items.map(i => `

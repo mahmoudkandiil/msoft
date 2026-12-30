@@ -18,7 +18,9 @@ public sealed class CreateOrderRequest
     public string CustomerName { get; set; } = "";
     public string CustomerPhone { get; set; } = "";
     public string CustomerAddress { get; set; } = "";
+    public string CustomerType { get; set; } = ""; // individual | company
     public string DeliveryProvider { get; set; } = "";
+    public int? DriverId { get; set; }
     public decimal DiscountAmount { get; set; }
     public decimal? DeliveryFee { get; set; }
     public bool PayNow { get; set; } = true;
@@ -28,6 +30,7 @@ public sealed class CreateOrderRequest
     public bool IsB2bInvoice { get; set; }
     public string BuyerCompanyName { get; set; } = "";
     public string BuyerVatNumber { get; set; } = "";
+    public string BuyerCrNumber { get; set; } = "";
     public string Notes { get; set; } = "";
     public bool? OverrideTaxEnabled { get; set; }
     public bool? OverrideTaxInclusive { get; set; }
@@ -50,6 +53,7 @@ public sealed class SettleOrderRequest
     public bool IsB2bInvoice { get; set; }
     public string BuyerCompanyName { get; set; } = "";
     public string BuyerVatNumber { get; set; } = "";
+    public string BuyerCrNumber { get; set; } = "";
 }
 
 public sealed record KitchenTicketGroup(
@@ -101,6 +105,26 @@ public static class OrderService
         var selectedCustomer = req.CustomerId.HasValue
             ? s.Customers.FirstOrDefault(c => c.Id == req.CustomerId.Value)
             : null;
+        var selectedDriver = req.DriverId.HasValue
+            ? s.Users.FirstOrDefault(u => u.Id == req.DriverId.Value && u.IsActive)
+            : null;
+
+        var resolvedCustomerType = !string.IsNullOrWhiteSpace(req.CustomerType)
+            ? req.CustomerType.Trim().ToLowerInvariant()
+            : (selectedCustomer?.CustomerType ?? "individual");
+        if (resolvedCustomerType != "company") resolvedCustomerType = "individual";
+
+        var isCompanyCustomer = resolvedCustomerType == "company" || req.IsB2bInvoice;
+        var resolvedBuyerCompany = !string.IsNullOrWhiteSpace(req.BuyerCompanyName)
+            ? req.BuyerCompanyName.Trim()
+            : (isCompanyCustomer ? (!string.IsNullOrWhiteSpace(selectedCustomer?.CompanyName) ? selectedCustomer!.CompanyName : (selectedCustomer?.Name ?? "")) : "");
+        var resolvedBuyerVat = !string.IsNullOrWhiteSpace(req.BuyerVatNumber)
+            ? req.BuyerVatNumber.Trim()
+            : (isCompanyCustomer ? (selectedCustomer?.TaxNumber ?? "") : "");
+        var resolvedBuyerCr = !string.IsNullOrWhiteSpace(req.BuyerCrNumber)
+            ? req.BuyerCrNumber.Trim()
+            : (isCompanyCustomer ? (selectedCustomer?.CrNumber ?? "") : "");
+
         var orderId = MsoftStore.NextId(s, "order");
         var order = new Order
         {
@@ -113,10 +137,14 @@ public static class OrderService
             CashierId = cashierId,
             BranchId = s.Settings.ActiveBranchId,
             CustomerId = req.CustomerId,
+            CustomerType = resolvedCustomerType,
             CustomerName = !string.IsNullOrWhiteSpace(req.CustomerName) ? req.CustomerName.Trim() : (selectedCustomer?.Name ?? ""),
             CustomerPhone = !string.IsNullOrWhiteSpace(req.CustomerPhone) ? req.CustomerPhone.Trim() : (selectedCustomer?.Phone ?? ""),
             CustomerAddress = !string.IsNullOrWhiteSpace(req.CustomerAddress) ? req.CustomerAddress.Trim() : (selectedCustomer?.Address ?? ""),
             DeliveryProvider = req.DeliveryProvider ?? "",
+            DriverId = selectedDriver?.Id,
+            DriverName = selectedDriver?.NameAr ?? "",
+            DriverPhone = selectedDriver?.Phone ?? "",
             Status = req.PayNow ? "paid" : "open",
             KitchenStatus = "pending",
             DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount)),
@@ -124,17 +152,18 @@ public static class OrderService
             TaxEnabled = taxEnabled,
             TaxInclusive = taxInclusive,
             TaxRate = taxEnabled ? taxRate : 0m,
-            IsB2bInvoice = req.IsB2bInvoice,
-            BuyerCompanyName = req.BuyerCompanyName ?? "",
-            BuyerVatNumber = req.BuyerVatNumber ?? "",
+            IsB2bInvoice = isCompanyCustomer,
+            BuyerCompanyName = resolvedBuyerCompany,
+            BuyerVatNumber = resolvedBuyerVat,
+            BuyerCrNumber = resolvedBuyerCr,
             CountryCode = s.Settings.CountryCode,
             CurrencySymbolAr = s.Settings.CurrencySymbolAr,
             CurrencySymbolEn = s.Settings.CurrencySymbolEn,
             CurrencyDecimals = s.Settings.CurrencyDecimals,
             InvoiceTemplateStyle = s.Settings.InvoiceTemplateStyle,
             InvoiceLanguage = s.Settings.InvoiceLanguage,
-            InvoiceTitleAr = req.IsB2bInvoice ? s.Settings.B2bInvoiceTitleAr : s.Settings.InvoiceTitleAr,
-            InvoiceTitleEn = req.IsB2bInvoice ? s.Settings.B2bInvoiceTitleEn : s.Settings.InvoiceTitleEn,
+            InvoiceTitleAr = isCompanyCustomer ? s.Settings.B2bInvoiceTitleAr : s.Settings.InvoiceTitleAr,
+            InvoiceTitleEn = isCompanyCustomer ? s.Settings.B2bInvoiceTitleEn : s.Settings.InvoiceTitleEn,
             TaxIdLabelAr = s.Settings.TaxIdLabelAr,
             TaxIdLabelEn = s.Settings.TaxIdLabelEn,
             TaxNameAr = s.Settings.TaxNameAr,
