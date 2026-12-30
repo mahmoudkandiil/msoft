@@ -486,6 +486,103 @@ try
     Assert(tbFinalV150.IsBalanced && bsFinalV150.IsBalanced,
         "Trial Balance & Balance Sheet remain 100% balanced across all v1.5.0 transactions & reversals");
 
+    // 20. v1.6.0: Clean 80mm Sales Invoices (Zero Compliance Disclaimers Across ALL 20 Arab Countries) & 3-Mode Kitchen Routing
+    Assert(countries.All(c =>
+            string.IsNullOrEmpty(c.TaxAuthorityAr)
+            && string.IsNullOrEmpty(c.TaxAuthorityEn)
+            && string.IsNullOrEmpty(c.LegalNoticeAr)
+            && string.IsNullOrEmpty(c.LegalNoticeEn)),
+        "All 20 Arab countries have zero compliance/authority disclaimers on sales invoices");
+
+    foreach (var country in countries)
+    {
+        var probe = new AppSettings();
+        CountryCatalog.ApplyProfileToSettings(probe, country);
+        Assert(string.IsNullOrEmpty(probe.TaxAuthorityAr) && string.IsNullOrEmpty(probe.LegalNoticeAr)
+            && string.IsNullOrEmpty(probe.TaxAuthorityEn) && string.IsNullOrEmpty(probe.LegalNoticeEn),
+            $"ApplyProfileToSettings({country.Code}) leaves zero authority/legal disclaimer text");
+    }
+
+    // Open a fresh shift to test all 3 KitchenRoutingMode modes
+    store.Write(s =>
+    {
+        var sh = new Shift { Id = MsoftStore.NextId(s, "shift"), ShiftNo = "SH-TEST-160", CashierId = 1, CashierNameAr = "المدير", Status = "open", OpeningCash = 200m, ExpectedCash = 200m };
+        s.Shifts.Add(sh);
+        s.Settings.ReceiptPrinterName = "Cashier-XP80";
+        s.Settings.DefaultKitchenPrinterName = "MainKitchen-XP80";
+        s.Settings.AutoPrintReceipt = true;
+        s.Settings.AutoPrintKitchen = true;
+        s.Settings.ReceiptPaperWidth = "80mm";
+        // Give each sub-printer a distinct Windows printer device name
+        foreach (var p in s.KitchenPrinters)
+            p.DeviceName = $"SubPrinter-{p.Id}";
+    }, triggerAutoBackup: false);
+
+    // Mode 1: cashier_printer -> ALL categories merge into 1 single kitchen ticket on Cashier Printer
+    store.Write(s => { s.Settings.KitchenRoutingMode = "cashier_printer"; }, triggerAutoBackup: false);
+    var modeCashierRes = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        PayNow = true,
+        PaymentMethod = "cash",
+        Items = new()
+        {
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1 }, // Grill
+            new OrderItemRequest { MenuItemId = 4, Quantity = 1 }, // Shawarma
+            new OrderItemRequest { MenuItemId = 8, Quantity = 2 }, // Drinks
+        }
+    }, cashierId: 1), triggerAutoBackup: false);
+    Assert(modeCashierRes.KitchenTickets.Count == 1
+        && modeCashierRes.KitchenTickets[0].DeviceName == "Cashier-XP80"
+        && modeCashierRes.KitchenTickets[0].Items.Count == 3,
+        "KitchenRoutingMode='cashier_printer' merges all categories into 1 single kitchen ticket on Main Cashier Printer",
+        $"tickets={modeCashierRes.KitchenTickets.Count}, device={modeCashierRes.KitchenTickets.FirstOrDefault()?.DeviceName}");
+
+    // Mode 2: single_kitchen -> ALL categories merge into 1 single kitchen ticket on Single Kitchen Printer
+    store.Write(s => { s.Settings.KitchenRoutingMode = "single_kitchen"; }, triggerAutoBackup: false);
+    var modeSingleRes = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        PayNow = true,
+        PaymentMethod = "card",
+        Items = new()
+        {
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1 }, // Grill
+            new OrderItemRequest { MenuItemId = 4, Quantity = 1 }, // Shawarma
+            new OrderItemRequest { MenuItemId = 8, Quantity = 1 }, // Drinks
+        }
+    }, cashierId: 1), triggerAutoBackup: false);
+    Assert(modeSingleRes.KitchenTickets.Count == 1
+        && modeSingleRes.KitchenTickets[0].DeviceName == "MainKitchen-XP80"
+        && modeSingleRes.KitchenTickets[0].Items.Count == 3,
+        "KitchenRoutingMode='single_kitchen' merges all categories into 1 single kitchen ticket on Default Kitchen Printer",
+        $"tickets={modeSingleRes.KitchenTickets.Count}, device={modeSingleRes.KitchenTickets.FirstOrDefault()?.DeviceName}");
+
+    // Mode 3: by_category -> Each sub-printer prints ONLY items of its own assigned category/station
+    store.Write(s => { s.Settings.KitchenRoutingMode = "by_category"; }, triggerAutoBackup: false);
+    var modeByCatRes = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway",
+        PayNow = true,
+        PaymentMethod = "cash",
+        Items = new()
+        {
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1 }, // Grill
+            new OrderItemRequest { MenuItemId = 4, Quantity = 2 }, // Shawarma
+            new OrderItemRequest { MenuItemId = 8, Quantity = 3 }, // Drinks
+        }
+    }, cashierId: 1), triggerAutoBackup: false);
+    Assert(modeByCatRes.KitchenTickets.Count == 3
+        && modeByCatRes.KitchenTickets.All(t => t.Items.Count == 1)
+        && modeByCatRes.KitchenTickets.Select(t => t.DeviceName).Distinct().Count() == 3,
+        "KitchenRoutingMode='by_category' routes each category strictly to its own sub-printer (1 item per station, 3 distinct devices)",
+        $"tickets={modeByCatRes.KitchenTickets.Count}");
+
+    var tbFinalV160 = store.Read(AccountingService.GetTrialBalance);
+    var bsFinalV160 = store.Read(AccountingService.GetBalanceSheet);
+    Assert(tbFinalV160.IsBalanced && bsFinalV160.IsBalanced,
+        "Trial Balance & Balance Sheet remain 100% balanced across all v1.6.0 tests");
+
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;
 }

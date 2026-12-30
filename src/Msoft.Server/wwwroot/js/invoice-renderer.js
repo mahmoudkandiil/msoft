@@ -1,4 +1,5 @@
-// msoft (.NET 10) Country-Compliant Legal Invoice Renderer + Visual QR Matrix (ZATCA Phase 1 Only)
+// msoft (.NET 10) Professional 80mm Thermal Sales Invoice & Kitchen Ticket Renderer
+// Clean commercial receipt layout for all 20 Arab countries — ZERO compliance/authority disclaimers.
 (function () {
   function esc(str) {
     return String(str ?? '')
@@ -11,7 +12,7 @@
 
   function renderVisualQrSvg(payload) {
     if (window.MsoftQr && typeof window.MsoftQr.toSvg === 'function') {
-      return window.MsoftQr.toSvg(payload, 134);
+      return window.MsoftQr.toSvg(payload, 128);
     }
     return '';
   }
@@ -23,6 +24,11 @@
     return `${num} ${sym}`.trim();
   }
 
+  function formatNum(val, decimals) {
+    const d = Number.isInteger(decimals) ? decimals : 2;
+    return Number(val || 0).toFixed(d);
+  }
+
   function dual(ar, en, invLang) {
     if (invLang === 'en') return esc(en || ar || '');
     if (invLang === 'ar') return esc(ar || en || '');
@@ -30,15 +36,32 @@
     return `${esc(ar)} / ${esc(en)}`;
   }
 
+  function orderTypeLabel(type, invLang) {
+    switch ((type || '').toLowerCase()) {
+      case 'dine_in': return dual('صالة', 'Dine-in', invLang);
+      case 'takeaway': return dual('سفري', 'Takeaway', invLang);
+      case 'delivery': return dual('توصيل', 'Delivery', invLang);
+      case 'car': return dual('🚗 طلب سيارة', '🚗 Car Order', invLang);
+      default: return esc(type || 'takeaway');
+    }
+  }
+
+  function paymentMethodLabel(pm, invLang) {
+    switch ((pm || '').toLowerCase()) {
+      case 'cash': return dual('نقدي', 'Cash', invLang);
+      case 'card': return dual('شبكة / بطاقة', 'Card', invLang);
+      case 'split': return dual('نقدي + شبكة', 'Split', invLang);
+      case 'credit': return dual('آجل', 'Credit', invLang);
+      case 'wallet': return dual('محفظة عميل', 'Wallet', invLang);
+      case 'delivery': return dual('تطبيق توصيل', 'Delivery App', invLang);
+      default: return esc(pm || 'cash');
+    }
+  }
+
   /**
-   * Renders a full legal invoice HTML strictly obeying the selected country's invoicing regulations:
-   * - SA (zatca_p1): Simplified/B2B Tax Invoice, Bilingual AR/EN, VAT No. + CR, Tax Breakdown, ZATCA Phase 1 QR
-   * - EG (egypt_eta): Egyptian Tax Authority (ETA) Tax Receipt/Invoice, RIN (9-digit Tax Reg No.), Activity Code, 14% Exclusive VAT breakdown, NO ZATCA QR
-   * - AE (uae_fta): UAE FTA Bilingual Tax Invoice, TRN (15-digit), Trade License, 5% VAT Summary, NO ZATCA QR
-   * - KW/QA/LY/IQ (tax_free): Clean Sales Receipt, hides VAT number & tax rows when 0%, 3-decimal KWD/LYD formatting
-   * - IN (india_gst): GST Tax Invoice with GSTIN & automatic 50%/50% CGST + SGST split
-   * - US/CA (us_sales_tax): Sales Receipt with EIN/GST-HST No. & exclusive Sales Tax
-   * - GB/EU/TR (eu_vat) & MA/DZ/TN (maghreb_tva): Official VAT/TVA/KDV receipt with Net/Tax/Gross breakdown & local Tax ID (UK VAT, USt-IdNr, ICE, NIF, MF, VKN)
+   * Renders a professional 80mm / 58mm thermal sales invoice with clean typography,
+   * high-contrast thermal layout, itemized qty/price/total table, optional shop logo,
+   * customer block at bottom, and clean QR code at very bottom — NO compliance/authority notices.
    */
   function renderCountryInvoiceHtml(order, settings, options = {}) {
     const s = settings || {};
@@ -49,160 +72,182 @@
     const symAr = order.currencySymbolAr || s.currencySymbolAr || 'ر.س';
     const symEn = order.currencySymbolEn || s.currencySymbolEn || 'SAR';
     const fm = (v) => formatMoney(v, decimals, symAr, symEn, invLang);
+    const fn = (v) => formatNum(v, decimals);
 
     const countryCode = (order.countryCode || s.countryCode || 'SA').toUpperCase();
     const isTaxFree = style === 'tax_free' || (!order.taxEnabled && Number(order.taxRate || 0) <= 0);
     const isB2b = !!order.isB2bInvoice;
+    const paperClass = (options.paperWidth || s.invoiceFormat) === '58mm' ? 'thermal-58mm' : 'thermal-80mm';
 
-    const titleAr = order.invoiceTitleAr || (isB2b ? s.b2bInvoiceTitleAr : s.invoiceTitleAr) || 'فاتورة ضريبية مبسطة';
-    const titleEn = order.invoiceTitleEn || (isB2b ? s.b2bInvoiceTitleEn : s.invoiceTitleEn) || 'Simplified Tax Invoice';
+    const titleAr = order.invoiceTitleAr || (isB2b ? s.b2bInvoiceTitleAr : s.invoiceTitleAr) || (isTaxFree ? 'فاتورة مبيعات' : 'فاتورة ضريبية مبسطة');
+    const titleEn = order.invoiceTitleEn || (isB2b ? s.b2bInvoiceTitleEn : s.invoiceTitleEn) || (isTaxFree ? 'Sales Invoice' : 'Simplified Tax Invoice');
     const taxIdLabelAr = order.taxIdLabelAr || s.taxIdLabelAr || 'الرقم الضريبي';
     const taxIdLabelEn = order.taxIdLabelEn || s.taxIdLabelEn || 'Tax ID';
     const regLabelAr = s.registryLabelAr || 'السجل التجاري';
-    const regLabelEn = s.registryLabelEn || 'Commercial Reg.';
-    const taxNameAr = order.taxNameAr || s.taxNameAr || 'الضريبة';
-    const taxNameEn = order.taxNameEn || s.taxNameEn || 'Tax';
-    const authorityAr = order.taxAuthorityAr || s.taxAuthorityAr || '';
-    const authorityEn = order.taxAuthorityEn || s.taxAuthorityEn || '';
-    const noticeAr = order.legalNoticeAr || s.legalNoticeAr || '';
-    const noticeEn = order.legalNoticeEn || s.legalNoticeEn || '';
-    const splitGst = (order.splitGstCgstSgst ?? s.splitGstCgstSgst) && !isTaxFree && Number(order.taxAmount || 0) > 0;
+    const regLabelEn = s.registryLabelEn || 'CR No.';
+    const taxNameAr = order.taxNameAr || s.taxNameAr || 'ضريبة القيمة المضافة';
+    const taxNameEn = order.taxNameEn || s.taxNameEn || 'VAT';
 
-    // Style accent banner color by country law family
-    const accentColor = {
-      zatca_p1: '#15803d',
-      egypt_eta: '#b91c1c',
-      uae_fta: '#0f766e',
-      gcc_vat: '#0369a1',
-      tax_free: '#44403c',
-      maghreb_tva: '#7c3aed',
-      us_sales_tax: '#1d4ed8',
-      eu_vat: '#1e3a8a',
-      india_gst: '#c2410c',
-      standard_vat: '#334155',
-    }[style] || '#334155';
-
-    const showZatcaQr = !!(order.zatcaPhase1QrTlv && (style === 'zatca_p1' || s.enableZatcaPhase1Qr));
+    const showQr = !!(order.zatcaPhase1QrTlv && (style === 'zatca_p1' || s.enableZatcaPhase1Qr));
     const dateStr = order.paidAt || order.createdAt || new Date().toISOString();
     const formattedDate = dateStr.replace('T', ' ').slice(0, 19);
 
-    // Build country-specific tax lines
-    let taxLinesHtml = '';
-    if (!isTaxFree) {
-      if (splitGst) {
-        const halfRate = (Number(order.taxRate) / 2).toFixed(2).replace(/\.00$/, '');
-        const halfTax = Number(order.taxAmount || 0) / 2;
-        taxLinesHtml = `
-          <div class="inv-row"><span>CGST (${halfRate}%)</span><span>${fm(halfTax)}</span></div>
-          <div class="inv-row"><span>SGST (${halfRate}%)</span><span>${fm(halfTax)}</span></div>`;
-      } else {
-        const incLabel = order.taxInclusive
-          ? dual('شامل', 'Incl.', invLang)
-          : dual('غير شامل', 'Excl.', invLang);
-        taxLinesHtml = `
-          <div class="inv-row">
-            <span>${dual(taxNameAr, taxNameEn, invLang)} (${order.taxRate}% • ${incLabel})</span>
-            <span>${fm(order.taxAmount)}</span>
-          </div>`;
-      }
-    }
-
     const items = order.items || [];
-    const hasShopTaxBlock = (!isTaxFree && !!s.vatNumber) || !!s.crNumber || (style === 'egypt_eta' && !!s.activityCode);
+    const totalQty = items.reduce((acc, i) => acc + Number(i.quantity || 0), 0);
+    const hasShopTaxBlock = (!isTaxFree && !!s.vatNumber) || !!s.crNumber;
     const hasCustomerBlock = !!(order.customerName || order.customerPhone || order.customerAddress || isB2b || order.buyerCompanyName || order.buyerVatNumber);
 
+    let taxLineHtml = '';
+    if (!isTaxFree && (Number(order.taxRate || 0) > 0 || Number(order.taxAmount || 0) > 0)) {
+      const incTag = order.taxInclusive ? dual('شامل', 'Incl.', invLang) : dual('غير شامل', 'Excl.', invLang);
+      taxLineHtml = `
+        <div class="inv-row">
+          <span>${dual(taxNameAr, taxNameEn, invLang)} (${order.taxRate}% • ${incTag})</span>
+          <span class="inv-num">${fm(order.taxAmount)}</span>
+        </div>`;
+    }
+
     return `
-      <div class="receipt-paper country-invoice" dir="${dir}" data-template="${esc(style)}" data-country="${esc(countryCode)}" style="border-top:4px solid ${accentColor}">
-        <!-- TOP: SHOP DETAILS (بيانات المحل) -->
-        <div style="text-align:center;margin-bottom:8px">
-          ${s.businessLogoDataUrl ? `<img src="${s.businessLogoDataUrl}" alt="logo" style="max-width:86px;max-height:64px;object-fit:contain;display:block;margin:0 auto 6px;border-radius:8px" />` : ''}
-          <div style="display:inline-block;padding:3px 10px;border-radius:999px;background:${accentColor};color:#fff;font-size:0.75rem;font-weight:800;margin-bottom:6px">
-            ${dual(titleAr, titleEn, invLang)}
-          </div>
-          <div style="font-weight:900;font-size:1.08rem">${dual(s.businessNameAr || 'msoft', s.businessNameEn || 'msoft', invLang)}</div>
-          ${(s.addressAr || s.addressEn) ? `<div style="font-size:0.76rem;color:#444">${dual(s.addressAr, s.addressEn, invLang)}</div>` : ''}
-          ${s.phone ? `<div style="font-size:0.75rem;color:#444">${dual('هاتف', 'Tel', invLang)}: ${esc(s.phone)}</div>` : ''}
+      <div class="receipt-paper thermal-receipt ${paperClass} country-invoice" dir="${dir}" data-template="${esc(style)}" data-country="${esc(countryCode)}">
+        <!-- HEADER: SHOP LOGO & DETAILS -->
+        <div class="tr-header">
+          ${s.businessLogoDataUrl ? `<img src="${s.businessLogoDataUrl}" alt="logo" class="tr-logo" />` : ''}
+          <div class="tr-shop-name">${dual(s.businessNameAr || 'msoft', s.businessNameEn || 'msoft', invLang)}</div>
+          ${(s.addressAr || s.addressEn) ? `<div class="tr-sub">${dual(s.addressAr, s.addressEn, invLang)}</div>` : ''}
+          ${s.phone ? `<div class="tr-sub">${dual('هاتف', 'Tel', invLang)}: <span dir="ltr">${esc(s.phone)}</span></div>` : ''}
+          ${hasShopTaxBlock ? `
+            <div class="tr-tax-ids">
+              ${!isTaxFree && s.vatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b dir="ltr">${esc(s.vatNumber)}</b></div>` : ''}
+              ${s.crNumber ? `<div>${dual(regLabelAr, regLabelEn, invLang)}: <b dir="ltr">${esc(s.crNumber)}</b></div>` : ''}
+            </div>` : ''}
+          <div class="tr-title-pill">${dual(titleAr, titleEn, invLang)}</div>
         </div>
 
-        ${hasShopTaxBlock ? `
-          <div style="background:#f5f5f4;border:1px solid #e5e5e5;border-radius:6px;padding:6px 8px;font-size:0.76rem;margin-bottom:8px">
-            ${!isTaxFree && s.vatNumber ? `<div><b>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}:</b> ${esc(s.vatNumber)}</div>` : ''}
-            ${s.crNumber ? `<div><b>${dual(regLabelAr, regLabelEn, invLang)}:</b> ${esc(s.crNumber)}</div>` : ''}
-            ${style === 'egypt_eta' && s.activityCode ? `<div><b>${dual('كود النشاط الضريبي (ETA)', 'ETA Activity Code', invLang)}:</b> ${esc(s.activityCode)}</div>` : ''}
-          </div>` : ''}
-
-        <!-- Invoice Metadata -->
-        <div style="font-size:0.78rem;margin-bottom:6px">
-          <div class="inv-row"><span>${dual('رقم الفاتورة', 'Invoice No.', invLang)}:</span><b>${esc(order.orderNo)}</b></div>
-          <div class="inv-row"><span>${dual('التاريخ والوقت', 'Date & Time', invLang)}:</span><span>${esc(formattedDate)}</span></div>
-          <div class="inv-row"><span>${dual('نوع الطلب', 'Order Type', invLang)}:</span><span>${order.orderType === 'car' ? dual('🚗 طلب سيارة', '🚗 Car Order', invLang) : esc(order.orderType)}${order.tableCode ? ` (${esc(order.tableCode)})` : ''}</span></div>
-          <div class="inv-row"><span>${dual('طريقة الدفع', 'Payment', invLang)}:</span><span>${esc(order.paymentMethod || 'cash')}</span></div>
+        <!-- META INFO -->
+        <div class="tr-meta">
+          <div class="inv-row"><span>${dual('رقم الفاتورة', 'Invoice #', invLang)}</span><b dir="ltr">${esc(order.orderNo)}</b></div>
+          <div class="inv-row"><span>${dual('التاريخ', 'Date', invLang)}</span><span dir="ltr">${esc(formattedDate)}</span></div>
+          <div class="inv-row"><span>${dual('الطلب', 'Order', invLang)}</span><b>${orderTypeLabel(order.orderType, invLang)}${order.tableCode ? ` — ${esc(order.tableCode)}` : ''}</b></div>
+          <div class="inv-row"><span>${dual('الدفع', 'Payment', invLang)}</span><b>${paymentMethodLabel(order.paymentMethod, invLang)}</b></div>
         </div>
 
         ${(order.orderType === 'car' || order.carPlate || order.carModelColor) ? `
-          <div style="border:2px solid #059669;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:0.8rem;background:#ecfdf5;text-align:center">
-            <div style="font-weight:900;color:#059669">🚗 ${dual('طلب سيارة (Drive-Thru)', 'Car Order (Drive-Thru)', invLang)}</div>
-            ${order.carPlate ? `<div>${dual('رقم اللوحة', 'Plate', invLang)}: <b>${esc(order.carPlate)}</b></div>` : ''}
+          <div class="tr-car-box">
+            <div style="font-weight:900">🚗 ${dual('طلب سيارة', 'Car Order', invLang)}</div>
+            ${order.carPlate ? `<div>${dual('اللوحة', 'Plate', invLang)}: <b>${esc(order.carPlate)}</b></div>` : ''}
             ${order.carModelColor ? `<div>${dual('السيارة', 'Vehicle', invLang)}: <b>${esc(order.carModelColor)}</b></div>` : ''}
           </div>` : ''}
 
-        <!-- Items Table -->
-        <table style="width:100%;border-collapse:collapse;font-size:0.78rem;margin:6px 0;border-top:1px dashed #888;border-bottom:1px dashed #888">
+        <!-- 80MM ITEMIZED TABLE -->
+        <table class="tr-table">
           <thead>
-            <tr style="border-bottom:1px solid #ccc">
-              <th style="text-align:start;padding:4px 2px">${dual('الصنف', 'Item', invLang)}</th>
-              <th style="text-align:center;padding:4px 2px">${dual('الكمية', 'Qty', invLang)}</th>
-              <th style="text-align:end;padding:4px 2px">${dual('الإجمالي', 'Amount', invLang)}</th>
+            <tr>
+              <th class="col-item">${dual('الصنف', 'Item', invLang)}</th>
+              <th class="col-qty">${dual('ك', 'Qty', invLang)}</th>
+              <th class="col-price">${dual('السعر', 'Price', invLang)}</th>
+              <th class="col-total">${dual('الإجمالي', 'Total', invLang)}</th>
             </tr>
           </thead>
           <tbody>
-            ${items.map(i => `
-              <tr>
-                <td style="padding:4px 2px">${dual(i.itemNameAr, i.itemNameEn, invLang)}</td>
-                <td style="text-align:center;padding:4px 2px">${i.quantity}</td>
-                <td style="text-align:end;padding:4px 2px">${fm(i.lineTotal)}</td>
-              </tr>`).join('')}
+            ${items.map(i => {
+              const unitP = Number(i.unitPrice || (Number(i.quantity) > 0 ? Number(i.lineTotal || 0) / Number(i.quantity) : 0));
+              return `
+                <tr>
+                  <td class="col-item">
+                    <div class="tr-item-name">${dual(i.itemNameAr, i.itemNameEn, invLang)}</div>
+                    ${i.notes ? `<div class="tr-item-note">↳ ${esc(i.notes)}</div>` : ''}
+                  </td>
+                  <td class="col-qty inv-num">${i.quantity}</td>
+                  <td class="col-price inv-num">${fn(unitP)}</td>
+                  <td class="col-total inv-num"><b>${fn(i.lineTotal)}</b></td>
+                </tr>`;
+            }).join('')}
           </tbody>
         </table>
 
-        <!-- Country-Specific Totals & Tax Breakdown -->
-        <div style="font-size:0.8rem;margin-top:6px">
-          ${!isTaxFree ? `<div class="inv-row"><span>${dual('المجموع الخاضع للضريبة (صافي)', 'Taxable Subtotal (Net)', invLang)}</span><span>${fm(order.subtotal)}</span></div>` : ''}
-          ${Number(order.discountAmount || 0) > 0 ? `<div class="inv-row"><span>${dual('الخصم', 'Discount', invLang)}</span><span>-${fm(order.discountAmount)}</span></div>` : ''}
-          ${Number(order.deliveryFee || 0) > 0 ? `<div class="inv-row"><span>${dual('رسوم التوصيل', 'Delivery Fee', invLang)}</span><span>${fm(order.deliveryFee)}</span></div>` : ''}
-          ${taxLinesHtml}
-          <div class="inv-row" style="font-weight:900;font-size:1.04rem;border-top:2px solid #222;margin-top:6px;padding-top:6px">
-            <span>${dual(isTaxFree ? 'الإجمالي النهائي' : 'الإجمالي شامل الضريبة', isTaxFree ? 'Grand Total' : 'Total Payable', invLang)}</span>
-            <span>${fm(order.totalAmount)}</span>
+        <!-- SUMMARY & GRAND TOTAL -->
+        <div class="tr-totals">
+          <div class="inv-row tr-muted"><span>${dual('عدد الأصناف / القطع', 'Items / Qty', invLang)}</span><span class="inv-num">${items.length} / ${totalQty}</span></div>
+          ${!isTaxFree ? `<div class="inv-row"><span>${dual('المجموع قبل الضريبة', 'Subtotal (Net)', invLang)}</span><span class="inv-num">${fm(order.subtotal)}</span></div>` : ''}
+          ${Number(order.discountAmount || 0) > 0 ? `<div class="inv-row"><span>${dual('الخصم', 'Discount', invLang)}</span><span class="inv-num">-${fm(order.discountAmount)}</span></div>` : ''}
+          ${Number(order.deliveryFee || 0) > 0 ? `<div class="inv-row"><span>${dual('رسوم التوصيل', 'Delivery Fee', invLang)}</span><span class="inv-num">${fm(order.deliveryFee)}</span></div>` : ''}
+          ${taxLineHtml}
+          <div class="tr-grand-total">
+            <span>${dual(isTaxFree ? 'الإجمالي النهائي' : 'الإجمالي المستحق', 'GRAND TOTAL', invLang)}</span>
+            <span class="inv-num">${fm(order.totalAmount)}</span>
           </div>
-          ${Number(order.changeGiven || 0) > 0 ? `<div class="inv-row"><span>${dual('المتبقي للعميل', 'Change', invLang)}</span><span>${fm(order.changeGiven)}</span></div>` : ''}
+          ${Number(order.cashPaid || 0) > 0 && Number(order.cardPaid || 0) > 0 ? `
+            <div class="inv-row tr-muted"><span>${dual('نقدي / شبكة', 'Cash / Card', invLang)}</span><span class="inv-num">${fm(order.cashPaid)} / ${fm(order.cardPaid)}</span></div>` : ''}
+          ${Number(order.changeGiven || 0) > 0 ? `
+            <div class="inv-row"><span>${dual('الباقي للعميل', 'Change', invLang)}</span><span class="inv-num"><b>${fm(order.changeGiven)}</b></span></div>` : ''}
         </div>
 
-        <!-- BOTTOM: CUSTOMER DETAILS (بيانات العميل) -->
+        <!-- BOTTOM: CUSTOMER DETAILS -->
         ${hasCustomerBlock ? `
-          <div style="border:1px solid #d6d3d1;border-radius:6px;padding:6px 8px;margin-top:10px;font-size:0.76rem;background:#fafaf9">
-            <div style="font-weight:800;margin-bottom:3px">${dual('بيانات العميل', 'Customer Details', invLang)}</div>
+          <div class="tr-customer">
+            <div class="tr-customer-title">${dual('بيانات العميل', 'Customer Details', invLang)}</div>
             ${order.customerName ? `<div>${dual('الاسم', 'Name', invLang)}: <b>${esc(order.customerName)}</b></div>` : ''}
-            ${order.customerPhone ? `<div>${dual('الجوال', 'Phone', invLang)}: <b>${esc(order.customerPhone)}</b></div>` : ''}
+            ${order.customerPhone ? `<div>${dual('الجوال', 'Phone', invLang)}: <b dir="ltr">${esc(order.customerPhone)}</b></div>` : ''}
             ${order.customerAddress ? `<div>${dual('العنوان', 'Address', invLang)}: ${esc(order.customerAddress)}</div>` : ''}
             ${order.buyerCompanyName ? `<div>${dual('الشركة', 'Company', invLang)}: <b>${esc(order.buyerCompanyName)}</b></div>` : ''}
-            ${order.buyerVatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b>${esc(order.buyerVatNumber)}</b></div>` : ''}
+            ${order.buyerVatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerVatNumber)}</b></div>` : ''}
           </div>` : ''}
 
-        <div style="text-align:center;margin-top:8px;font-size:0.75rem;color:#555">
+        <div class="tr-footer">
           ${dual(s.receiptFooterAr || 'شكراً لزيارتكم — msoft', s.receiptFooterEn || 'Thank you for visiting — msoft', invLang)}
         </div>
 
-        <!-- Scannable QR Code at the very bottom (clean, no extra text) -->
-        ${showZatcaQr ? `
-          <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #999;text-align:center">
+        ${showQr ? `
+          <div class="tr-qr">
             ${renderVisualQrSvg(order.zatcaPhase1QrTlv)}
           </div>` : ''}
       </div>`;
   }
 
+  /**
+   * Renders a crisp, high-legibility 80mm / 58mm thermal Kitchen Preparation Ticket
+   * containing ONLY the items routed to this specific kitchen station / printer.
+   */
+  function renderKitchenTicketHtml(order, ticket, settings) {
+    const s = settings || {};
+    const paperClass = (ticket.paperWidth || '80mm') === '58mm' ? 'thermal-58mm' : 'thermal-80mm';
+    const dateStr = (order.createdAt || new Date().toISOString()).replace('T', ' ').slice(0, 19);
+    const items = ticket.items || [];
+    const totalQty = items.reduce((a, b) => a + Number(b.quantity || 0), 0);
+
+    return `
+      <div class="receipt-paper thermal-receipt kitchen-slip ${paperClass}" dir="rtl">
+        <div class="ks-banner">${esc(ticket.stationHeaderAr || ticket.stationNameAr || 'إيصال مطبخ')}</div>
+        <div class="ks-order-no">${esc(order.orderNo)}</div>
+        <div class="ks-meta">
+          <span>${orderTypeLabel(order.orderType, 'ar')}${order.tableCode ? ` — <b>${esc(order.tableCode)}</b>` : ''}</span>
+          <span dir="ltr">${esc(dateStr.slice(11, 16))}</span>
+        </div>
+        ${(order.carPlate || order.carModelColor) ? `
+          <div class="tr-car-box" style="margin:6px 0">🚗 ${esc(order.carPlate || '')} ${esc(order.carModelColor || '')}</div>` : ''}
+        ${order.customerName ? `<div style="font-size:0.8rem;margin-bottom:4px">العميل: <b>${esc(order.customerName)}</b></div>` : ''}
+        <div class="ks-divider"></div>
+        <div class="ks-items">
+          ${items.map(i => `
+            <div class="ks-item-row">
+              <span class="ks-qty">${i.quantity} ×</span>
+              <div class="ks-name">
+                <b>${esc(i.itemNameAr || i.itemNameEn)}</b>
+                ${i.notes ? `<div class="ks-note">⚠️ ${esc(i.notes)}</div>` : ''}
+              </div>
+            </div>`).join('')}
+        </div>
+        <div class="ks-divider"></div>
+        <div class="ks-footer">
+          <span>إجمالي القطع: <b>${totalQty}</b></span>
+          <span>${ticket.deviceName ? `🖨️ ${esc(ticket.deviceName)}` : esc(ticket.paperWidth || '80mm')}</span>
+        </div>
+      </div>`;
+  }
+
   window.MsoftInvoice = {
     renderCountryInvoiceHtml,
+    renderKitchenTicketHtml,
     formatMoney,
     renderVisualQrSvg,
   };

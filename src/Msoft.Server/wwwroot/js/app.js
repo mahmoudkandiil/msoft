@@ -380,7 +380,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${state.lang === 'ar' ? 'English' : 'عربي'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=1.5.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=1.6.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft')}</div>
           <div class="brand-sub">msoft — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -495,7 +495,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.5.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.6.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft')}</div>
               <div class="sidebar-ver">msoft • ${esc(t('sidebarVer'))}</div>
@@ -674,42 +674,176 @@
     setInterval(load, 5000);
   }
 
+  function printThermalHtml(innerHtml, paperWidth = '80mm') {
+    const is58 = paperWidth === '58mm';
+    const pageW = is58 ? '58mm' : '80mm';
+    const frame = document.createElement('iframe');
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.style.visibility = 'hidden';
+    document.body.appendChild(frame);
+
+    const doc = frame.contentDocument || frame.contentWindow.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html>
+<html lang="${state.lang === 'en' ? 'en' : 'ar'}" dir="${state.lang === 'en' ? 'ltr' : 'rtl'}">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    @page { size: ${pageW} auto; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Cairo', 'Tahoma', 'Segoe UI', sans-serif; width: ${pageW}; }
+    .print-page-break { page-break-after: always; break-after: page; height: 2mm; }
+    .thermal-receipt { width: ${pageW}; margin: 0 auto; padding: 3mm 2.5mm; color: #000; font-size: ${is58 ? '10.5px' : '12px'}; line-height: 1.4; }
+    .tr-header { text-align: center; padding-bottom: 6px; border-bottom: 1.5px dashed #000; margin-bottom: 6px; }
+    .tr-logo { max-width: 96px; max-height: 44px; object-fit: contain; display: block; margin: 0 auto 4px; }
+    .tr-biz-ar { font-size: ${is58 ? '13.5px' : '15.5px'}; font-weight: 900; }
+    .tr-biz-en { font-size: 11px; font-weight: 700; margin-top: 1px; }
+    .tr-contact { font-size: 10.5px; margin-top: 2px; }
+    .tr-title-pill { display: inline-block; margin-top: 5px; padding: 3px 10px; border: 1.5px solid #000; border-radius: 4px; font-weight: 900; font-size: 11.5px; }
+    .tr-meta { font-size: 10.5px; padding-bottom: 6px; border-bottom: 1px dashed #000; margin-bottom: 6px; }
+    .tr-meta > div { display: flex; justify-content: space-between; gap: 6px; padding: 1px 0; }
+    .tr-table { width: 100%; border-collapse: collapse; font-size: ${is58 ? '10px' : '11.5px'}; margin-bottom: 6px; }
+    .tr-table th { border-bottom: 1.5px solid #000; padding: 3px 2px; font-weight: 900; text-align: start; }
+    .tr-table td { border-bottom: 1px dotted #666; padding: 4px 2px; vertical-align: top; }
+    .tr-col-qty, .tr-col-price { text-align: center !important; white-space: nowrap; }
+    .tr-col-total { text-align: end !important; white-space: nowrap; font-weight: 800; }
+    .tr-item-note { font-size: 9.5px; color: #333; }
+    .tr-totals { padding-top: 4px; border-top: 1px dashed #000; font-size: 11px; }
+    .tr-tot-row { display: flex; justify-content: space-between; padding: 2px 0; }
+    .tr-grand { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; padding: 6px 8px; border: 2px solid #000; font-size: ${is58 ? '13px' : '14.5px'}; font-weight: 900; }
+    .tr-customer { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #000; font-size: 10.5px; }
+    .tr-customer > div { display: flex; justify-content: space-between; padding: 1px 0; }
+    .tr-footer { text-align: center; margin-top: 8px; padding-top: 6px; border-top: 1px dashed #000; font-size: 11px; font-weight: 800; }
+    .tr-qr { text-align: center; margin-top: 6px; }
+    .tr-qr svg, .tr-qr img, .tr-qr canvas { max-width: 116px; max-height: 116px; margin: 0 auto; }
+    .kitchen-slip { width: ${pageW}; margin: 0 auto; padding: 3mm 2.5mm; color: #000; }
+    .ks-banner { background: #000; color: #fff; text-align: center; padding: 6px; font-size: ${is58 ? '13px' : '15px'}; font-weight: 900; border-radius: 3px; }
+    .ks-sub { text-align: center; font-size: 10.5px; margin: 4px 0 6px; }
+    .ks-meta { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 800; padding-bottom: 5px; border-bottom: 1.5px dashed #000; margin-bottom: 6px; }
+    .ks-item { padding: 5px 0; border-bottom: 1px dashed #555; font-size: ${is58 ? '12.5px' : '14px'}; font-weight: 900; }
+    .ks-qty { display: inline-block; min-width: 28px; padding: 1px 5px; border: 1.5px solid #000; text-align: center; margin-inline-end: 6px; }
+    .ks-note { margin-top: 3px; font-size: 11px; font-weight: 700; }
+  </style>
+</head>
+<body>${innerHtml}</body>
+</html>`);
+    doc.close();
+
+    setTimeout(() => {
+      try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      } catch { }
+      setTimeout(() => {
+        try { frame.remove(); } catch { }
+      }, 1500);
+    }, 180);
+  }
+
   function showReceiptModal(orderResult) {
     const order = orderResult.order || orderResult;
     const tickets = orderResult.kitchenTickets || [];
+    const printResult = orderResult.printResult || null;
+    const isReprintView = !!orderResult.isReprintView;
     const s = state.settings || {};
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    const paperW = s.receiptPaperWidth === '58mm' ? '58mm' : '80mm';
 
     const invoiceHtml = window.MsoftInvoice.renderCountryInvoiceHtml(order, s);
+    const kitchenHtmlBlocks = tickets.map(tk =>
+      window.MsoftInvoice.renderKitchenTicketHtml
+        ? window.MsoftInvoice.renderKitchenTicketHtml(order, tk, s)
+        : `<div class="kitchen-slip"><div class="ks-banner">${esc(tk.stationHeaderAr || tk.stationNameAr)}</div>${tk.items.map(i => `<div class="ks-item"><span class="ks-qty">${i.quantity}x</span>${esc(pick(i.itemNameAr, i.itemNameEn))}</div>`).join('')}</div>`
+    );
+
+    const directJobs = (printResult && printResult.jobs || []).filter(j => j.printedDirect);
+    let statusBanner = '';
+    if (orderResult.dualPrint) {
+      statusBanner = `<div class="badge badge-success" style="margin-bottom:10px;display:flex;justify-content:center;padding:8px;font-size:0.86rem">🚗 🖨️ ${bi('تم استلام طلب السيارة — فاتورة الكاشير + إيصالات المطبخ جاهزة!', 'Car Order Received — Cashier Invoice + Kitchen Tickets Ready!')}</div>`;
+    } else if (directJobs.length > 0) {
+      statusBanner = `<div class="badge badge-success" style="margin-bottom:10px;display:flex;justify-content:center;padding:8px;font-size:0.84rem">⚡ ✅ ${bi(`تمت الطباعة المباشرة تلقائياً على ${directJobs.length} طابعة (${directJobs.map(j => j.printerName).join(' • ')})`, `Auto-printed directly to ${directJobs.length} Windows printer(s)`)}</div>`;
+    } else if (!isReprintView && (s.autoPrintReceipt === false && s.autoPrintKitchen === false)) {
+      statusBanner = `<div class="badge badge-accent" style="margin-bottom:10px;display:flex;justify-content:center;padding:6px;font-size:0.82rem">✋ ${bi('وضع الطباعة اليدوية مُفعّل — اضغط أزرار الطباعة أدناه عند الحاجة', 'Manual print mode active — use the buttons below to print')}</div>`;
+    }
 
     const html = `
-      ${orderResult.dualPrint ? `
-        <div class="badge badge-success" style="margin-bottom:10px;display:flex;justify-content:center;padding:8px;font-size:0.86rem">
-          🚗 🖨️ ${state.lang === 'en' ? 'Car Order Received — Simultaneous Cashier Invoice + Kitchen Tickets Ready to Print!' : 'تم استلام طلب السيارة — فاتورة الكاشير + بونات المطبخ جاهزة للطباعة في وقت واحد!'}
-        </div>` : ''}
+      ${statusBanner}
       <div id="msoft-printable-receipt">${invoiceHtml}</div>
 
       ${tickets.length ? `
-        <div style="margin-top:12px">
-          <div style="font-weight:800;margin-bottom:6px">🖨️ ${state.lang === 'en' ? `Kitchen Sub-Printer Tickets (${tickets.length})` : `بونات المطبخ الموزعة على الطابعات الفرعية (${tickets.length})`}:</div>
-          <div class="grid-2">
-            ${tickets.map(tk => `
-              <div class="receipt-paper" style="font-size:0.8rem">
-                <div style="font-weight:800;text-align:center">${esc(tk.stationHeaderAr || tk.stationNameAr)}</div>
-                <div style="text-align:center;font-size:0.72rem">${esc(tk.paperWidth)} • ${state.lang === 'en' ? 'Copies' : 'نسخ'}: ${tk.copies}</div>
-                <hr style="margin:6px 0"/>
-                ${tk.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}</div>`).join('')}
-              </div>`).join('')}
+        <div style="margin-top:14px">
+          <div style="font-weight:800;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+            <span>🔥 ${bi(`إيصالات المطبخ (${tickets.length})`, `Kitchen Tickets (${tickets.length})`)}</span>
+            <span class="badge badge-primary">${s.kitchenRoutingMode === 'cashier_printer' ? bi('وضع: طابعة الكاشير (إيصال واحد)', 'Mode: Cashier Printer (1 Ticket)') : s.kitchenRoutingMode === 'single_kitchen' ? bi('وضع: طابعة مطبخ واحدة (إيصال واحد)', 'Mode: Single Kitchen (1 Ticket)') : bi('وضع: توزيع حسب التصنيف', 'Mode: By Category')}</span>
+          </div>
+          <div class="grid-2" id="msoft-printable-kitchen">
+            ${kitchenHtmlBlocks.join('')}
           </div>
         </div>` : ''}
 
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-        <button class="btn" onclick="window.print()">${esc(t('print'))}</button>
-        <button class="btn btn-primary" id="btn-receipt-done">${esc(t('closeNewInvoice'))}</button>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px">
+        <button type="button" class="btn btn-success" id="btn-print-sales-only">🧾 ${bi('طباعة الفاتورة 80mm', 'Print 80mm Invoice')}</button>
+        ${tickets.length ? `<button type="button" class="btn btn-accent" id="btn-print-kitchen-only">🔥 ${bi(`طباعة المطبخ (${tickets.length})`, `Print Kitchen (${tickets.length})`)}</button>` : ''}
+        ${tickets.length ? `<button type="button" class="btn" id="btn-print-both">🖨️ ${bi('طباعة الكل', 'Print All')}</button>` : ''}
+        <button type="button" class="btn btn-primary" id="btn-receipt-done">${esc(t('closeNewInvoice'))}</button>
       </div>`;
 
     openModal(`${order.orderNo} (${order.countryCode || s.countryCode || 'SA'})`, html, tickets.length > 0);
-    const doneBtn = document.getElementById('btn-receipt-done');
-    if (doneBtn) doneBtn.onclick = closeModal;
+
+    const triggerPrint = async (incReceipt, incKitchen) => {
+      try {
+        if (order.id) {
+          const res = await api(`/api/print/order/${order.id}`, {
+            method: 'POST',
+            body: { includeReceipt: incReceipt, includeKitchen: incKitchen }
+          });
+          const pr = res.printResult;
+          const needBrowserR = incReceipt && (!pr || !pr.receiptPrintedDirect);
+          const needBrowserK = incKitchen && tickets.length > 0 && (!pr || !pr.kitchenPrintedDirect);
+          if (!needBrowserR && !needBrowserK) {
+            toast(bi('✅ تمت الطباعة المباشرة على الطابعة الحرارية بنجاح', '✅ Printed directly to thermal printer'), 'success');
+            return;
+          }
+          const parts = [];
+          if (needBrowserR) parts.push(invoiceHtml);
+          if (needBrowserK) parts.push(...kitchenHtmlBlocks);
+          if (parts.length) printThermalHtml(parts.join('<div class="print-page-break"></div>'), paperW);
+          return;
+        }
+      } catch { }
+      const parts = [];
+      if (incReceipt) parts.push(invoiceHtml);
+      if (incKitchen && tickets.length > 0) parts.push(...kitchenHtmlBlocks);
+      if (parts.length) printThermalHtml(parts.join('<div class="print-page-break"></div>'), paperW);
+    };
+
+    document.getElementById('btn-print-sales-only')?.addEventListener('click', () => triggerPrint(true, false));
+    document.getElementById('btn-print-kitchen-only')?.addEventListener('click', () => triggerPrint(false, true));
+    document.getElementById('btn-print-both')?.addEventListener('click', () => triggerPrint(true, true));
+    document.getElementById('btn-receipt-done')?.addEventListener('click', closeModal);
+
+    // Automatic browser thermal print fallback ONLY when auto-print is enabled AND Windows didn't already print directly
+    if (!isReprintView) {
+      const shouldBrowserReceipt = printResult
+        ? !!printResult.needsBrowserReceiptPrint
+        : (orderResult.dualPrint ? true : (order.status === 'paid' && s.autoPrintReceipt !== false));
+      const shouldBrowserKitchen = printResult
+        ? !!printResult.needsBrowserKitchenPrint
+        : (orderResult.dualPrint ? tickets.length > 0 : (tickets.length > 0 && s.autoPrintKitchen !== false));
+
+      const autoParts = [];
+      if (shouldBrowserReceipt) autoParts.push(invoiceHtml);
+      if (shouldBrowserKitchen) autoParts.push(...kitchenHtmlBlocks);
+      if (autoParts.length > 0) {
+        printThermalHtml(autoParts.join('<div class="print-page-break"></div>'), paperW);
+      }
+    }
   }
 
   window.MsoftApp = {
@@ -728,6 +862,7 @@
     refreshCoreData,
     refreshMenuData,
     render,
+    printThermalHtml,
     showReceiptModal,
     init,
   };

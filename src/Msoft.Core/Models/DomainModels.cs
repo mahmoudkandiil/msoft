@@ -87,8 +87,12 @@ public sealed class AppSettings
     // Printing, POS & Car Orders (Safari LAN)
     public string ReceiptPrinterName { get; set; } = "";
     public string DefaultKitchenPrinterName { get; set; } = "";
-    public string InvoiceFormat { get; set; } = "80mm"; // "80mm" | "a4"
-    public bool AutoPrintReceipt { get; set; } = false;
+    public string InvoiceFormat { get; set; } = "80mm"; // "80mm" | "58mm" | "a4"
+    public string ReceiptPaperWidth { get; set; } = "80mm"; // "80mm" | "58mm"
+    public int ReceiptCopies { get; set; } = 1;
+    public int KitchenCopies { get; set; } = 1;
+    public string KitchenRoutingMode { get; set; } = "by_category"; // "cashier_printer" | "single_kitchen" | "by_category"
+    public bool AutoPrintReceipt { get; set; } = true;
     public bool AutoPrintKitchen { get; set; } = true;
     public bool CarOrdersEnabled { get; set; } = true;
     public bool AutoPrintCarOrders { get; set; } = true; // Auto-dispatch Cashier + Kitchen print simultaneously on Car Orders

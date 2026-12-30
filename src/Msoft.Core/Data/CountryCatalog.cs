@@ -40,8 +40,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "رقم التسجيل الضريبي", TaxIdLabelEn = "Tax Reg. No. (RIN)", TaxIdHint = "9 digits (xxx-xxx-xxx)",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "Commercial Reg.",
-            TaxAuthorityAr = "مصلحة الضرائب المصرية (ETA)", TaxAuthorityEn = "Egyptian Tax Authority (ETA)",
-            LegalNoticeAr = "خاضعة لضريبة القيمة المضافة وفقاً لقانون الضرائب المصري — مصلحة الضرائب المصرية", LegalNoticeEn = "Subject to Egyptian Value Added Tax Law (ETA)",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -55,8 +55,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "رقم التسجيل الضريبي (TRN)", TaxIdLabelEn = "TRN", TaxIdHint = "15 digits (100xxxxxxxxxxxx)",
             RegistryLabelAr = "الرخصة التجارية", RegistryLabelEn = "Trade License",
-            TaxAuthorityAr = "الهيئة الاتحادية للضرائب (FTA)", TaxAuthorityEn = "Federal Tax Authority (FTA)",
-            LegalNoticeAr = "فاتورة ضريبية متوافقة مع قانون ضريبة القيمة المضافة لدولة الإمارات (FTA)", LegalNoticeEn = "UAE Federal Tax Authority (FTA) Compliant Tax Invoice",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -70,8 +70,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة تجارية", B2bInvoiceTitleEn = "Commercial Invoice",
             TaxIdLabelAr = "رقم الترخيص التجاري", TaxIdLabelEn = "Commercial License", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "Commercial Reg.",
-            TaxAuthorityAr = "وزارة التجارة والصناعة — الكويت (معفى من ضريبة القيمة المضافة)", TaxAuthorityEn = "Kuwait MOCI (VAT-Free)",
-            LegalNoticeAr = "فاتورة مبيعات — دولة الكويت (لا تطبق ضريبة قيمة مضافة)", LegalNoticeEn = "Sales Receipt — Kuwait (No VAT Applicable)",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = false
         },
         new()
@@ -85,8 +85,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة تجارية", B2bInvoiceTitleEn = "Commercial Invoice",
             TaxIdLabelAr = "رقم البطاقة الضريبية", TaxIdLabelEn = "Tax Card No.", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR Number",
-            TaxAuthorityAr = "الهيئة العامة للضرائب — قطر (معفى من VAT)", TaxAuthorityEn = "General Tax Authority — Qatar (No VAT)",
-            LegalNoticeAr = "فاتورة مبيعات — دولة قطر (معفاة من ضريبة القيمة المضافة)", LegalNoticeEn = "Sales Receipt — State of Qatar (VAT-Free)",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = false
         },
         new()
@@ -100,8 +100,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "رقم حساب القيمة المضافة", TaxIdLabelEn = "VAT Account No.", TaxIdHint = "15 digits",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR Number",
-            TaxAuthorityAr = "الجهاز الوطني للإيرادات — البحرين (NBR)", TaxAuthorityEn = "National Bureau for Revenue (NBR)",
-            LegalNoticeAr = "متوافقة مع متطلبات الجهاز الوطني للإيرادات بمملكة البحرين (NBR)", LegalNoticeEn = "Bahrain NBR VAT Compliant Invoice",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -115,8 +115,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "رقم تسجيل القيمة المضافة (VATIN)", TaxIdLabelEn = "VATIN", TaxIdHint = "OMxxxxxxxxxx",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR Number",
-            TaxAuthorityAr = "جهاز الضرائب — سلطنة عُمان (OTA)", TaxAuthorityEn = "Oman Tax Authority (OTA)",
-            LegalNoticeAr = "متوافقة مع قانون ضريبة القيمة المضافة بسلطنة عُمان", LegalNoticeEn = "Oman Tax Authority VAT Compliant Invoice",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -130,8 +130,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "الرقم الضريبي", TaxIdLabelEn = "Tax Number", TaxIdHint = "8-9 digits",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "Commercial Reg.",
-            TaxAuthorityAr = "دائرة ضريبة الدخل والمبيعات — الأردن (ISTD)", TaxAuthorityEn = "Jordan ISTD",
-            LegalNoticeAr = "خاضعة لضريبة المبيعات العامة — دائرة ضريبة الدخل والمبيعات", LegalNoticeEn = "Subject to General Sales Tax — Jordan ISTD",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -144,8 +144,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية — Facture TVA", B2bInvoiceTitleEn = "Tax Invoice (TVA)",
             TaxIdLabelAr = "المعرّف الموحد للمقاولة (ICE)", TaxIdLabelEn = "ICE / IF", TaxIdHint = "15 digits ICE",
             RegistryLabelAr = "السجل التجاري (RC)", RegistryLabelEn = "RC",
-            TaxAuthorityAr = "المديرية العامة للضرائب — المغرب (DGI)", TaxAuthorityEn = "DGI Morocco (TVA)",
-            LegalNoticeAr = "فاتورة متوافقة مع المديرية العامة للضرائب بالمغرب (ICE / TVA)", LegalNoticeEn = "Morocco DGI Compliant Invoice (ICE / TVA)",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -158,8 +158,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية — Facture TVA", B2bInvoiceTitleEn = "Tax Invoice (TVA)",
             TaxIdLabelAr = "رقم التعريف الجبائي (NIF)", TaxIdLabelEn = "NIF", TaxIdHint = "15 digits NIF",
             RegistryLabelAr = "السجل التجاري (RC)", RegistryLabelEn = "RC",
-            TaxAuthorityAr = "المديرية العامة للضرائب — الجزائر (DGI)", TaxAuthorityEn = "DGI Algeria (TVA)",
-            LegalNoticeAr = "فاتورة خاضعة للرسم على القيمة المضافة — الجزائر", LegalNoticeEn = "Algeria TVA Compliant Invoice",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -172,8 +172,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice (TVA)",
             TaxIdLabelAr = "المعرّف الجبائي (MF)", TaxIdLabelEn = "Matricule Fiscal (MF)", TaxIdHint = "xxxxxxx/A/M/000",
             RegistryLabelAr = "السجل الوطني للمؤسسات (RNE)", RegistryLabelEn = "RNE",
-            TaxAuthorityAr = "الإدارة العامة للأداءات — تونس", TaxAuthorityEn = "Tunisia Tax Administration",
-            LegalNoticeAr = "فاتورة خاضعة للأداء على القيمة المضافة — تونس", LegalNoticeEn = "Tunisia TVA Compliant Invoice",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -186,8 +186,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "VAT Invoice",
             TaxIdLabelAr = "رقم التسجيل الضريبي", TaxIdLabelEn = "VAT Reg. No.", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR No.",
-            TaxAuthorityAr = "وزارة المالية — لبنان (TVA 11%)", TaxAuthorityEn = "Lebanon MoF (VAT 11%)",
-            LegalNoticeAr = "خاضعة لضريبة القيمة المضافة اللبنانية", LegalNoticeEn = "Subject to Lebanese VAT",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -200,8 +200,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "قائمة مبيعات تجارية", B2bInvoiceTitleEn = "Commercial Invoice",
             TaxIdLabelAr = "الرقم الضريبي", TaxIdLabelEn = "Tax ID", TaxIdHint = "",
             RegistryLabelAr = "إجازة ممارسة المهنة", RegistryLabelEn = "Business License",
-            TaxAuthorityAr = "الهيئة العامة للضرائب — العراق", TaxAuthorityEn = "Iraq General Commission for Taxes",
-            LegalNoticeAr = "وصل مبيعات رسمي — جمهورية العراق", LegalNoticeEn = "Official Sales Receipt — Iraq",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = false
         },
         new()
@@ -214,8 +214,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "رقم المشتغل المرخص", TaxIdLabelEn = "Licensed Dealer No.", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR No.",
-            TaxAuthorityAr = "دائرة ضريبة القيمة المضافة — فلسطين", TaxAuthorityEn = "Palestine VAT Dept.",
-            LegalNoticeAr = "فاتورة ضريبية صادرة عن مشتغل مرخص", LegalNoticeEn = "Tax Invoice — Licensed Dealer",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -228,8 +228,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة تجارية", B2bInvoiceTitleEn = "Commercial Invoice",
             TaxIdLabelAr = "الرقم الضريبي", TaxIdLabelEn = "Tax ID", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR No.",
-            TaxAuthorityAr = "مصلحة الضرائب — ليبيا", TaxAuthorityEn = "Libya Tax Authority",
-            LegalNoticeAr = "فاتورة مبيعات — ليبيا (بدون ضريبة قيمة مضافة)", LegalNoticeEn = "Sales Receipt — Libya (VAT-Free)",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = false
         },
         new()
@@ -242,8 +242,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "الرقم التعريفي الضريبي (TIN)", TaxIdLabelEn = "TIN", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR No.",
-            TaxAuthorityAr = "ديوان الضرائب — السودان", TaxAuthorityEn = "Sudan Taxation Chamber",
-            LegalNoticeAr = "خاضعة لضريبة القيمة المضافة — السودان", LegalNoticeEn = "Sudan VAT Compliant Invoice",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -256,8 +256,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "الرقم الضريبي", TaxIdLabelEn = "Tax ID", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR No.",
-            TaxAuthorityAr = "مصلحة الضرائب — اليمن", TaxAuthorityEn = "Yemen Tax Authority",
-            LegalNoticeAr = "فاتورة مبيعات خاضعة للضريبة العامة على المبيعات", LegalNoticeEn = "Subject to Yemen General Sales Tax",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -270,8 +270,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "الرقم الضريبي", TaxIdLabelEn = "Tax ID", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "CR No.",
-            TaxAuthorityAr = "الهيئة العامة للضرائب والرسوم — سوريا", TaxAuthorityEn = "Syria Tax Commission",
-            LegalNoticeAr = "فاتورة خاضعة لرسم الإنفاق الاستهلاكي", LegalNoticeEn = "Subject to Consumption Tax",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -284,8 +284,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "رقم التعريف الجبائي (NIF)", TaxIdLabelEn = "NIF", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "RC",
-            TaxAuthorityAr = "المديرية العامة للضرائب — موريتانيا", TaxAuthorityEn = "DGI Mauritania",
-            LegalNoticeAr = "فاتورة خاضعة للضريبة على القيمة المضافة", LegalNoticeEn = "Mauritania TVA Invoice",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
         new()
@@ -298,8 +298,8 @@ public static class CountryCatalog
             B2bInvoiceTitleAr = "فاتورة ضريبية", B2bInvoiceTitleEn = "Tax Invoice",
             TaxIdLabelAr = "الرقم الضريبي (TIN)", TaxIdLabelEn = "TIN", TaxIdHint = "",
             RegistryLabelAr = "السجل التجاري", RegistryLabelEn = "Business License",
-            TaxAuthorityAr = "إدارة الإيرادات — الصومال", TaxAuthorityEn = "Somalia Revenue Dept.",
-            LegalNoticeAr = "فاتورة مبيعات خاضعة لضريبة المبيعات", LegalNoticeEn = "Subject to Sales Tax",
+            TaxAuthorityAr = "", TaxAuthorityEn = "",
+            LegalNoticeAr = "", LegalNoticeEn = "",
             ShowTaxBreakdownTable = true
         },
     };
@@ -318,7 +318,7 @@ public static class CountryCatalog
         s.TaxInclusive = overrideTaxInclusive ?? c.TaxInclusiveDefault;
         s.EnableZatcaPhase1Qr = c.EnableZatcaPhase1Qr;
 
-        // Automatically switch the ENTIRE invoice format & legal compliance to this country!
+        // Clean 80mm sales invoice formatting per country (no compliance/authority disclaimers)
         s.InvoiceTemplateStyle = c.InvoiceTemplateStyle;
         s.InvoiceLanguage = c.InvoiceLanguageDefault;
         s.InvoiceTitleAr = c.InvoiceTitleAr;
@@ -330,10 +330,10 @@ public static class CountryCatalog
         s.TaxIdHint = c.TaxIdHint;
         s.RegistryLabelAr = c.RegistryLabelAr;
         s.RegistryLabelEn = c.RegistryLabelEn;
-        s.TaxAuthorityAr = c.TaxAuthorityAr;
-        s.TaxAuthorityEn = c.TaxAuthorityEn;
-        s.LegalNoticeAr = c.LegalNoticeAr;
-        s.LegalNoticeEn = c.LegalNoticeEn;
+        s.TaxAuthorityAr = "";
+        s.TaxAuthorityEn = "";
+        s.LegalNoticeAr = "";
+        s.LegalNoticeEn = "";
         s.ShowTaxBreakdownTable = c.ShowTaxBreakdownTable;
         s.SplitGstCgstSgst = c.SplitGstCgstSgst;
     }

@@ -7,6 +7,7 @@ using System.Text.Json;
 using Msoft.Core.Data;
 using Msoft.Core.Models;
 using Msoft.Core.Services;
+using Msoft.Server;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -233,7 +234,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft",
-        version = "1.5.0",
+        version = "1.6.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -501,6 +502,15 @@ app.MapPut("/api/settings", (AppSettings updated) =>
         if (string.IsNullOrWhiteSpace(updated.LastBackupPath)) updated.LastBackupPath = prev.LastBackupPath;
         if (string.IsNullOrWhiteSpace(updated.LastBackupTrigger)) updated.LastBackupTrigger = prev.LastBackupTrigger;
         if (string.IsNullOrWhiteSpace(updated.LastBackupError)) updated.LastBackupError = prev.LastBackupError;
+        var mode = (updated.KitchenRoutingMode ?? prev.KitchenRoutingMode ?? "by_category").Trim().ToLowerInvariant();
+        updated.KitchenRoutingMode = (mode is "cashier_printer" or "single_kitchen" or "by_category") ? mode : "by_category";
+        updated.ReceiptPaperWidth = string.Equals(updated.ReceiptPaperWidth, "58mm", StringComparison.OrdinalIgnoreCase) ? "58mm" : "80mm";
+        updated.ReceiptCopies = Math.Clamp(updated.ReceiptCopies <= 0 ? 1 : updated.ReceiptCopies, 1, 5);
+        updated.KitchenCopies = Math.Clamp(updated.KitchenCopies <= 0 ? 1 : updated.KitchenCopies, 1, 5);
+        updated.TaxAuthorityAr = "";
+        updated.TaxAuthorityEn = "";
+        updated.LegalNoticeAr = "";
+        updated.LegalNoticeEn = "";
         s.Settings = updated;
         return s.Settings;
     });
@@ -738,6 +748,44 @@ app.MapPost("/api/kitchen-printers/assign", (AssignPrinterReq req) =>
         }
     });
     return Results.Ok(new { ok = true });
+});
+
+app.MapGet("/api/printers/system", (bool? refresh) =>
+    Results.Ok(WindowsPrintService.GetInstalledPrinters(refresh == true)));
+
+app.MapPost("/api/print/test", (TestPrintReq req) =>
+{
+    var settings = store.Read(s => s.Settings);
+    var res = WindowsPrintService.PrintTestPage(req.PrinterName ?? "", req.PaperWidth ?? settings.ReceiptPaperWidth, req.StationLabel ?? "", settings);
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/print/order/{id:int}", (int id, PrintOrderReq? req) =>
+{
+    var data = store.Read<(Order Order, List<KitchenTicketGroup> Tickets, AppSettings Settings)?>(s =>
+    {
+        var ord = s.Orders.FirstOrDefault(o => o.Id == id);
+        return ord is null ? null : (ord, OrderService.GroupKitchenTickets(ord.Items), s.Settings);
+    });
+    if (data is null)
+        return Results.NotFound(new { error = "الفاتورة غير موجودة / Order not found" });
+
+    var incReceipt = req?.IncludeReceipt ?? true;
+    var incKitchen = req?.IncludeKitchen ?? true;
+    var printResult = WindowsPrintService.DispatchOrderPrint(data.Value.Order, data.Value.Tickets, data.Value.Settings, incReceipt, incKitchen, forcePrint: true);
+
+    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+    {
+        store.Write(s =>
+        {
+            var ord = s.Orders.FirstOrDefault(o => o.Id == id);
+            if (ord is null) return;
+            if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
+            if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+        }, triggerAutoBackup: false);
+    }
+
+    return Results.Ok(new { order = data.Value.Order, kitchenTickets = data.Value.Tickets, printResult });
 });
 
 // ==================== MENU CATALOG, CATEGORIES & CSV IMPORT/EXPORT ====================
@@ -1099,20 +1147,76 @@ app.MapPost("/api/orders", (HttpContext ctx, CreateOrderRequest req) =>
 {
     var user = CurrentUser(ctx);
     var res = store.Write(s => OrderService.CreateOrder(s, req, user.Id));
-    return Results.Ok(res);
+    var settings = store.Read(s => s.Settings);
+    var printResult = WindowsPrintService.DispatchOrderPrint(
+        res.Order,
+        res.KitchenTickets,
+        settings,
+        includeReceipt: req.PayNow,
+        includeKitchen: true,
+        forcePrint: false);
+
+    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+    {
+        store.Write(s =>
+        {
+            var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
+            if (ord is null) return;
+            if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
+            if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+        }, triggerAutoBackup: false);
+    }
+
+    return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
 });
 
 app.MapPost("/api/orders/{id:int}/items", (int id, AppendItemsReq req) =>
 {
     var res = store.Write(s => OrderService.AppendItemsToOpenOrder(s, id, req.Items));
-    return Results.Ok(res);
+    var settings = store.Read(s => s.Settings);
+    var printResult = WindowsPrintService.DispatchOrderPrint(
+        res.Order,
+        res.KitchenTickets,
+        settings,
+        includeReceipt: false,
+        includeKitchen: true,
+        forcePrint: false);
+
+    if (printResult.KitchenPrintedDirect)
+    {
+        store.Write(s =>
+        {
+            var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
+            if (ord is not null) ord.PrintedKitchen = true;
+        }, triggerAutoBackup: false);
+    }
+
+    return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
 });
 
 app.MapPost("/api/orders/{id:int}/pay", (HttpContext ctx, int id, SettleOrderRequest req) =>
 {
     var user = CurrentUser(ctx);
     var res = store.Write(s => OrderService.SettleOpenOrder(s, id, req, user.Id));
-    return Results.Ok(res);
+    var settings = store.Read(s => s.Settings);
+    var printResult = WindowsPrintService.DispatchOrderPrint(
+        res.Order,
+        res.KitchenTickets,
+        settings,
+        includeReceipt: true,
+        includeKitchen: false,
+        forcePrint: false);
+
+    if (printResult.ReceiptPrintedDirect)
+    {
+        store.Write(s =>
+        {
+            var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
+            if (ord is not null) ord.PrintedCashier = true;
+        }, triggerAutoBackup: false);
+    }
+
+    return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
 });
 
 app.MapPost("/api/orders/{id:int}/refund", (HttpContext ctx, int id, RefundReq? req) =>
@@ -2044,7 +2148,43 @@ app.MapPost("/api/public/car-order", (CarOrderReq req) =>
             Items = req.Items
         }, cashierId: adminId, allowWithoutShift: true);
     });
-    return Results.Ok(res);
+
+    var settings = store.Read(s => s.Settings);
+    OrderPrintDispatchResult? printResult = null;
+    if (settings.AutoPrintCarOrders)
+    {
+        printResult = WindowsPrintService.DispatchOrderPrint(
+            res.Order,
+            res.KitchenTickets,
+            settings,
+            includeReceipt: true,
+            includeKitchen: true,
+            forcePrint: true);
+
+        if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+        {
+            store.Write(s =>
+            {
+                var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
+                if (ord is not null)
+                {
+                    if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
+                    if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+                }
+                if (printResult.ReceiptPrintedDirect && (printResult.KitchenPrintedDirect || res.KitchenTickets.Count == 0))
+                {
+                    var pj = s.PrintJobs.LastOrDefault(p => p.OrderId == res.Order.Id && p.Status == "pending");
+                    if (pj is not null)
+                    {
+                        pj.Status = "printed";
+                        pj.PrintedAt = DateTime.UtcNow.ToString("O");
+                    }
+                }
+            }, triggerAutoBackup: false);
+        }
+    }
+
+    return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
 });
 
 app.MapGet("/api/car-orders", () =>
@@ -2304,7 +2444,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.5.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.6.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -2328,6 +2468,8 @@ sealed record TestSqlReq(string? ConnectionString);
 sealed record ApplyCountryReq(decimal? OverrideTaxRate, bool? OverrideTaxEnabled, bool? OverrideTaxInclusive);
 sealed record UpsertUserReq(string? NameAr, string? NameEn, string? Role, string? Pin, string? Phone, decimal MonthlySalary, bool? IsActive);
 sealed record AssignPrinterReq(int? CategoryId, int? MenuItemId, int? KitchenPrinterId);
+sealed record TestPrintReq(string? PrinterName, string? PaperWidth, string? StationLabel);
+sealed record PrintOrderReq(bool? IncludeReceipt, bool? IncludeKitchen);
 sealed record AppendItemsReq(List<OrderItemRequest> Items);
 sealed record RefundReq(string? Reason);
 sealed record KdsStatusReq(string KitchenStatus);

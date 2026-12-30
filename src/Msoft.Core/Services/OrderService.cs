@@ -423,6 +423,14 @@ public static class OrderService
 
     private static List<OrderItem> BuildOrderItems(DataSnapshot s, List<OrderItemRequest> reqItems)
     {
+        var routingMode = (s.Settings.KitchenRoutingMode ?? "by_category").Trim().ToLowerInvariant();
+        var defaultPaper = string.Equals(s.Settings.ReceiptPaperWidth, "58mm", StringComparison.OrdinalIgnoreCase) ? "58mm" : "80mm";
+        var defaultKitchenCopies = Math.Clamp(s.Settings.KitchenCopies <= 0 ? 1 : s.Settings.KitchenCopies, 1, 5);
+        var cashierDevice = s.Settings.ReceiptPrinterName?.Trim() ?? "";
+        var defaultKitchenDevice = !string.IsNullOrWhiteSpace(s.Settings.DefaultKitchenPrinterName)
+            ? s.Settings.DefaultKitchenPrinterName.Trim()
+            : cashierDevice;
+
         var result = new List<OrderItem>();
         foreach (var reqItem in reqItems)
         {
@@ -433,10 +441,55 @@ public static class OrderService
                 ?? throw new InvalidOperationException($"الصنف غير موجود: #{reqItem.MenuItemId}");
 
             var category = s.Categories.FirstOrDefault(c => c.Id == menuItem.CategoryId);
-            var stationId = menuItem.KitchenPrinterId ?? category?.KitchenPrinterId;
-            var station = stationId.HasValue
-                ? s.KitchenPrinters.FirstOrDefault(p => p.Id == stationId.Value && p.IsActive)
-                : null;
+
+            int? resolvedStationId;
+            string resolvedStationName;
+            string resolvedStationHeader;
+            string resolvedDeviceName;
+            string resolvedPaperWidth;
+            int resolvedCopies;
+
+            if (routingMode == "cashier_printer")
+            {
+                // Mode 1: All categories merge into ONE kitchen ticket printed on the Main Cashier Printer
+                resolvedStationId = null;
+                resolvedStationName = "المطبخ — طابعة الكاشير";
+                resolvedStationHeader = "إيصال المطبخ (طابعة الكاشير)";
+                resolvedDeviceName = cashierDevice;
+                resolvedPaperWidth = defaultPaper;
+                resolvedCopies = defaultKitchenCopies;
+            }
+            else if (routingMode == "single_kitchen")
+            {
+                // Mode 2: All categories merge into ONE kitchen ticket printed on ONE dedicated Kitchen Printer
+                resolvedStationId = null;
+                resolvedStationName = "المطبخ الرئيسي";
+                resolvedStationHeader = "إيصال المطبخ الرئيسي";
+                resolvedDeviceName = defaultKitchenDevice;
+                resolvedPaperWidth = defaultPaper;
+                resolvedCopies = defaultKitchenCopies;
+            }
+            else
+            {
+                // Mode 3 (by_category): Each category/item routes strictly to its assigned sub-printer station
+                var stationId = menuItem.KitchenPrinterId ?? category?.KitchenPrinterId;
+                var station = stationId.HasValue
+                    ? s.KitchenPrinters.FirstOrDefault(p => p.Id == stationId.Value && p.IsActive)
+                    : null;
+
+                resolvedStationId = station?.Id;
+                resolvedStationName = station?.NameAr ?? "المطبخ الرئيسي";
+                resolvedStationHeader = string.IsNullOrWhiteSpace(station?.HeaderTitleAr)
+                    ? resolvedStationName
+                    : station!.HeaderTitleAr;
+                resolvedDeviceName = !string.IsNullOrWhiteSpace(station?.DeviceName)
+                    ? station!.DeviceName.Trim()
+                    : defaultKitchenDevice;
+                resolvedPaperWidth = string.IsNullOrWhiteSpace(station?.PaperWidth)
+                    ? defaultPaper
+                    : station!.PaperWidth;
+                resolvedCopies = Math.Clamp(station is null ? defaultKitchenCopies : Math.Max(1, station.Copies), 1, 5);
+            }
 
             var unitCost = CalculateItemRecipeCost(s, menuItem.Id);
             var lineTotal = AccountingService.Round2(menuItem.Price * reqItem.Quantity);
@@ -452,14 +505,12 @@ public static class OrderService
                 UnitCost = unitCost,
                 LineTotal = lineTotal,
                 Notes = reqItem.Notes ?? "",
-                StationId = station?.Id,
-                StationNameAr = station?.NameAr ?? "المطبخ الرئيسي",
-                StationHeaderAr = string.IsNullOrWhiteSpace(station?.HeaderTitleAr)
-                    ? (station?.NameAr ?? "المطبخ الرئيسي")
-                    : station!.HeaderTitleAr,
-                StationDeviceName = station?.DeviceName ?? s.Settings.DefaultKitchenPrinterName,
-                StationPaperWidth = station?.PaperWidth ?? "80mm",
-                StationCopies = Math.Max(1, station?.Copies ?? 1),
+                StationId = resolvedStationId,
+                StationNameAr = resolvedStationName,
+                StationHeaderAr = resolvedStationHeader,
+                StationDeviceName = resolvedDeviceName,
+                StationPaperWidth = resolvedPaperWidth,
+                StationCopies = resolvedCopies,
             });
         }
         return result;

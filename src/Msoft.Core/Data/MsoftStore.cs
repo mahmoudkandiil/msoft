@@ -741,7 +741,7 @@ public sealed class MsoftStore : IDisposable
                 {
                     s.Countries.Add(def);
                 }
-                else if (string.IsNullOrWhiteSpace(c.TaxAuthorityAr) || c.Code.Equals("SA", StringComparison.OrdinalIgnoreCase))
+                else
                 {
                     c.CurrencyDecimals = def.CurrencyDecimals;
                     c.InvoiceTemplateStyle = def.InvoiceTemplateStyle;
@@ -755,10 +755,10 @@ public sealed class MsoftStore : IDisposable
                     c.TaxIdHint = def.TaxIdHint;
                     c.RegistryLabelAr = def.RegistryLabelAr;
                     c.RegistryLabelEn = def.RegistryLabelEn;
-                    c.TaxAuthorityAr = def.TaxAuthorityAr;
-                    c.TaxAuthorityEn = def.TaxAuthorityEn;
-                    c.LegalNoticeAr = def.LegalNoticeAr;
-                    c.LegalNoticeEn = def.LegalNoticeEn;
+                    c.TaxAuthorityAr = "";
+                    c.TaxAuthorityEn = "";
+                    c.LegalNoticeAr = "";
+                    c.LegalNoticeEn = "";
                     c.ShowTaxBreakdownTable = def.ShowTaxBreakdownTable;
                     c.SplitGstCgstSgst = def.SplitGstCgstSgst;
                 }
@@ -778,18 +778,11 @@ public sealed class MsoftStore : IDisposable
                 s.Accounts.Add(stdAcc);
         }
 
-        if (s.Settings.CountryCode.Equals("SA", StringComparison.OrdinalIgnoreCase))
-        {
-            s.Settings.TaxAuthorityAr = "";
-            s.Settings.TaxAuthorityEn = "";
-            s.Settings.LegalNoticeAr = "";
-            s.Settings.LegalNoticeEn = "";
-        }
-        else if (string.IsNullOrWhiteSpace(s.Settings.TaxAuthorityAr))
-        {
-            var active = s.Countries.FirstOrDefault(c => c.Code.Equals(s.Settings.CountryCode, StringComparison.OrdinalIgnoreCase)) ?? s.Countries[0];
-            CountryCatalog.ApplyProfileToSettings(s.Settings, active, s.Settings.TaxRate, s.Settings.TaxEnabled, s.Settings.TaxInclusive);
-        }
+        // Always keep sales invoices free of compliance/authority disclaimers for all countries
+        s.Settings.TaxAuthorityAr = "";
+        s.Settings.TaxAuthorityEn = "";
+        s.Settings.LegalNoticeAr = "";
+        s.Settings.LegalNoticeEn = "";
 
         if (string.IsNullOrWhiteSpace(s.Settings.AppBrand))
             s.Settings.AppBrand = "msoft";
@@ -799,6 +792,19 @@ public sealed class MsoftStore : IDisposable
             s.Settings.AutoBackupFolderName = "Msoft_Backups";
         if (s.Settings.AutoBackupMaxKeep < 5)
             s.Settings.AutoBackupMaxKeep = 50;
+
+        // Thermal printing & 3-mode kitchen routing defaults (v1.6.0)
+        var routingMode = (s.Settings.KitchenRoutingMode ?? "").Trim().ToLowerInvariant();
+        if (routingMode != "cashier_printer" && routingMode != "single_kitchen" && routingMode != "by_category")
+            s.Settings.KitchenRoutingMode = "by_category";
+        else
+            s.Settings.KitchenRoutingMode = routingMode;
+
+        s.Settings.ReceiptPaperWidth = string.Equals(s.Settings.ReceiptPaperWidth, "58mm", StringComparison.OrdinalIgnoreCase)
+            ? "58mm"
+            : "80mm";
+        s.Settings.ReceiptCopies = Math.Clamp(s.Settings.ReceiptCopies <= 0 ? 1 : s.Settings.ReceiptCopies, 1, 5);
+        s.Settings.KitchenCopies = Math.Clamp(s.Settings.KitchenCopies <= 0 ? 1 : s.Settings.KitchenCopies, 1, 5);
 
         if (s.Branches.Count == 0)
         {

@@ -665,7 +665,7 @@
     host.querySelectorAll('[data-view-ord]').forEach(b => {
       b.onclick = () => {
         const o = orders.find(x => x.id === Number(b.dataset.viewOrd));
-        if (o) showReceiptModal({ order: o, kitchenTickets: [] });
+        if (o) showReceiptModal({ order: o, kitchenTickets: [], isReprintView: true });
       };
     });
     host.querySelectorAll('[data-settle-cr]').forEach(b => {

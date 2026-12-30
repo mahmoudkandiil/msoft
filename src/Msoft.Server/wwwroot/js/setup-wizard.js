@@ -88,7 +88,7 @@
     if (wiz.step === 1) {
       stepHtml = `
         <div style="text-align:center;padding:12px 6px">
-          <img src="assets/logo.png?v=1.5.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
+          <img src="assets/logo.png?v=1.6.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
           <h1 style="font-size:2rem;font-weight:900;color:var(--primary);margin-top:8px">${bi('مرحباً بكم في msoft', 'Welcome to msoft')}</h1>
           <p style="color:var(--text-muted);font-size:1rem;max-width:460px;margin:10px auto 22px">
             ${bi('لنقم بإعداد نظامك لأول مرة في خطوات بسيطة كالهاتف الذكي — يبدأ النظام ببيانات نظيفة 100% جاهزة لنشاطك الفعلي.', 'Let us set up your system in a few quick steps — starts 100% clean with zero demo data, ready for your real business.')}
@@ -197,7 +197,7 @@
 
         <div style="padding:12px;border-radius:12px;background:var(--surface-alt);border:1px solid var(--border);margin-bottom:14px">
           <div style="font-weight:800;font-size:0.92rem;color:var(--primary);margin-bottom:8px">
-            ✅ ${esc(isEn ? c.nameEn : c.nameAr)} — ${esc(isEn ? c.taxAuthorityEn : c.taxAuthorityAr)}
+            ✅ ${esc(isEn ? c.nameEn : c.nameAr)} — ${esc(c.currencySymbolAr)} (${esc(c.currencyCode)}) • ${c.taxRate}%
           </div>
           <div class="grid-3">
             <div class="field"><label>${bi('نسبة الضريبة %', 'Tax Rate %')}</label><input id="w-tax-rate" class="input" type="number" step="0.05" min="0" max="100" value="${wiz.taxRate}" /></div>

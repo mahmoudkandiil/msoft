@@ -299,87 +299,379 @@
       });
     }
 
-    // ==================== TAB 2: UNLIMITED CUSTOM SUB-PRINTERS ====================
+    // ==================== TAB 2: THERMAL PRINTING, AUTO/MANUAL & 3-MODE KITCHEN ROUTING ====================
     if (settingsTab === 'printers') {
-      body.innerHTML = `
-        <div class="grid-2">
-          <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">➕ ${state.lang === 'en' ? 'Add Unlimited Kitchen Sub-Printer / Station' : 'إضافة طابعة فرعية / قسم جديد (عدد غير محدود)'}</div>
-            <div class="field"><label>${state.lang === 'en' ? 'Station / Printer Name' : 'اسم القسم / الطابعة (مثل: قسم الشاورما / المشويات / البار)'}</label><input id="pr-name" class="input" placeholder="قسم الشاورما / Shawarma" /></div>
-            <div class="field"><label>${state.lang === 'en' ? 'Kitchen Ticket Header' : 'عنوان بون المطبخ'}</label><input id="pr-head" class="input" placeholder="طلب قسم الشاورما" /></div>
-            <div class="grid-3">
-              <div class="field"><label>${state.lang === 'en' ? 'Paper Width' : 'مقاس الورق'}</label><select id="pr-width" class="select"><option value="80mm">80mm</option><option value="58mm">58mm</option></select></div>
-              <div class="field"><label>${state.lang === 'en' ? 'Copies' : 'عدد النسخ'}</label><input id="pr-copies" class="input" type="number" min="1" max="5" value="1" /></div>
-              <div class="field"><label>${state.lang === 'en' ? 'Windows Printer' : 'اسم طابعة ويندوز'}</label><input id="pr-dev" class="input" placeholder="Optional" /></div>
+      const isEn = state.lang === 'en';
+      const bi = (ar, en) => (isEn ? en : ar);
+      const sysPrinters = await api('/api/printers/system').catch(() => ({ isWindows: false, printers: [], defaultPrinter: '' }));
+      const winList = sysPrinters.printers || [];
+      const routingMode = (s.kitchenRoutingMode || 'by_category').toLowerCase();
+      const autoReceipt = s.autoPrintReceipt !== false;
+      const autoKitchen = s.autoPrintKitchen !== false;
+      const paperW = s.receiptPaperWidth === '58mm' ? '58mm' : '80mm';
+
+      const buildPrinterOptions = (currentVal, emptyLabel) => {
+        const cur = (currentVal || '').trim();
+        const opts = [`<option value="">${esc(emptyLabel)}</option>`];
+        const seen = new Set();
+        winList.forEach(p => {
+          seen.add(p);
+          const isDef = sysPrinters.defaultPrinter && sysPrinters.defaultPrinter === p;
+          opts.push(`<option value="${esc(p)}" ${cur === p ? 'selected' : ''}>🖨️ ${esc(p)}${isDef ? (isEn ? ' (Default)' : ' (افتراضية)') : ''}</option>`);
+        });
+        if (cur && !seen.has(cur)) {
+          opts.push(`<option value="${esc(cur)}" selected>🖨️ ${esc(cur)}</option>`);
+        }
+        return opts.join('');
+      };
+
+      const modeCard = (id, icon, titleAr, titleEn, descAr, descEn) => {
+        const active = routingMode === id;
+        return `
+          <label style="display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:12px;cursor:pointer;border:2px solid ${active ? 'var(--primary)' : 'var(--border)'};background:${active ? 'rgba(5,150,105,0.08)' : 'var(--surface)'};transition:all .15s">
+            <input type="radio" name="kitchen-routing-mode" value="${id}" ${active ? 'checked' : ''} style="margin-top:4px;accent-color:var(--primary)" />
+            <div>
+              <div style="font-weight:900;font-size:0.92rem;color:${active ? 'var(--primary)' : 'var(--text)'}">${icon} ${bi(titleAr, titleEn)}</div>
+              <div style="font-size:0.79rem;color:var(--text-muted);margin-top:3px;line-height:1.45">${bi(descAr, descEn)}</div>
             </div>
-            <button class="btn btn-primary" id="btn-add-printer" style="width:100%">➕ ${state.lang === 'en' ? 'Add Sub-Printer' : 'إضافة الطابعة الفرعية'}</button>
+          </label>`;
+      };
+
+      body.innerHTML = `
+        <div class="grid-2" style="align-items:start;margin-bottom:16px">
+          <!-- CARD 1: AUTO vs MANUAL PRINTING & MAIN CASHIER PRINTER -->
+          <div class="card" style="background:var(--surface-alt)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+              <div style="font-weight:900;font-size:1.02rem;color:var(--primary)">🖨️ ${bi('التحكم في الطباعة وطابعة الكاشير الرئيسية (80mm)', 'Print Mode & Main Cashier Printer (80mm)')}</div>
+              <button type="button" class="btn btn-sm" id="btn-refresh-win-printers">🔄 ${bi('تحديث طابعات ويندوز', 'Refresh Printers')}</button>
+            </div>
+
+            ${sysPrinters.isWindows
+              ? `<div class="badge badge-success" style="margin-bottom:12px;display:inline-flex">✅ ${bi(`تم اكتشاف ${winList.length} طابعة على جهاز ويندوز — الطباعة المباشرة الصامتة جاهزة`, `Detected ${winList.length} Windows printer(s) — direct silent print ready`)}</div>`
+              : `<div class="badge badge-accent" style="margin-bottom:12px;display:inline-flex">ℹ️ ${bi('يمكنك كتابة اسم الطابعة أو اختيارها تلقائياً عند التشغيل على جهاز ويندوز', 'Windows printers auto-detect on Windows PCs; browser thermal print is always active')}</div>`}
+
+            <div class="grid-2" style="margin-bottom:12px">
+              <div style="padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--surface)">
+                <div style="font-weight:800;font-size:0.84rem;margin-bottom:6px">🧾 ${bi('طباعة فاتورة المبيعات بعد السداد', 'Sales Invoice Print Mode')}</div>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn btn-sm ${autoReceipt ? 'btn-success' : ''}" data-auto-receipt="1" style="flex:1">⚡ ${bi('تلقائي', 'Auto')}</button>
+                  <button type="button" class="btn btn-sm ${!autoReceipt ? 'btn-primary' : ''}" data-auto-receipt="0" style="flex:1">✋ ${bi('يدوي', 'Manual')}</button>
+                </div>
+              </div>
+              <div style="padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--surface)">
+                <div style="font-weight:800;font-size:0.84rem;margin-bottom:6px">🔥 ${bi('طباعة إيصال المطبخ بعد السداد/الطلب', 'Kitchen Ticket Print Mode')}</div>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn btn-sm ${autoKitchen ? 'btn-success' : ''}" data-auto-kitchen="1" style="flex:1">⚡ ${bi('تلقائي', 'Auto')}</button>
+                  <button type="button" class="btn btn-sm ${!autoKitchen ? 'btn-primary' : ''}" data-auto-kitchen="0" style="flex:1">✋ ${bi('يدوي', 'Manual')}</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>${bi('طابعة الكاشير الرئيسية (لفواتير المبيعات 80mm)', 'Main Cashier Printer (80mm Sales Invoices)')}</label>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${winList.length > 0
+                  ? `<select id="pr-cashier-select" class="select" style="flex:1">${buildPrinterOptions(s.receiptPrinterName, bi('طباعة عبر المتصفح / الطابعة الافتراضية', 'Browser Print / Default Printer'))}</select>`
+                  : `<input id="pr-cashier-select" class="input" style="flex:1" placeholder="${bi('مثال: XP-80C أو EPSON TM-T20', 'e.g. XP-80C or EPSON TM-T20')}" value="${esc(s.receiptPrinterName || '')}" />`}
+                <button type="button" class="btn btn-sm" id="btn-test-cashier-pr">🧪 ${bi('تجربة', 'Test')}</button>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="field">
+                <label>${bi('مقاس الفاتورة', 'Paper Width')}</label>
+                <select id="pr-paper-width" class="select">
+                  <option value="80mm" ${paperW === '80mm' ? 'selected' : ''}>80mm (${bi('احترافي قياسي', 'Pro Standard')})</option>
+                  <option value="58mm" ${paperW === '58mm' ? 'selected' : ''}>58mm (${bi('مضغوط', 'Compact')})</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>${bi('نسخ الكاشير', 'Receipt Copies')}</label>
+                <input id="pr-receipt-copies" class="input" type="number" min="1" max="5" value="${Number(s.receiptCopies || 1)}" />
+              </div>
+              <div class="field">
+                <label>${bi('نسخ المطبخ', 'Kitchen Copies')}</label>
+                <input id="pr-kitchen-copies" class="input" type="number" min="1" max="5" value="${Number(s.kitchenCopies || 1)}" />
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-success" id="btn-save-print-settings" style="width:100%">💾 ${bi('حفظ إعدادات الطباعة والتوجيه', 'Save Print & Routing Settings')}</button>
+          </div>
+
+          <!-- CARD 2: 3-MODE KITCHEN PRINTER ROUTING -->
+          <div class="card" style="background:var(--surface-alt)">
+            <div style="font-weight:900;font-size:1.02rem;margin-bottom:10px;color:var(--primary)">🔀 ${bi('نظام طباعة إيصال المطبخ وتوزيع التصنيفات', 'Kitchen Ticket Routing Mode')}</div>
+            <div style="display:grid;gap:10px;margin-bottom:12px">
+              ${modeCard('cashier_printer', '🧾',
+                'كل التصنيفات على طابعة الكاشير الرئيسية (إيصال واحد)',
+                'All Categories on Main Cashier Printer (1 Ticket)',
+                'يخرج إيصال مطبخ واحد يضم كل أصناف الفاتورة من نفس طابعة الكاشير الرئيسية مباشرة.',
+                'All categories print together in ONE kitchen ticket on the Main Cashier Printer.')}
+              ${modeCard('single_kitchen', '👨‍🍳',
+                'طابعة مطبخ واحدة فقط لكل التصنيفات (إيصال واحد)',
+                'Single Kitchen Printer for All Categories (1 Ticket)',
+                'كل التصنيفات تخرج معاً في إيصال واحد من طابعة المطبخ المحددة أدناه.',
+                'All categories print together in ONE ticket on ONE dedicated Kitchen Printer.')}
+              ${modeCard('by_category', '🔥',
+                'طابعات فرعية متعددة — كل طابعة تطبع منتجات تصنيفها فقط',
+                'Multiple Sub-Printers — Each Prints Its Assigned Category Only',
+                'توجيه ذكي لكل قسم (مثلاً: المشروبات لطابعة المشروبات فقط، الشاورما لطابعة الشاورما فقط، المشويات لطابعة المشويات فقط).',
+                'Smart per-category split (e.g., Drinks -> Drinks printer only, Shawarma -> Shawarma printer only).')}
+            </div>
+
+            <div class="field" style="margin-bottom:0">
+              <label>${bi('طابعة المطبخ الرئيسية / الافتراضية (تُستخدم في وضع «طابعة مطبخ واحدة» وللتصنيفات غير المربوطة)', 'Default / Single Kitchen Printer')}</label>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${winList.length > 0
+                  ? `<select id="pr-default-kitchen-select" class="select" style="flex:1">${buildPrinterOptions(s.defaultKitchenPrinterName, bi('نفس طابعة الكاشير الرئيسية', 'Same as Main Cashier Printer'))}</select>`
+                  : `<input id="pr-default-kitchen-select" class="input" style="flex:1" placeholder="${bi('مثال: Kitchen-XP80', 'e.g. Kitchen-XP80')}" value="${esc(s.defaultKitchenPrinterName || '')}" />`}
+                <button type="button" class="btn btn-sm" id="btn-test-kitchen-pr">🧪 ${bi('تجربة', 'Test')}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-PRINTERS MANAGEMENT & CATEGORY MAPPING -->
+        <div class="grid-2" style="align-items:start">
+          <div class="card" style="background:var(--surface-alt)">
+            <div style="font-weight:800;margin-bottom:10px">➕ ${bi('إضافة طابعة مطبخ فرعية جديدة (عدد غير محدود)', 'Add Kitchen Sub-Printer / Station')}</div>
+            <div class="field"><label>${bi('اسم الطابعة الفرعية / القسم (مثال: طابعة المشروبات / المشويات / الشاورما)', 'Sub-Printer / Station Name')}</label><input id="pr-name" class="input" placeholder="${bi('مثال: طابعة المشويات', 'e.g. Grill Printer')}" /></div>
+            <div class="field"><label>${bi('عنوان إيصال المطبخ', 'Kitchen Ticket Header')}</label><input id="pr-head" class="input" placeholder="${bi('مثال: طلب قسم المشويات', 'e.g. Grill Section Order')}" /></div>
+            <div class="grid-3">
+              <div class="field"><label>${bi('مقاس الورق', 'Paper')}</label><select id="pr-width" class="select"><option value="80mm">80mm</option><option value="58mm">58mm</option></select></div>
+              <div class="field"><label>${bi('النسخ', 'Copies')}</label><input id="pr-copies" class="input" type="number" min="1" max="5" value="1" /></div>
+              <div class="field">
+                <label>${bi('طابعة ويندوز', 'Windows Printer')}</label>
+                ${winList.length > 0
+                  ? `<select id="pr-dev" class="select">${buildPrinterOptions('', bi('اختر طابعة ويندوز...', 'Select printer...'))}</select>`
+                  : `<input id="pr-dev" class="input" placeholder="${bi('اختياري', 'Optional')}" />`}
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-add-printer" style="width:100%">➕ ${bi('إضافة الطابعة الفرعية', 'Add Sub-Printer')}</button>
           </div>
 
           <div class="card" style="background:var(--surface-alt)">
-            <div style="font-weight:800;margin-bottom:10px">📋 ${state.lang === 'en' ? `Active Sub-Printers (${state.printers.length})` : `الطابعات الفرعية المفعّلة حالياً (${state.printers.length})`}</div>
-            ${state.printers.map(p => `
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;background:var(--surface)">
-                <div>
-                  <b>🖨️ ${esc(pick(p.nameAr, p.nameEn))}</b>
-                  <div style="font-size:0.78rem;color:var(--text-muted)">${esc(p.headerTitleAr)} • ${esc(p.paperWidth)} • x${p.copies}</div>
-                </div>
-                <button class="btn btn-danger btn-sm" data-del-pr="${p.id}">${esc(t('delete'))}</button>
-              </div>`).join('')}
+            <div style="font-weight:800;margin-bottom:10px">📋 ${bi(`الطابعات الفرعية المسجّلة (${state.printers.length})`, `Configured Sub-Printers (${state.printers.length})`)}</div>
+            ${state.printers.length === 0
+              ? `<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:0.86rem">${bi('لا توجد طابعات فرعية مضافة بعد. أضف طابعة للمشروبات أو المشويات أو الشاورما من النموذج المجاور.', 'No sub-printers yet. Add Drinks, Grill, or Shawarma printers on the left.')}</div>`
+              : state.printers.map(p => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;background:var(--surface)">
+                  <div>
+                    <b>🖨️ ${esc(pick(p.nameAr, p.nameEn))}</b>
+                    <div style="font-size:0.77rem;color:var(--text-muted)">
+                      ${esc(p.headerTitleAr || p.nameAr)} • ${esc(p.paperWidth || '80mm')} • x${p.copies || 1}
+                      ${p.deviceName ? `• <span style="color:var(--primary);font-weight:700">${esc(p.deviceName)}</span>` : `• ${bi('المطبخ الافتراضي', 'Default Kitchen')}`}
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:4px">
+                    <button type="button" class="btn btn-sm" data-test-pr="${p.id}" title="${bi('طباعة تجريبية', 'Test Print')}">🧪</button>
+                    <button type="button" class="btn btn-sm" data-edit-pr="${p.id}">${esc(t('edit'))}</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-pr="${p.id}">${esc(t('delete'))}</button>
+                  </div>
+                </div>`).join('')}
           </div>
         </div>
 
         <div class="card" style="margin-top:16px">
-          <div style="font-weight:800;margin-bottom:10px">🔗 ${state.lang === 'en' ? 'Route Menu Categories to Sub-Printers' : 'توجيه تصنيفات المنيو للطابعات الفرعية'}</div>
-          <div class="grid-2">
-            ${state.categories.map(cat => `
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:10px">
-                <b>${esc(pick(cat.nameAr, cat.nameEn))}</b>
-                <select class="select" style="max-width:240px" data-assign-cat="${cat.id}">
-                  <option value="">${state.lang === 'en' ? 'Main Kitchen' : 'المطبخ الرئيسي'}</option>
-                  ${state.printers.map(p => `<option value="${p.id}" ${cat.kitchenPrinterId === p.id ? 'selected' : ''}>🖨️ ${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}
-                </select>
-              </div>`).join('')}
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <div style="font-weight:800">🔗 ${bi('ربط تصنيفات المنيو بالطابعات الفرعية (كل طابعة تطبع منتجات تصنيفها فقط)', 'Link Menu Categories to Kitchen Sub-Printers')}</div>
+            ${routingMode !== 'by_category'
+              ? `<span class="badge badge-warning">ℹ️ ${bi('الوضع النشط حالياً يدمج كل التصنيفات في إيصال واحد — اختر «طابعات فرعية متعددة» لتفعيل الفصل التلقائي', 'Current mode merges all categories into 1 ticket — select "Multiple Sub-Printers" to split')}</span>`
+              : `<span class="badge badge-success">✅ ${bi('الفصل التلقائي حسب التصنيف مُفعّل الآن', 'Per-Category Split Active')}</span>`}
           </div>
+          ${state.categories.length === 0
+            ? `<div style="padding:16px;text-align:center;color:var(--text-muted)">${bi('أضف تصنيفات من صفحة «قائمة الطعام» لربطها بالطابعات الفرعية.', 'Add categories in the Menu page to link them to sub-printers.')}</div>`
+            : `<div class="grid-2">
+                ${state.categories.map(cat => `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt)">
+                    <b>${esc(pick(cat.nameAr, cat.nameEn))}</b>
+                    <select class="select" style="max-width:250px" data-assign-cat="${cat.id}">
+                      <option value="">${bi('المطبخ الرئيسي / الافتراضي', 'Default Main Kitchen')}</option>
+                      ${state.printers.map(p => `<option value="${p.id}" ${cat.kitchenPrinterId === p.id ? 'selected' : ''}>🖨️ ${esc(pick(p.nameAr, p.nameEn))}</option>`).join('')}
+                    </select>
+                  </div>`).join('')}
+              </div>`}
         </div>`;
+
+      let pendingAutoReceipt = autoReceipt;
+      let pendingAutoKitchen = autoKitchen;
+      let pendingRoutingMode = routingMode;
+
+      const savePrintSettings = async (silentToastMsg) => {
+        try {
+          const updated = await api('/api/settings', {
+            method: 'PUT',
+            body: Object.assign({}, s, {
+              autoPrintReceipt: pendingAutoReceipt,
+              autoPrintKitchen: pendingAutoKitchen,
+              kitchenRoutingMode: pendingRoutingMode,
+              receiptPrinterName: (document.getElementById('pr-cashier-select')?.value || '').trim(),
+              defaultKitchenPrinterName: (document.getElementById('pr-default-kitchen-select')?.value || '').trim(),
+              receiptPaperWidth: document.getElementById('pr-paper-width')?.value || '80mm',
+              receiptCopies: Number(document.getElementById('pr-receipt-copies')?.value || 1),
+              kitchenCopies: Number(document.getElementById('pr-kitchen-copies')?.value || 1)
+            })
+          });
+          state.settings = updated;
+          toast(silentToastMsg || bi('✅ تم حفظ إعدادات الطباعة وتوجيه المطبخ بنجاح', '✅ Print & routing settings saved'), 'success');
+          render();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      body.querySelectorAll('[data-auto-receipt]').forEach(btn => {
+        btn.onclick = () => {
+          pendingAutoReceipt = btn.dataset.autoReceipt === '1';
+          savePrintSettings(pendingAutoReceipt
+            ? bi('⚡ تم تفعيل الطباعة التلقائية لفاتورة المبيعات بعد السداد', '⚡ Auto sales invoice printing enabled')
+            : bi('✋ تم تحويل فاتورة المبيعات إلى الطباعة اليدوية', '✋ Sales invoice set to Manual print'));
+        };
+      });
+
+      body.querySelectorAll('[data-auto-kitchen]').forEach(btn => {
+        btn.onclick = () => {
+          pendingAutoKitchen = btn.dataset.autoKitchen === '1';
+          savePrintSettings(pendingAutoKitchen
+            ? bi('⚡ تم تفعيل الطباعة التلقائية لإيصال المطبخ', '⚡ Auto kitchen ticket printing enabled')
+            : bi('✋ تم تحويل إيصال المطبخ إلى الطباعة اليدوية', '✋ Kitchen ticket set to Manual print'));
+        };
+      });
+
+      body.querySelectorAll('input[name="kitchen-routing-mode"]').forEach(radio => {
+        radio.onchange = () => {
+          pendingRoutingMode = radio.value;
+          savePrintSettings(bi('✅ تم تحديث وضع توجيه إيصالات المطبخ', '✅ Kitchen routing mode updated'));
+        };
+      });
+
+      document.getElementById('btn-save-print-settings').onclick = () => savePrintSettings();
+      document.getElementById('btn-refresh-win-printers').onclick = async () => {
+        await api('/api/printers/system?refresh=true').catch(() => null);
+        toast(bi('🔄 تم تحديث قائمة طابعات ويندوز', '🔄 Printers list refreshed'), 'info');
+        render();
+      };
+
+      const runTestPrint = async (printerName, paperWidth, stationLabel) => {
+        try {
+          const res = await api('/api/print/test', { method: 'POST', body: { printerName, paperWidth, stationLabel } });
+          if (res.printedDirect) {
+            toast(bi(`✅ تمت الطباعة التجريبية على: ${res.printerName}`, `✅ Test printed on: ${res.printerName}`), 'success');
+          } else {
+            // Fallback: print a crisp 80mm thermal test page via hidden browser iframe
+            const testHtml = `
+              <div class="thermal-receipt thermal-${paperWidth === '58mm' ? '58mm' : '80mm'}" dir="rtl">
+                <div class="tr-header">
+                  <div class="tr-biz-ar">${esc(s.businessNameAr || 'msoft')}</div>
+                  <div class="tr-title-pill">${esc(stationLabel || 'اختبار الطباعة 80mm')}</div>
+                </div>
+                <div class="tr-meta">
+                  <div><span>الطابعة:</span><b>${esc(printerName || 'طابعة المتصفح')}</b></div>
+                  <div><span>المقاس:</span><b>${esc(paperWidth || '80mm')}</b></div>
+                </div>
+                <div class="tr-footer">✅ msoft POS — اختبار الطباعة بنجاح</div>
+              </div>`;
+            if (window.MsoftApp.printThermalHtml) window.MsoftApp.printThermalHtml(testHtml, paperWidth || '80mm');
+            toast(res.error || bi('تم إرسال صفحة الاختبار إلى طباعة المتصفح', 'Test page sent to browser print'), 'info');
+          }
+        } catch (e) { toast(e.message, 'error'); }
+      };
+
+      document.getElementById('btn-test-cashier-pr').onclick = () =>
+        runTestPrint(document.getElementById('pr-cashier-select')?.value || '', document.getElementById('pr-paper-width')?.value || '80mm', bi('اختبار طابعة الكاشير الرئيسية', 'Main Cashier Test'));
+
+      document.getElementById('btn-test-kitchen-pr').onclick = () =>
+        runTestPrint(document.getElementById('pr-default-kitchen-select')?.value || document.getElementById('pr-cashier-select')?.value || '', document.getElementById('pr-paper-width')?.value || '80mm', bi('اختبار طابعة المطبخ الرئيسية', 'Main Kitchen Test'));
 
       document.getElementById('btn-add-printer').onclick = async () => {
         try {
+          const nameAr = document.getElementById('pr-name').value.trim();
+          if (!nameAr) return toast(bi('أدخل اسم الطابعة الفرعية أولاً', 'Enter sub-printer name first'), 'error');
           await api('/api/kitchen-printers', {
             method: 'POST',
             body: {
-              nameAr: document.getElementById('pr-name').value.trim(),
-              nameEn: document.getElementById('pr-name').value.trim(),
-              headerTitleAr: document.getElementById('pr-head').value.trim(),
+              nameAr,
+              nameEn: nameAr,
+              headerTitleAr: document.getElementById('pr-head').value.trim() || nameAr,
               paperWidth: document.getElementById('pr-width').value,
               copies: Number(document.getElementById('pr-copies').value || 1),
-              deviceName: document.getElementById('pr-dev').value.trim(),
+              deviceName: (document.getElementById('pr-dev')?.value || '').trim(),
               autoPrint: true, isActive: true
             }
           });
           await refreshCoreData();
-          toast('✓', 'success'); render();
+          toast(bi('✅ تمت إضافة الطابعة الفرعية بنجاح', '✅ Sub-printer added'), 'success');
+          render();
         } catch (e) { toast(e.message, 'error'); }
       };
+
+      body.querySelectorAll('[data-test-pr]').forEach(b => {
+        b.onclick = () => {
+          const p = state.printers.find(x => x.id === Number(b.dataset.testPr));
+          if (p) runTestPrint(p.deviceName || s.defaultKitchenPrinterName || s.receiptPrinterName || '', p.paperWidth || '80mm', p.headerTitleAr || p.nameAr);
+        };
+      });
+
+      body.querySelectorAll('[data-edit-pr]').forEach(b => {
+        b.onclick = () => {
+          const p = state.printers.find(x => x.id === Number(b.dataset.editPr));
+          if (!p) return;
+          openModal(`${bi('تعديل الطابعة الفرعية', 'Edit Sub-Printer')} — ${pick(p.nameAr, p.nameEn)}`, `
+            <div class="field"><label>${bi('اسم الطابعة / القسم', 'Station Name')}</label><input id="ep-name" class="input" value="${esc(p.nameAr)}" /></div>
+            <div class="field"><label>${bi('عنوان إيصال المطبخ', 'Ticket Header')}</label><input id="ep-head" class="input" value="${esc(p.headerTitleAr || p.nameAr)}" /></div>
+            <div class="grid-2">
+              <div class="field"><label>${bi('مقاس الورق', 'Paper')}</label><select id="ep-width" class="select"><option value="80mm" ${p.paperWidth !== '58mm' ? 'selected' : ''}>80mm</option><option value="58mm" ${p.paperWidth === '58mm' ? 'selected' : ''}>58mm</option></select></div>
+              <div class="field"><label>${bi('عدد النسخ', 'Copies')}</label><input id="ep-copies" class="input" type="number" min="1" max="5" value="${p.copies || 1}" /></div>
+            </div>
+            <div class="field">
+              <label>${bi('طابعة ويندوز المرتبطة', 'Assigned Windows Printer')}</label>
+              ${winList.length > 0
+                ? `<select id="ep-dev" class="select">${buildPrinterOptions(p.deviceName, bi('المطبخ الافتراضي / طابعة الكاشير', 'Default Kitchen / Cashier'))}</select>`
+                : `<input id="ep-dev" class="input" value="${esc(p.deviceName || '')}" />`}
+            </div>
+            <button type="button" class="btn btn-primary" id="ep-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
+          document.getElementById('ep-save').onclick = async () => {
+            try {
+              await api(`/api/kitchen-printers/${p.id}`, {
+                method: 'PUT',
+                body: Object.assign({}, p, {
+                  nameAr: document.getElementById('ep-name').value.trim(),
+                  nameEn: document.getElementById('ep-name').value.trim(),
+                  headerTitleAr: document.getElementById('ep-head').value.trim(),
+                  paperWidth: document.getElementById('ep-width').value,
+                  copies: Number(document.getElementById('ep-copies').value || 1),
+                  deviceName: (document.getElementById('ep-dev')?.value || '').trim(),
+                  isActive: true
+                })
+              });
+              await refreshCoreData();
+              closeModal();
+              toast(bi('✅ تم تحديث الطابعة الفرعية', '✅ Sub-printer updated'), 'success');
+              render();
+            } catch (e) { toast(e.message, 'error'); }
+          };
+        };
+      });
+
       body.querySelectorAll('[data-del-pr]').forEach(b => {
         b.onclick = () => {
           confirmDialog(
-            state.lang === 'en' ? 'Delete Sub-Printer' : 'حذف الطابعة الفرعية',
-            state.lang === 'en' ? 'Are you sure you want to delete this kitchen sub-printer?' : 'هل تريد حذف هذه الطابعة الفرعية؟',
+            bi('حذف الطابعة الفرعية', 'Delete Sub-Printer'),
+            bi('هل تريد حذف هذه الطابعة الفرعية؟', 'Are you sure you want to delete this kitchen sub-printer?'),
             async () => {
               await api(`/api/kitchen-printers/${b.dataset.delPr}`, { method: 'DELETE' });
               await refreshCoreData();
-              toast(state.lang === 'en' ? 'Sub-printer deleted' : 'تم حذف الطابعة الفرعية', 'success');
+              toast(bi('تم حذف الطابعة الفرعية', 'Sub-printer deleted'), 'success');
               render();
             }
           );
         };
       });
+
       body.querySelectorAll('[data-assign-cat]').forEach(sel => {
         sel.onchange = async () => {
           try {
             await api('/api/kitchen-printers/assign', { method: 'POST', body: { categoryId: Number(sel.dataset.assignCat), kitchenPrinterId: sel.value ? Number(sel.value) : null } });
             await refreshCoreData();
-            toast('✓', 'success');
+            toast(bi('✅ تم ربط التصنيف بالطابعة بنجاح', '✅ Category linked to printer'), 'success');
           } catch (e) { toast(e.message, 'error'); }
         };
       });
