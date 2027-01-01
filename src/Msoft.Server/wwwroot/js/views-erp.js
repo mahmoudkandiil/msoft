@@ -162,8 +162,10 @@
 
   // ==================== MENU CATALOG & CATEGORIES ====================
   let menuFilterCatId = 'all';
+  let menuSearchQuery = '';
+  let menuViewMode = 'cards'; // cards | table
   window.MsoftViews.menu = async function (host) {
-    // Only refresh the lightweight /api/menu endpoint on view entry (not all 8 core endpoints!)
+    // Only refresh the lightweight /api/menu endpoint on view entry
     if (window.MsoftApp.refreshMenuData) {
       await window.MsoftApp.refreshMenuData();
     } else {
@@ -175,23 +177,52 @@
         menuFilterCatId = 'all';
       }
 
-      // Precompute category counts and lookup maps in O(N) instead of O(N*M)
       const countByCat = new Map();
       for (const it of state.items) {
         countByCat.set(it.categoryId, (countByCat.get(it.categoryId) || 0) + 1);
       }
       const catById = new Map(state.categories.map(c => [c.id, c]));
       const printerById = new Map(state.printers.map(p => [p.id, p]));
+      const q = (menuSearchQuery || '').trim().toLowerCase();
 
-      const visibleItems = menuFilterCatId === 'all'
-        ? state.items
-        : state.items.filter(it => String(it.categoryId) === String(menuFilterCatId));
+      const visibleItems = state.items.filter(it => {
+        if (menuFilterCatId !== 'all' && String(it.categoryId) !== String(menuFilterCatId)) return false;
+        if (q) {
+          return (it.nameAr || '').toLowerCase().includes(q)
+            || (it.nameEn || '').toLowerCase().includes(q)
+            || (it.sku || '').toLowerCase().includes(q);
+        }
+        return true;
+      });
+
+      const availCount = state.items.filter(i => i.isAvailable !== false).length;
+      const photoCount = state.items.filter(i => !!i.imageDataUrl).length;
 
       host.innerHTML = `
-        <!-- CATEGORIES MANAGEMENT CARD (ALWAYS VISIBLE!) -->
+        <!-- MENU KPI SUMMARY -->
+        <div class="kpi-grid" style="margin-bottom:14px">
+          <div class="card kpi-card" style="border-top-color:var(--primary)">
+            <div class="kpi-label">📂 ${bi('التصنيفات', 'Categories')}</div>
+            <div class="kpi-value">${state.categories.length}</div>
+          </div>
+          <div class="card kpi-card" style="border-top-color:var(--accent)">
+            <div class="kpi-label">🍔 ${bi('إجمالي الأصناف', 'Total Items')}</div>
+            <div class="kpi-value">${state.items.length}</div>
+          </div>
+          <div class="card kpi-card" style="border-top-color:var(--success)">
+            <div class="kpi-label">✅ ${bi('متاح للبيع', 'Available')}</div>
+            <div class="kpi-value">${availCount}</div>
+          </div>
+          <div class="card kpi-card" style="border-top-color:var(--warning)">
+            <div class="kpi-label">🖼️ ${bi('أصناف بصور', 'With Photos')}</div>
+            <div class="kpi-value">${photoCount}</div>
+          </div>
+        </div>
+
+        <!-- CATEGORIES MANAGEMENT CARD -->
         <div class="card" style="margin-bottom:16px">
-          <div class="card-header">
-            <div class="card-title">📂 ${bi('التصنيفات', 'Categories')} (${state.categories.length})</div>
+          <div class="card-header" style="flex-wrap:wrap;gap:8px">
+            <div class="card-title">📂 ${bi('التصنيفات وتوجيه الطابعات الفرعية', 'Categories & Sub-Printer Routing')} (${state.categories.length})</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               ${state.categories.length > 0 ? `<button type="button" class="btn btn-sm" id="btn-clear-empty-cats">🧹 ${bi('حذف التصنيفات الفارغة', 'Clear Empty')}</button>` : ''}
               <button type="button" class="btn btn-primary btn-sm" id="btn-add-cat">➕ ${bi('إضافة تصنيف جديد', 'Add Category')}</button>
@@ -209,7 +240,7 @@
               ${state.categories.map(c => {
                 const cnt = countByCat.get(c.id) || 0;
                 return `<button type="button" class="cat-pill ${String(menuFilterCatId) === String(c.id) ? 'active' : ''}" data-mcat-filter="${c.id}">
-                  <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(c.color || '#059669')};margin-inline-end:6px"></span>${esc(pick(c.nameAr, c.nameEn))} (${cnt})
+                  <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(c.color || 'var(--primary)')};margin-inline-end:6px"></span>${esc(pick(c.nameAr, c.nameEn))} (${cnt})
                 </button>`;
               }).join('')}
             </div>
@@ -218,7 +249,7 @@
                 const cnt = countByCat.get(c.id) || 0;
                 const pr = printerById.get(c.kitchenPrinterId);
                 return `
-                  <div style="padding:12px;border:1px solid var(--border);border-inline-start:4px solid ${esc(c.color || '#059669')};border-radius:12px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <div style="padding:12px;border:1px solid var(--border);border-inline-start:4px solid ${esc(c.color || 'var(--primary)')};border-radius:12px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:8px">
                     <div style="min-width:0">
                       <div style="font-weight:800;font-size:0.95rem">${esc(pick(c.nameAr, c.nameEn))}</div>
                       <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px">
@@ -235,47 +266,115 @@
           `}
         </div>
 
-        <!-- MENU ITEMS TABLE CARD -->
+        <!-- MENU ITEMS CARD (SEARCH + CARDS/TABLE TOGGLE + AVAILABILITY) -->
         <div class="card">
-          <div class="card-header">
-            <div class="card-title">🍔 ${bi('قائمة الأصناف والمنتجات', 'Menu Items & Products')} (${visibleItems.length}${menuFilterCatId !== 'all' ? ` / ${state.items.length}` : ''})</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div class="card-header" style="flex-wrap:wrap;gap:10px">
+            <div class="card-title">🍔 ${bi('قائمة الأصناف والمنتجات (المينو)', 'Menu Items & Products')} (${visibleItems.length}${menuFilterCatId !== 'all' || q ? ` / ${state.items.length}` : ''})</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <input id="menu-search-in" class="input" style="width:210px;padding:7px 10px" placeholder="🔍 ${bi('بحث في المينو...', 'Search menu...')}" value="${esc(menuSearchQuery)}" />
+              <div style="display:flex;gap:4px">
+                <button type="button" class="btn btn-sm ${menuViewMode === 'cards' ? 'btn-primary' : ''}" id="btn-menu-cards">🎴 ${bi('بطاقات', 'Cards')}</button>
+                <button type="button" class="btn btn-sm ${menuViewMode === 'table' ? 'btn-primary' : ''}" id="btn-menu-table">📋 ${bi('جدول', 'Table')}</button>
+              </div>
               <label class="btn btn-sm" style="cursor:pointer">
                 📥 ${bi('استيراد Excel/CSV', 'Import CSV')}
                 <input type="file" id="inp-import-csv" accept=".csv,text/csv" style="display:none" />
               </label>
-              <a class="btn btn-sm" href="${esc(state.serverUrl || '')}/api/menu/export-csv?token=${encodeURIComponent(state.token)}" target="_blank">📤 ${bi('تصدير Excel/CSV', 'Export CSV')}</a>
+              <a class="btn btn-sm" href="${esc(state.serverUrl || '')}/api/menu/export-csv?token=${encodeURIComponent(state.token)}" target="_blank">📤 ${bi('تصدير CSV', 'Export CSV')}</a>
               <button type="button" class="btn btn-primary btn-sm" id="btn-add-item">➕ ${bi('صنف جديد', 'New Item')}</button>
             </div>
           </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead><tr><th>${bi('الصورة', 'Photo')}</th><th>SKU</th><th>${bi('الاسم بالعربية', 'Arabic Name')}</th><th>${bi('الاسم بالإنجليزية', 'English Name')}</th><th>${bi('التصنيف', 'Category')}</th><th>${bi('السعر', 'Price')}</th><th>${bi('الطابعة الفرعية', 'Sub-Printer')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
-              <tbody>
-                ${visibleItems.length === 0 ? `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا توجد منتجات في هذا العرض بعد — اضغط «+ صنف جديد» لإضافة أول منتج (بصورة أو بدون صورة)', 'No items here yet — click "+ New Item" to add your first product (photo optional)')}</td></tr>` : visibleItems.map(it => {
-                  const cat = catById.get(it.categoryId);
-                  const pr = printerById.get(it.kitchenPrinterId || cat?.kitchenPrinterId);
-                  return `
-                    <tr>
-                      <td>${it.imageDataUrl ? `<img src="${it.imageDataUrl}" class="menu-thumb" loading="lazy" alt="${esc(it.nameAr)}" />` : `<span style="color:var(--text-muted);font-size:1.2rem">🍽️</span>`}</td>
-                      <td><code>${esc(it.sku)}</code></td>
-                      <td><b>${esc(it.nameAr)}</b></td>
-                      <td>${esc(it.nameEn)}</td>
-                      <td>${cat ? `<span class="badge">${esc(pick(cat.nameAr, cat.nameEn))}</span>` : `<span style="color:var(--text-muted)">${bi('عام', 'General')}</span>`}</td>
-                      <td><b>${fmt(it.price)}</b></td>
-                      <td>${pr ? `<span class="badge badge-primary">🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}</span>` : bi('المطبخ الرئيسي', 'Main Kitchen')}</td>
-                      <td style="display:flex;gap:6px">
+
+          ${visibleItems.length === 0 ? `
+            <div style="text-align:center;color:var(--text-muted);padding:30px">
+              <div style="font-size:2rem;margin-bottom:6px">🍽️</div>
+              <div style="font-weight:700">${bi('لا توجد منتجات مطابقة في هذا العرض', 'No matching products found')}</div>
+            </div>` : menuViewMode === 'cards' ? `
+            <div class="menu-mgmt-grid">
+              ${visibleItems.map(it => {
+                const cat = catById.get(it.categoryId);
+                const pr = printerById.get(it.kitchenPrinterId || cat?.kitchenPrinterId);
+                const avail = it.isAvailable !== false;
+                return `
+                  <div class="menu-mgmt-card" style="opacity:${avail ? '1' : '0.62'};border-top:3px solid ${esc(cat?.color || 'var(--primary)')}">
+                    <div style="position:relative">
+                      ${it.imageDataUrl
+                        ? `<img src="${it.imageDataUrl}" class="menu-card-img" style="height:122px;border-radius:10px" loading="lazy" alt="${esc(it.nameAr)}" />`
+                        : `<div style="height:82px;border-radius:10px;background:var(--surface-alt);display:grid;place-items:center;font-size:1.8rem;margin-bottom:8px">🍽️</div>`}
+                      <span class="badge ${avail ? 'badge-success' : 'badge-danger'}" style="position:absolute;top:6px;inset-inline-end:6px">${avail ? bi('متاح', 'Active') : bi('موقوف', 'Off')}</span>
+                    </div>
+                    <div style="flex:1">
+                      <div style="font-weight:800;font-size:0.94rem;line-height:1.3">${esc(it.nameAr)}</div>
+                      ${it.nameEn && it.nameEn !== it.nameAr ? `<div style="font-size:0.78rem;color:var(--text-muted)">${esc(it.nameEn)}</div>` : ''}
+                      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">
+                        ${cat ? `<span class="badge">${esc(pick(cat.nameAr, cat.nameEn))}</span>` : ''}
+                        ${pr ? `<span class="badge badge-primary">🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}</span>` : ''}
+                      </div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)">
+                      <span style="font-weight:900;font-size:1.02rem;color:var(--primary)">${fmt(it.price)}</span>
+                      <div style="display:flex;gap:4px">
+                        <button type="button" class="btn btn-sm" data-toggle-avail="${it.id}" title="${bi('تبديل التوفر', 'Toggle Availability')}">${avail ? '⏸️' : '▶️'}</button>
                         <button type="button" class="btn btn-sm" data-edit-item="${it.id}">${esc(t('edit'))}</button>
-                        <button type="button" class="btn btn-danger btn-sm" data-del-item="${it.id}">${esc(t('delete'))}</button>
-                      </td>
-                    </tr>`;
-                }).join('')}
-              </tbody>
-            </table>
-          </div>
+                        <button type="button" class="btn btn-danger btn-sm" data-del-item="${it.id}">🗑️</button>
+                      </div>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>${bi('الصورة', 'Photo')}</th><th>SKU</th><th>${bi('الاسم بالعربية', 'Arabic Name')}</th><th>${bi('التصنيف', 'Category')}</th><th>${bi('السعر', 'Price')}</th><th>${bi('الطابعة', 'Sub-Printer')}</th><th>${bi('الحالة', 'Status')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
+                <tbody>
+                  ${visibleItems.map(it => {
+                    const cat = catById.get(it.categoryId);
+                    const pr = printerById.get(it.kitchenPrinterId || cat?.kitchenPrinterId);
+                    const avail = it.isAvailable !== false;
+                    return `
+                      <tr>
+                        <td>${it.imageDataUrl ? `<img src="${it.imageDataUrl}" class="menu-thumb" loading="lazy" alt="${esc(it.nameAr)}" />` : `<span style="color:var(--text-muted);font-size:1.2rem">🍽️</span>`}</td>
+                        <td><code>${esc(it.sku)}</code></td>
+                        <td><b>${esc(it.nameAr)}</b>${it.nameEn && it.nameEn !== it.nameAr ? `<div style="font-size:0.75rem;color:var(--text-muted)">${esc(it.nameEn)}</div>` : ''}</td>
+                        <td>${cat ? `<span class="badge">${esc(pick(cat.nameAr, cat.nameEn))}</span>` : `<span style="color:var(--text-muted)">${bi('عام', 'General')}</span>`}</td>
+                        <td><b style="color:var(--primary)">${fmt(it.price)}</b></td>
+                        <td>${pr ? `<span class="badge badge-primary">🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}</span>` : bi('المطبخ الرئيسي', 'Main Kitchen')}</td>
+                        <td><button type="button" class="badge ${avail ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;border:none" data-toggle-avail="${it.id}">${avail ? bi('✅ متاح', '✅ Active') : bi('⛔ موقوف', '⛔ Off')}</button></td>
+                        <td style="display:flex;gap:6px">
+                          <button type="button" class="btn btn-sm" data-edit-item="${it.id}">${esc(t('edit'))}</button>
+                          <button type="button" class="btn btn-danger btn-sm" data-del-item="${it.id}">${esc(t('delete'))}</button>
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>`}
         </div>`;
 
-      // Filtering is instant in-memory (0 HTTP requests)
+      document.getElementById('menu-search-in')?.addEventListener('input', (e) => {
+        const pos = e.target.selectionStart;
+        menuSearchQuery = e.target.value;
+        paintMenuView();
+        const inp = document.getElementById('menu-search-in');
+        if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+      });
+      document.getElementById('btn-menu-cards')?.addEventListener('click', () => { menuViewMode = 'cards'; paintMenuView(); });
+      document.getElementById('btn-menu-table')?.addEventListener('click', () => { menuViewMode = 'table'; paintMenuView(); });
+      host.querySelectorAll('[data-toggle-avail]').forEach(b => {
+        b.onclick = async () => {
+          const it = state.items.find(x => x.id === Number(b.dataset.toggleAvail));
+          if (!it) return;
+          try {
+            const updated = await api(`/api/menu/items/${it.id}`, {
+              method: 'PUT',
+              body: Object.assign({}, it, { isAvailable: it.isAvailable === false })
+            });
+            state.items = state.items.map(x => x.id === updated.id ? updated : x);
+            toast(updated.isAvailable ? bi('تم تفعيل الصنف في نقطة البيع', 'Item enabled') : bi('تم إيقاف الصنف مؤقتاً', 'Item paused'), 'success');
+            paintMenuView();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      });
+
       host.querySelectorAll('[data-mcat-filter]').forEach(b => {
         b.onclick = () => { menuFilterCatId = b.dataset.mcatFilter; paintMenuView(); };
       });
@@ -793,6 +892,8 @@
   };
 
   // ==================== CUSTOMERS (INDIVIDUAL & COMPANY) & WALLETS ====================
+  let custFilterType = 'all';
+  let custSearchQuery = '';
   window.MsoftViews.customers = async function (host) {
     const customers = await api('/api/customers');
     state.customers = customers;
@@ -846,68 +947,164 @@
       paintCustModal();
     };
 
-    host.innerHTML = `
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">👥 ${bi('العملاء (أفراد وشركات) والمحافظ والآجل', 'Customers (Individuals & Companies), Wallets & Credit')} (${customers.length})</div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-add-cust">+ ${bi('عميل / شركة جديدة', 'New Customer / Company')}</button>
+    const openTopupModal = (cust) => {
+      openModal(`💰 ${bi('شحن محفظة العميل', 'Wallet Top-Up')} — ${esc(cust.customerType === 'company' ? (cust.companyName || cust.name) : cust.name)}`, `
+        <div style="padding:10px 12px;border-radius:10px;background:var(--primary-soft);margin-bottom:12px;font-size:0.88rem">
+          ${bi('الرصيد الحالي في المحفظة', 'Current Wallet Balance')}: <b style="color:var(--primary)">${fmt(cust.walletBalance)}</b>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>${bi('النوع', 'Type')}</th><th>${bi('العميل / الشركة', 'Customer / Company')}</th><th>${bi('الجوال والعنوان', 'Phone & Address')}</th><th>${bi('البيانات التجارية', 'Commercial Info')}</th><th>${bi('المحفظة / الآجل', 'Wallet / Credit')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
-            <tbody>
-              ${customers.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px">${bi('لا يوجد عملاء مسجلون بعد — اضغط «+ عميل / شركة جديدة»', 'No customers yet — click "+ New Customer / Company"')}</td></tr>` : customers.map(c => `
-                <tr>
-                  <td><span class="badge ${c.customerType === 'company' ? 'badge-primary' : 'badge-accent'}">${c.customerType === 'company' ? bi('🏢 شركة', '🏢 Company') : bi('👤 فرد', '👤 Individual')}</span></td>
-                  <td>
-                    <b>${esc(c.customerType === 'company' ? (c.companyName || c.name) : c.name)}</b>
-                    ${c.customerType === 'company' && c.name && c.name !== c.companyName ? `<div style="font-size:0.78rem;color:var(--text-muted)">${esc(c.name)}</div>` : ''}
-                  </td>
-                  <td>
-                    <div dir="ltr" style="text-align:start">${esc(c.phone || '—')}</div>
-                    ${c.address ? `<div style="font-size:0.78rem;color:var(--text-muted)">📍 ${esc(c.address)}</div>` : ''}
-                  </td>
-                  <td style="font-size:0.8rem">
-                    ${c.customerType === 'company'
-                      ? `${c.taxNumber ? `<div>${esc(taxIdLbl)}: <b dir="ltr">${esc(c.taxNumber)}</b></div>` : ''}${c.crNumber ? `<div>${esc(regLbl)}: <b dir="ltr">${esc(c.crNumber)}</b></div>` : ''}${!c.taxNumber && !c.crNumber ? '—' : ''}`
-                      : '—'}
-                  </td>
-                  <td>
-                    <div><span style="color:var(--success);font-weight:700">${bi('محفظة', 'Wallet')}: ${fmt(c.walletBalance)}</span></div>
-                    ${Number(c.creditBalance || 0) > 0.009 ? `<div><span style="color:var(--danger);font-weight:700">${bi('آجل', 'Credit')}: ${fmt(c.creditBalance)}</span></div>` : ''}
-                  </td>
-                  <td style="display:flex;gap:6px;flex-wrap:wrap">
-                    <button type="button" class="btn btn-sm" data-edit-cust="${c.id}">${esc(t('edit'))}</button>
-                    <button type="button" class="btn btn-sm btn-primary" data-topup="${c.id}">+ ${bi('شحن 100', 'Top-up 100')}</button>
-                    ${Number(c.creditBalance || 0) > 0.009 ? `<button type="button" class="btn btn-sm btn-success" data-settle-cust-cr="${c.id}">💳 ${bi('سداد الآجل', 'Settle Credit')}</button>` : ''}
-                  </td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
+        <div class="field">
+          <label>${bi('مبلغ الشحن *', 'Top-Up Amount *')}</label>
+          <input id="topup-amt" class="input" type="number" min="1" step="1" value="100" />
         </div>
-      </div>`;
-
-    document.getElementById('btn-add-cust').onclick = () => openCustomerModal(null);
-    host.querySelectorAll('[data-edit-cust]').forEach(b => {
-      b.onclick = () => {
-        const c = customers.find(x => x.id === Number(b.dataset.editCust));
-        if (c) openCustomerModal(c);
-      };
-    });
-    host.querySelectorAll('[data-topup]').forEach(b => {
-      b.onclick = async () => {
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+          ${[50, 100, 200, 500].map(v => `<button type="button" class="btn btn-sm" data-qtop="${v}">${v}</button>`).join('')}
+        </div>
+        <div class="field">
+          <label>${bi('طريقة الدفع', 'Payment Method')}</label>
+          <select id="topup-pm" class="select">
+            <option value="cash">💵 ${bi('نقدي', 'Cash')}</option>
+            <option value="card">💳 ${bi('شبكة / بطاقة', 'Card')}</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-success" id="btn-topup-ok" style="width:100%">✅ ${bi('تأكيد الشحن', 'Confirm Top-Up')}</button>`);
+      document.querySelectorAll('[data-qtop]').forEach(b => {
+        b.onclick = () => { const el = document.getElementById('topup-amt'); if (el) el.value = b.dataset.qtop; };
+      });
+      document.getElementById('btn-topup-ok').onclick = async (ev) => {
+        const amount = Number(document.getElementById('topup-amt')?.value || 0);
+        const paymentMethod = document.getElementById('topup-pm')?.value || 'cash';
+        if (amount <= 0) return toast(bi('أدخل مبلغاً صحيحاً', 'Enter a valid amount'), 'error');
+        ev.target.disabled = true;
         try {
-          await api(`/api/customers/${b.dataset.topup}/wallet-topup`, { method: 'POST', body: { amount: 100, paymentMethod: 'cash' } });
-          toast('✓', 'success'); render();
-        } catch (e) { toast(e.message, 'error'); }
+          await api(`/api/customers/${cust.id}/wallet-topup`, { method: 'POST', body: { amount, paymentMethod } });
+          closeModal(); toast(bi('تم شحن المحفظة بنجاح', 'Wallet topped up!'), 'success'); render();
+        } catch (e) { ev.target.disabled = false; toast(e.message, 'error'); }
       };
-    });
-    host.querySelectorAll('[data-settle-cust-cr]').forEach(b => {
-      b.onclick = () => {
-        const cust = customers.find(x => x.id === Number(b.dataset.settleCustCr));
-        if (cust && window.MsoftReports) window.MsoftReports.openSettleCustomerCreditModal(cust, () => render());
-      };
-    });
+    };
+
+    const paintCustomers = () => {
+      const q = (custSearchQuery || '').trim().toLowerCase();
+      const indCount = customers.filter(c => c.customerType !== 'company').length;
+      const comCount = customers.filter(c => c.customerType === 'company').length;
+      const creditCount = customers.filter(c => Number(c.creditBalance || 0) > 0.009).length;
+      const totalWallet = customers.reduce((a, c) => a + Number(c.walletBalance || 0), 0);
+      const totalCredit = customers.reduce((a, c) => a + Number(c.creditBalance || 0), 0);
+
+      const visible = customers.filter(c => {
+        if (custFilterType === 'individual' && c.customerType === 'company') return false;
+        if (custFilterType === 'company' && c.customerType !== 'company') return false;
+        if (custFilterType === 'credit' && Number(c.creditBalance || 0) <= 0.009) return false;
+        if (q) {
+          return (c.name || '').toLowerCase().includes(q)
+            || (c.companyName || '').toLowerCase().includes(q)
+            || (c.phone || '').toLowerCase().includes(q)
+            || (c.address || '').toLowerCase().includes(q)
+            || (c.taxNumber || '').toLowerCase().includes(q)
+            || (c.crNumber || '').toLowerCase().includes(q);
+        }
+        return true;
+      });
+
+      host.innerHTML = `
+        <div class="kpi-grid" style="margin-bottom:14px">
+          <div class="card kpi-card" style="border-top-color:var(--primary)">
+            <div class="kpi-label">👥 ${bi('إجمالي العملاء', 'Total Customers')}</div>
+            <div class="kpi-value">${customers.length}</div>
+            <div class="kpi-sub">👤 ${indCount} ${bi('فرد', 'Ind.')} • 🏢 ${comCount} ${bi('شركة', 'Co.')}</div>
+          </div>
+          <div class="card kpi-card" style="border-top-color:var(--success)">
+            <div class="kpi-label">💰 ${bi('أرصدة المحافظ', 'Total Wallets')}</div>
+            <div class="kpi-value">${fmt(totalWallet)}</div>
+          </div>
+          <div class="card kpi-card" style="border-top-color:var(--danger)">
+            <div class="kpi-label">⏳ ${bi('المستحقات الآجلة', 'Credit Receivables')}</div>
+            <div class="kpi-value">${fmt(totalCredit)}</div>
+            <div class="kpi-sub">${creditCount} ${bi('عميل عليه آجل', 'with balance')}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap;gap:10px">
+            <div class="card-title">👥 ${bi('دليل العملاء (أفراد وشركات)', 'Customers Directory (Individuals & Companies)')} (${visible.length})</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <input id="cust-search-in" class="input" style="width:230px;padding:7px 10px" placeholder="🔍 ${bi('بحث بالاسم، الجوال، الضريبي...', 'Search name, phone, VAT...')}" value="${esc(custSearchQuery)}" />
+              <button type="button" class="btn btn-primary btn-sm" id="btn-add-cust">➕ ${bi('عميل / شركة جديدة', 'New Customer / Company')}</button>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+            <button type="button" class="cat-pill ${custFilterType === 'all' ? 'active' : ''}" data-cflt="all">${bi('الكل', 'All')} (${customers.length})</button>
+            <button type="button" class="cat-pill ${custFilterType === 'individual' ? 'active' : ''}" data-cflt="individual">👤 ${bi('أفراد', 'Individuals')} (${indCount})</button>
+            <button type="button" class="cat-pill ${custFilterType === 'company' ? 'active' : ''}" data-cflt="company">🏢 ${bi('شركات', 'Companies')} (${comCount})</button>
+            <button type="button" class="cat-pill ${custFilterType === 'credit' ? 'active' : ''}" data-cflt="credit">⏳ ${bi('عليهم آجل', 'Credit Due')} (${creditCount})</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>${bi('النوع', 'Type')}</th><th>${bi('العميل / الشركة', 'Customer / Company')}</th><th>${bi('الجوال والعنوان', 'Phone & Address')}</th><th>${bi('البيانات التجارية', 'Commercial Info')}</th><th>${bi('الطلبات / المحفظة / الآجل', 'Orders / Wallet / Credit')}</th><th>${bi('إجراء', 'Action')}</th></tr></thead>
+              <tbody>
+                ${visible.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:26px">${bi('لا يوجد عملاء مطابقون — اضغط «+ عميل / شركة جديدة»', 'No matching customers — click "+ New Customer / Company"')}</td></tr>` : visible.map(c => `
+                  <tr>
+                    <td><span class="badge ${c.customerType === 'company' ? 'badge-primary' : 'badge-accent'}">${c.customerType === 'company' ? bi('🏢 شركة', '🏢 Company') : bi('👤 فرد', '👤 Individual')}</span></td>
+                    <td>
+                      <b>${esc(c.customerType === 'company' ? (c.companyName || c.name) : c.name)}</b>
+                      ${c.customerType === 'company' && c.name && c.name !== c.companyName ? `<div style="font-size:0.78rem;color:var(--text-muted)">${esc(c.name)}</div>` : ''}
+                    </td>
+                    <td>
+                      <div dir="ltr" style="text-align:start;font-weight:700">${esc(c.phone || '—')}</div>
+                      ${c.address ? `<div style="font-size:0.78rem;color:var(--text-muted)">📍 ${esc(c.address)}</div>` : ''}
+                    </td>
+                    <td style="font-size:0.8rem">
+                      ${c.customerType === 'company'
+                        ? `${c.taxNumber ? `<div>${esc(taxIdLbl)}: <b dir="ltr">${esc(c.taxNumber)}</b></div>` : ''}${c.crNumber ? `<div>${esc(regLbl)}: <b dir="ltr">${esc(c.crNumber)}</b></div>` : ''}${!c.taxNumber && !c.crNumber ? '—' : ''}`
+                        : '—'}
+                    </td>
+                    <td>
+                      <div style="font-size:0.78rem;color:var(--text-muted)">🧾 ${c.ordersCount || 0} ${bi('طلب', 'orders')} (${fmt(c.totalSpent || 0)})</div>
+                      <div><span style="color:var(--success);font-weight:700">${bi('محفظة', 'Wallet')}: ${fmt(c.walletBalance)}</span></div>
+                      ${Number(c.creditBalance || 0) > 0.009 ? `<div><span style="color:var(--danger);font-weight:700">${bi('آجل', 'Credit')}: ${fmt(c.creditBalance)}</span></div>` : ''}
+                    </td>
+                    <td style="display:flex;gap:6px;flex-wrap:wrap">
+                      <button type="button" class="btn btn-sm" data-edit-cust="${c.id}">${esc(t('edit'))}</button>
+                      <button type="button" class="btn btn-sm btn-primary" data-topup="${c.id}">💰 ${bi('شحن المحفظة', 'Top-Up')}</button>
+                      ${Number(c.creditBalance || 0) > 0.009 ? `<button type="button" class="btn btn-sm btn-success" data-settle-cust-cr="${c.id}">💳 ${bi('سداد الآجل', 'Settle Credit')}</button>` : ''}
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      document.getElementById('btn-add-cust').onclick = () => openCustomerModal(null);
+      document.getElementById('cust-search-in')?.addEventListener('input', (e) => {
+        const pos = e.target.selectionStart;
+        custSearchQuery = e.target.value;
+        paintCustomers();
+        const inp = document.getElementById('cust-search-in');
+        if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+      });
+      host.querySelectorAll('[data-cflt]').forEach(b => { b.onclick = () => { custFilterType = b.dataset.cflt; paintCustomers(); }; });
+      host.querySelectorAll('[data-edit-cust]').forEach(b => {
+        b.onclick = () => {
+          const c = customers.find(x => x.id === Number(b.dataset.editCust));
+          if (c) openCustomerModal(c);
+        };
+      });
+      host.querySelectorAll('[data-topup]').forEach(b => {
+        b.onclick = () => {
+          const c = customers.find(x => x.id === Number(b.dataset.topup));
+          if (c) openTopupModal(c);
+        };
+      });
+      host.querySelectorAll('[data-settle-cust-cr]').forEach(b => {
+        b.onclick = () => {
+          const cust = customers.find(x => x.id === Number(b.dataset.settleCustCr));
+          if (cust && window.MsoftReports) window.MsoftReports.openSettleCustomerCreditModal(cust, () => render());
+        };
+      });
+    };
+
+    paintCustomers();
   };
 
   // ==================== DOUBLE-ENTRY ACCOUNTING ====================

@@ -185,6 +185,50 @@ app.Use(async (ctx, next) =>
         return;
     }
 
+    // Delivery drivers: only their own orders/account + attendance (no POS, customers, reports or other staff data)
+    if (user is not null && !isPublic && AuthService.NormalizeDepartment(user.Department, user.Role) == "driver")
+    {
+        var isGet = HttpMethods.IsGet(ctx.Request.Method);
+        var driverAllowedWrite =
+            path.StartsWith("/api/driver/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/attendance/", StringComparison.OrdinalIgnoreCase);
+        var driverBlockedRead =
+            path.StartsWith("/api/reports", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/dashboard", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/expenses", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/purchases", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/inventory", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/suppliers", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/customers", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/driver-cash", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/print-queue", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/kds", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/car-orders", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/tables", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/shifts", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/backup", StringComparison.OrdinalIgnoreCase) ||
+            (path.StartsWith("/api/employees", StringComparison.OrdinalIgnoreCase) && !path.Equals("/api/employees/drivers", StringComparison.OrdinalIgnoreCase));
+
+        if ((!isGet && !driverAllowedWrite) || (isGet && driverBlockedRead))
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية السائق تقتصر على طلباته وحساباته فقط / Drivers can only access their own orders & account" });
+            return;
+        }
+    }
+
+    // Kitchen / prep cannot receive driver cash
+    if (user is not null && path.StartsWith("/api/driver-cash", StringComparison.OrdinalIgnoreCase))
+    {
+        var dep = AuthService.NormalizeDepartment(user.Department, user.Role);
+        if (dep is "kitchen" or "prep")
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "صلاحية المبيعات أو الإدارة أو الحسابات مطلوبة / Sales, Management or Accounting access required" });
+            return;
+        }
+    }
+
     await next();
 });
 
@@ -241,8 +285,8 @@ app.MapGet("/api/health", () =>
     return Results.Ok(new
     {
         ok = true,
-        app = "msoft",
-        version = "1.7.0",
+        app = "msoft Restaurants",
+        version = "1.8.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -261,6 +305,7 @@ app.MapGet("/api/setup/status", () =>
     {
         setupCompleted = s.Settings.SetupCompleted,
         brand = s.Settings.AppBrand,
+        themeAccent = s.Settings.ThemeAccent,
         businessNameAr = s.Settings.BusinessNameAr,
         businessNameEn = s.Settings.BusinessNameEn,
         businessLogoDataUrl = s.Settings.BusinessLogoDataUrl,
@@ -401,7 +446,8 @@ app.MapGet("/api/network-info", () =>
     var settings = store.Read(s => s.Settings);
     return Results.Ok(new
     {
-        brand = "msoft",
+        brand = "msoft Restaurants",
+        themeAccent = settings.ThemeAccent,
         deploymentMode = settings.DeploymentMode,
         remoteServerUrl = settings.RemoteServerUrl,
         port,
@@ -410,6 +456,8 @@ app.MapGet("/api/network-info", () =>
         primaryServerUrl = $"http://{ips[0]}:{port}",
         carOrdersUrls = ips.Select(ip => $"http://{ip}:{port}/?car=1").ToList(),
         carOrdersUrl = $"http://{ips[0]}:{port}/?car=1",
+        qrMenuUrl = $"http://{ips[0]}:{port}/?qr=T1",
+        queueScreenUrl = $"http://{ips[0]}:{port}/?display=queue",
         carOrdersEnabled = settings.CarOrdersEnabled,
         autoPrintCarOrders = settings.AutoPrintCarOrders,
         databaseProvider = store.ActiveProvider,
@@ -498,13 +546,26 @@ app.MapPost("/api/auth/logout", (HttpContext ctx) =>
 // ==================== SETTINGS & DATABASE ====================
 app.MapGet("/api/settings", () => Results.Ok(store.Read(s => s.Settings)));
 
+app.MapPost("/api/settings/theme", (HttpContext ctx, ThemeAccentReq req) =>
+{
+    var allowed = new[] { "emerald", "blue", "navy", "teal", "purple", "crimson", "amber", "slate" };
+    var accent = (req.ThemeAccent ?? "emerald").Trim().ToLowerInvariant();
+    if (!allowed.Contains(accent)) accent = "emerald";
+    var saved = store.Write(s =>
+    {
+        s.Settings.ThemeAccent = accent;
+        return s.Settings.ThemeAccent;
+    }, triggerAutoBackup: false);
+    return Results.Ok(new { themeAccent = saved });
+});
+
 app.MapPut("/api/settings", (AppSettings updated) =>
 {
     var prevCs = store.Read(s => (s.Settings.DatabaseProvider, s.Settings.SqlServerConnectionString));
     var saved = store.Write(s =>
     {
         var prev = s.Settings;
-        updated.AppBrand = "msoft";
+        updated.AppBrand = "msoft Restaurants";
         if (prev.SetupCompleted) updated.SetupCompleted = true;
         if (updated.TaxRate < 0) updated.TaxRate = 0;
         if (updated.TaxRate > 100) updated.TaxRate = 100;
@@ -646,6 +707,43 @@ app.MapGet("/api/employees/drivers", () =>
         .OrderBy(u => u.Id)
         .Select(AuthService.ToPublicDto)
         .ToList())));
+
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v1.8.0) ====================
+app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
+{
+    var me = CurrentUser(ctx);
+    return Results.Ok(store.Read(s => OrderService.BuildDriverAccount(s, me, from, to)));
+});
+
+app.MapPost("/api/driver/orders/{id:int}/status", (HttpContext ctx, int id, DeliveryStatusReq req) =>
+{
+    var me = CurrentUser(ctx);
+    try
+    {
+        return Results.Ok(store.Write(s => OrderService.UpdateDeliveryStatus(s, id, req.Status ?? "", me)));
+    }
+    catch (UnauthorizedAccessException ex)
+    {
+        return Results.Json(new { error = ex.Message }, statusCode: 403);
+    }
+});
+
+app.MapGet("/api/driver-cash/accounts", (string? from, string? to) =>
+    Results.Ok(store.Read(s => s.Users
+        .Where(u => AuthService.NormalizeDepartment(u.Department, u.Role) == "driver")
+        .OrderBy(u => u.Id)
+        .Select(u => OrderService.BuildDriverAccount(s, u, from, to))
+        .ToList())));
+
+app.MapPost("/api/driver-cash/{driverId:int}/handover", (HttpContext ctx, int driverId, DriverHandoverReq? req) =>
+{
+    var me = CurrentUser(ctx);
+    var res = store.Write(s => OrderService.HandoverDriverCash(s, driverId, req?.OrderIds, me));
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/orders/{id:int}/assign-driver", (HttpContext ctx, int id, AssignDriverReq req) =>
+    Results.Ok(store.Write(s => OrderService.AssignDriver(s, id, req.DriverId))));
 
 IResult ListEmployeesHandler() =>
     Results.Ok(store.Read(s =>
@@ -1331,11 +1429,15 @@ app.MapDelete("/api/tables/{id:int}", (int id) =>
 });
 
 // ==================== ORDERS, TABLES HOLD/APPEND/SETTLE, REFUND & KDS ====================
-app.MapGet("/api/orders", (string? status, int? limit) =>
+app.MapGet("/api/orders", (HttpContext ctx, string? status, int? limit) =>
 {
+    var curUser = CurrentUser(ctx);
+    var isDriverUser = AuthService.NormalizeDepartment(curUser.Department, curUser.Role) == "driver";
     var list = store.Read(s =>
     {
         IEnumerable<Order> q = s.Orders;
+        if (isDriverUser)
+            q = q.Where(o => OrderService.IsDriverOrder(o, curUser.Id));
         if (!string.IsNullOrWhiteSpace(status))
             q = q.Where(o => o.Status.Equals(status, StringComparison.OrdinalIgnoreCase));
         return q.OrderByDescending(o => o.Id).Take(limit ?? 200).ToList();
@@ -1343,9 +1445,11 @@ app.MapGet("/api/orders", (string? status, int? limit) =>
     return Results.Ok(list);
 });
 
-app.MapGet("/api/orders/{id:int}", (int id) =>
+app.MapGet("/api/orders/{id:int}", (HttpContext ctx, int id) =>
 {
-    var order = store.Read(s => s.Orders.FirstOrDefault(o => o.Id == id));
+    var curUser = CurrentUser(ctx);
+    var isDriverUser = AuthService.NormalizeDepartment(curUser.Department, curUser.Role) == "driver";
+    var order = store.Read(s => s.Orders.FirstOrDefault(o => o.Id == id && (!isDriverUser || OrderService.IsDriverOrder(o, curUser.Id))));
     return order is null ? Results.NotFound(new { error = "الفاتورة غير موجودة" }) : Results.Ok(order);
 });
 
@@ -1428,6 +1532,21 @@ app.MapPost("/api/orders/{id:int}/pay", (HttpContext ctx, int id, SettleOrderReq
 app.MapPost("/api/orders/{id:int}/refund", (HttpContext ctx, int id, RefundReq? req) =>
 {
     var user = CurrentUser(ctx);
+    if (!AuthService.IsAdmin(user))
+        return Results.Json(new { error = "المرتجع متاح لقسم الإدارة فقط / Refunds are restricted to Management department only" }, statusCode: 403);
+
+    var pin = (req?.Pin ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(pin))
+        return Results.BadRequest(new { error = "يجب إدخال الرقم السري للإدارة لتأكيد المرتجع / Management PIN is required to confirm refund" });
+
+    var validPin = store.Read(s =>
+    {
+        var adminUser = s.Users.FirstOrDefault(u => u.Id == user.Id && u.IsActive);
+        return adminUser is not null && AuthService.VerifyPin(pin, adminUser.PinHash);
+    });
+    if (!validPin)
+        return Results.Json(new { error = "الرقم السري للإدارة غير صحيح — تم رفض المرتجع / Invalid Management PIN — refund rejected" }, statusCode: 403);
+
     var order = store.Write(s => OrderService.RefundOrder(s, id, user.Id, req?.Reason ?? ""));
     return Results.Ok(order);
 });
@@ -2362,6 +2481,7 @@ app.MapGet("/api/public/menu", () =>
         businessNameAr = s.Settings.BusinessNameAr,
         businessNameEn = s.Settings.BusinessNameEn,
         businessLogoDataUrl = s.Settings.BusinessLogoDataUrl,
+        themeAccent = s.Settings.ThemeAccent,
         countryCode = s.Settings.CountryCode,
         currencySymbolAr = s.Settings.CurrencySymbolAr,
         currencySymbolEn = s.Settings.CurrencySymbolEn,
@@ -2494,7 +2614,11 @@ app.MapPost("/api/print-queue/{id:int}/ack", (int id) =>
 app.MapGet("/api/public/queue", () =>
     Results.Ok(store.Read(s => new
     {
+        brand = s.Settings.AppBrand,
         businessNameAr = s.Settings.BusinessNameAr,
+        businessNameEn = s.Settings.BusinessNameEn,
+        businessLogoDataUrl = s.Settings.BusinessLogoDataUrl,
+        themeAccent = s.Settings.ThemeAccent,
         preparing = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing")
             .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.CarPlate, o.OrderType }).ToList(),
         ready = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus == "ready")
@@ -2700,7 +2824,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.7.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.8.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -2728,7 +2852,11 @@ sealed record AssignPrinterReq(int? CategoryId, int? MenuItemId, int? KitchenPri
 sealed record TestPrintReq(string? PrinterName, string? PaperWidth, string? StationLabel);
 sealed record PrintOrderReq(bool? IncludeReceipt, bool? IncludeKitchen);
 sealed record AppendItemsReq(List<OrderItemRequest> Items);
-sealed record RefundReq(string? Reason);
+sealed record DeliveryStatusReq(string? Status);
+sealed record DriverHandoverReq(List<int>? OrderIds);
+sealed record AssignDriverReq(int DriverId);
+sealed record RefundReq(string? Reason, string? Pin);
+sealed record ThemeAccentReq(string? ThemeAccent);
 sealed record KdsStatusReq(string KitchenStatus);
 sealed record OpenShiftReq(decimal OpeningCash, string? Notes);
 sealed record CloseShiftReq(decimal ActualCash, string? Notes);

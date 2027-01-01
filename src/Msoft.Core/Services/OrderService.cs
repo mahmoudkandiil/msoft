@@ -145,6 +145,7 @@ public static class OrderService
             DriverId = selectedDriver?.Id,
             DriverName = selectedDriver?.NameAr ?? "",
             DriverPhone = selectedDriver?.Phone ?? "",
+            DeliveryStatus = orderType == "delivery" && selectedDriver is not null ? "assigned" : "",
             Status = req.PayNow ? "paid" : "open",
             KitchenStatus = "pending",
             DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount)),
@@ -394,6 +395,30 @@ public static class OrderService
         }
         order.CreditSettledAmount = 0m;
 
+        // Driver cash-on-delivery: if the cash was already handed to the cashier, pay it back out of the drawer
+        if (order.DriverCodAmount > 0m)
+        {
+            if (order.DriverCashStatus == "handed_over")
+            {
+                AccountingService.PostJournalEntry(
+                    s,
+                    $"رد نقدية مرتجع توصيل {order.OrderNo}",
+                    $"Cash refund for delivered COD {order.OrderNo}",
+                    "refund",
+                    order.OrderNo,
+                    userId,
+                    new List<JournalLine>
+                    {
+                        new() { AccountCode = "1104", Debit = order.DriverCodAmount, Memo = $"تسوية عهدة سائق لمرتجع {order.OrderNo}" },
+                        new() { AccountCode = "1101", Credit = order.DriverCodAmount, Memo = $"رد نقدية مرتجع {order.OrderNo}" }
+                    });
+            }
+            else
+            {
+                order.DriverCashStatus = "cancelled";
+            }
+        }
+
         // Restore customer wallet / remaining credit balance accurately
         if (order.CustomerId.HasValue)
         {
@@ -431,7 +456,10 @@ public static class OrderService
 
         shift.OrdersCount = paid.Count;
         shift.TotalSales = AccountingService.Round2(paid.Sum(o => o.TotalAmount));
-        shift.CashSales = AccountingService.Round2(paid.Sum(o => o.CashPaid) + cashCreditCollections);
+        var driverHandovers = s.Orders
+            .Where(o => o.DriverHandoverShiftId == shift.Id && o.DriverCashStatus == "handed_over")
+            .Sum(o => o.DriverCodAmount);
+        shift.CashSales = AccountingService.Round2(paid.Sum(o => o.CashPaid) + cashCreditCollections + driverHandovers);
         shift.CardSales = AccountingService.Round2(paid.Sum(o => o.CardPaid) + cardCreditCollections);
         shift.DeliverySales = AccountingService.Round2(paid.Sum(o => o.DeliveryPaid));
         shift.CreditSales = AccountingService.Round2(paid.Sum(o => o.CreditPaid));
@@ -575,6 +603,8 @@ public static class OrderService
         order.CreditPaid = 0m;
         order.WalletPaid = 0m;
         order.ChangeGiven = 0m;
+        order.DriverCodAmount = 0m;
+        order.DriverCashStatus = "";
 
         var total = order.TotalAmount;
         switch (pm)
@@ -603,6 +633,15 @@ public static class OrderService
 
             case "delivery":
                 order.DeliveryPaid = total;
+                break;
+
+            case "driver_cod":
+                if (order.OrderType != "delivery")
+                    throw new InvalidOperationException("الدفع عند التوصيل متاح لطلبات التوصيل فقط / Cash on delivery is for delivery orders only");
+                if (!order.DriverId.HasValue)
+                    throw new InvalidOperationException("يجب اختيار السائق أولاً للدفع عند التوصيل / Select a driver for cash on delivery");
+                order.DriverCodAmount = total;
+                order.DriverCashStatus = "with_driver";
                 break;
 
             case "credit":
@@ -667,6 +706,7 @@ public static class OrderService
         if (order.DeliveryPaid > 0) lines.Add(new JournalLine { AccountCode = "1103", Debit = order.DeliveryPaid, Memo = $"تطبيقات توصيل {order.OrderNo}" });
         if (order.CreditPaid > 0) lines.Add(new JournalLine { AccountCode = "1103", Debit = order.CreditPaid, Memo = $"مبيعات آجلة {order.OrderNo}" });
         if (order.WalletPaid > 0) lines.Add(new JournalLine { AccountCode = "2103", Debit = order.WalletPaid, Memo = $"خصم محفظة عميل {order.OrderNo}" });
+        if (order.DriverCodAmount > 0) lines.Add(new JournalLine { AccountCode = "1104", Debit = order.DriverCodAmount, Memo = $"عهدة تحصيل لدى السائق {order.DriverName} {order.OrderNo}" });
 
         if (order.Subtotal > 0)
         {
@@ -1113,5 +1153,138 @@ public static class OrderService
         };
         s.DailyClosures.Add(closure);
         return closure;
+    }
+
+    // ==================== DELIVERY DRIVERS: STATUS, CASH-ON-DELIVERY CUSTODY & HANDOVER (v1.8.0) ====================
+
+    /// <summary>Orders a driver may see: assigned to him OR created by him.</summary>
+    public static bool IsDriverOrder(Order o, int driverUserId) =>
+        o.DriverId == driverUserId || o.CashierId == driverUserId;
+
+    public static Order UpdateDeliveryStatus(DataSnapshot s, int orderId, string status, User actor)
+    {
+        var st = (status ?? "").Trim().ToLowerInvariant();
+        if (st != "assigned" && st != "out_for_delivery" && st != "delivered")
+            throw new InvalidOperationException("حالة توصيل غير صحيحة / Invalid delivery status");
+
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الفاتورة غير موجودة / Order not found");
+        if (order.OrderType != "delivery")
+            throw new InvalidOperationException("هذه ليست فاتورة توصيل / Not a delivery order");
+        if (order.Status == "refunded" || order.Status == "void")
+            throw new InvalidOperationException("الفاتورة ملغاة أو مرتجعة / Order is refunded or void");
+
+        var isDriver = AuthService.NormalizeDepartment(actor.Department, actor.Role) == "driver";
+        if (isDriver && order.DriverId != actor.Id)
+            throw new UnauthorizedAccessException("هذه الفاتورة غير مسندة إليك / This order is not assigned to you");
+
+        order.DeliveryStatus = st;
+        order.DeliveredAt = st == "delivered" ? DateTime.UtcNow.ToString("O") : null;
+        return order;
+    }
+
+    public static Order AssignDriver(DataSnapshot s, int orderId, int driverId)
+    {
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الفاتورة غير موجودة / Order not found");
+        if (order.OrderType != "delivery")
+            throw new InvalidOperationException("هذه ليست فاتورة توصيل / Not a delivery order");
+        if (order.DriverCashStatus == "handed_over")
+            throw new InvalidOperationException("تم تسليم نقدية هذه الفاتورة بالفعل / Cash already handed over");
+        var drv = s.Users.FirstOrDefault(u => u.Id == driverId && u.IsActive)
+            ?? throw new InvalidOperationException("السائق غير موجود / Driver not found");
+        if (AuthService.NormalizeDepartment(drv.Department, drv.Role) != "driver")
+            throw new InvalidOperationException("الموظف المختار ليس في قسم السائقين / Employee is not a driver");
+
+        var oldDriver = order.DriverName;
+        order.DriverId = drv.Id;
+        order.DriverName = drv.NameAr;
+        order.DriverPhone = drv.Phone;
+        if (string.IsNullOrWhiteSpace(order.DeliveryStatus)) order.DeliveryStatus = "assigned";
+
+        // Move the custody memo onto the new driver (GL account 1104 is shared, amount unchanged)
+        if (!string.IsNullOrWhiteSpace(oldDriver) && oldDriver != drv.NameAr)
+            order.Notes = string.IsNullOrWhiteSpace(order.Notes) ? $"تحويل السائق من {oldDriver}" : $"{order.Notes} | تحويل السائق من {oldDriver}";
+        return order;
+    }
+
+    public sealed record DriverHandoverResult(string HandoverNo, int DriverId, string DriverName, int OrdersCount, decimal Amount, List<Order> Orders);
+
+    /// <summary>Cashier / manager receives the COD cash from a driver: Dr 1101 Cash / Cr 1104 Driver Custody.</summary>
+    public static DriverHandoverResult HandoverDriverCash(DataSnapshot s, int driverId, List<int>? orderIds, User receiver)
+    {
+        var driver = s.Users.FirstOrDefault(u => u.Id == driverId)
+            ?? throw new InvalidOperationException("السائق غير موجود / Driver not found");
+
+        var pending = s.Orders
+            .Where(o => o.DriverId == driverId && o.Status == "paid" && o.DriverCashStatus == "with_driver" && o.DriverCodAmount > 0m)
+            .ToList();
+        if (orderIds is { Count: > 0 })
+            pending = pending.Where(o => orderIds.Contains(o.Id)).ToList();
+        if (pending.Count == 0)
+            throw new InvalidOperationException("لا توجد مبالغ معلّقة لدى هذا السائق / No pending cash with this driver");
+
+        var amount = AccountingService.Round2(pending.Sum(o => o.DriverCodAmount));
+        var handoverNo = $"DH-{DateTime.UtcNow:yyyyMMdd}-{MsoftStore.NextId(s, "driver_handover"):D4}";
+        var shift = GetOpenShift(s);
+        var now = DateTime.UtcNow.ToString("O");
+
+        foreach (var o in pending)
+        {
+            o.DriverCashStatus = "handed_over";
+            o.DriverHandoverNo = handoverNo;
+            o.DriverHandoverAt = now;
+            o.DriverHandoverByUserId = receiver.Id;
+            o.DriverHandoverByName = receiver.NameAr;
+            o.DriverHandoverShiftId = shift?.Id;
+            if (o.DeliveryStatus != "delivered")
+            {
+                o.DeliveryStatus = "delivered";
+                o.DeliveredAt ??= now;
+            }
+        }
+
+        AccountingService.PostJournalEntry(
+            s,
+            $"استلام نقدية التوصيل من السائق {driver.NameAr} ({handoverNo})",
+            $"Driver COD cash handover {driver.NameEn} ({handoverNo})",
+            "driver_handover",
+            handoverNo,
+            receiver.Id,
+            new List<JournalLine>
+            {
+                new() { AccountCode = "1101", Debit = amount, Memo = $"استلام نقدية من السائق {driver.NameAr}" },
+                new() { AccountCode = "1104", Credit = amount, Memo = $"تخفيض عهدة السائق {driver.NameAr}" }
+            });
+
+        if (shift is not null) RecalculateShift(s, shift);
+        return new DriverHandoverResult(handoverNo, driver.Id, driver.NameAr, pending.Count, amount, pending);
+    }
+
+    /// <summary>Per-driver account: orders, delivered, cash still with driver, cash handed over.</summary>
+    public static object BuildDriverAccount(DataSnapshot s, User driver, string? from = null, string? to = null)
+    {
+        IEnumerable<Order> q = s.Orders.Where(o => IsDriverOrder(o, driver.Id));
+        if (!string.IsNullOrWhiteSpace(from)) q = q.Where(o => string.Compare(o.CreatedAt[..Math.Min(10, o.CreatedAt.Length)], from, StringComparison.Ordinal) >= 0);
+        if (!string.IsNullOrWhiteSpace(to)) q = q.Where(o => string.Compare(o.CreatedAt[..Math.Min(10, o.CreatedAt.Length)], to, StringComparison.Ordinal) <= 0);
+        var list = q.OrderByDescending(o => o.Id).ToList();
+        var active = list.Where(o => o.Status != "refunded" && o.Status != "void").ToList();
+
+        return new
+        {
+            driverId = driver.Id,
+            driverName = driver.NameAr,
+            driverPhone = driver.Phone,
+            ordersCount = active.Count,
+            assignedCount = active.Count(o => o.DriverId == driver.Id && o.DeliveryStatus != "delivered"),
+            deliveredCount = active.Count(o => o.DeliveryStatus == "delivered"),
+            totalSales = AccountingService.Round2(active.Sum(o => o.TotalAmount)),
+            cashWithDriver = AccountingService.Round2(active.Where(o => o.DriverCashStatus == "with_driver").Sum(o => o.DriverCodAmount)),
+            cashWithDriverCount = active.Count(o => o.DriverCashStatus == "with_driver"),
+            cashHandedOver = AccountingService.Round2(active.Where(o => o.DriverCashStatus == "handed_over").Sum(o => o.DriverCodAmount)),
+            cashHandedOverCount = active.Count(o => o.DriverCashStatus == "handed_over"),
+            prepaidAtCounter = AccountingService.Round2(active.Where(o => o.DriverCodAmount <= 0m && o.Status == "paid").Sum(o => o.TotalAmount)),
+            orders = list
+        };
     }
 }

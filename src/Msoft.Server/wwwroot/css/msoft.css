@@ -588,7 +588,7 @@ table.data-table th {
 .toast {
   padding: 11px 16px;
   border-radius: 12px;
-  background: #1c1917;
+  background: #0f172a;
   color: #fff;
   font-weight: 700;
   font-size: 0.9rem;
@@ -818,4 +818,65 @@ table.data-table th {
   object-fit: cover;
   border-radius: 8px;
   border: 1px solid var(--border);
+}
+
+/* ==================== v1.8.0 UNIFIED PUBLIC / LAN / KPI / MENU STYLES ==================== */
+.public-header {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  color: #ffffff;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.kpi-card {
+  padding: 14px 16px;
+  border-top: 4px solid var(--primary);
+}
+.kpi-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.kpi-value {
+  font-size: 1.48rem;
+  font-weight: 900;
+  color: var(--text);
+  margin-top: 4px;
+}
+.kpi-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.menu-mgmt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 12px;
+}
+.menu-mgmt-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  transition: transform 0.14s, box-shadow 0.14s, border-color 0.14s;
+}
+.menu-mgmt-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+  border-color: var(--primary);
 }

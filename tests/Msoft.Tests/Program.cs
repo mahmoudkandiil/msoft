@@ -39,7 +39,7 @@ try
 
     // 1. Brand & ZATCA Phase 2 Removal
     var initSettings = store.Read(s => s.Settings);
-    Assert(initSettings.AppBrand == "msoft", "Brand renamed to msoft");
+    Assert(initSettings.AppBrand == "msoft Restaurants", "Brand renamed to msoft Restaurants");
     Assert(initSettings.SqlServerConnectionString.Contains("MsoftDb"), "SQL Server default database is MsoftDb");
     var propNames = typeof(AppSettings).GetProperties().Select(p => p.Name).ToList();
     Assert(!propNames.Any(n => n.Contains("Phase2", StringComparison.OrdinalIgnoreCase) || n.Contains("Csid", StringComparison.OrdinalIgnoreCase)),
@@ -692,6 +692,80 @@ try
     var bsFinalV170 = store.Read(AccountingService.GetBalanceSheet);
     Assert(tbFinalV170.IsBalanced && bsFinalV170.IsBalanced,
         "Trial Balance & Balance Sheet remain 100% balanced across all v1.7.0 tests");
+
+    // 22. v1.8.0: Driver Cash-On-Delivery custody, delivery status, driver-scoped orders & cashier handover
+    decimal Bal1104() => store.Read(s => s.JournalEntries.SelectMany(j => j.Lines).Where(l => l.AccountCode == "1104").Sum(l => l.Debit - l.Credit));
+    Assert(store.Read(s => s.Accounts.Any(a => a.Code == "1104")), "Chart of Accounts includes 1104 Driver Cash Custody");
+    Assert(AuthService.GetDepartment("driver").AllowedViews.SequenceEqual(new[] { "driver" }) && AuthService.GetDepartment("driver").DefaultView == "driver",
+        "Driver department lands only on the personal 'My Deliveries & Cash' view");
+
+    var codOrder1 = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "delivery", CustomerId = companyCust.Id, DriverId = driverEmp.Id, PayNow = true, PaymentMethod = "driver_cod",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    var codOrder2 = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "delivery", CustomerId = companyCust.Id, DriverId = driverEmp.Id, PayNow = true, PaymentMethod = "driver_cod",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 3 } }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    Assert(codOrder1.Status == "paid" && codOrder1.DriverCashStatus == "with_driver" && codOrder1.DriverCodAmount == codOrder1.TotalAmount
+        && codOrder1.CashPaid == 0m && codOrder1.DeliveryStatus == "assigned",
+        "Cash-on-Delivery order is recorded as a sale with the full amount held in the driver's custody");
+    Assert(Math.Abs(Bal1104() - (codOrder1.TotalAmount + codOrder2.TotalAmount)) < 0.01m, "GL 1104 Driver Custody equals total COD amount pending with driver");
+
+    bool codNeedsDriver = false;
+    try
+    {
+        store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+        {
+            OrderType = "delivery", PayNow = true, PaymentMethod = "driver_cod",
+            Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+        }, cashierId: 1), triggerAutoBackup: false);
+    }
+    catch (InvalidOperationException) { codNeedsDriver = true; }
+    Assert(codNeedsDriver, "Cash-on-Delivery is rejected when no driver is selected");
+
+    // Driver sees only his own orders
+    var otherOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway", PayNow = true, PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1 } }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    var driverVisible = store.Read(s => s.Orders.Where(o => OrderService.IsDriverOrder(o, driverEmp.Id)).Select(o => o.Id).ToList());
+    Assert(driverVisible.Contains(codOrder1.Id) && driverVisible.Contains(delCompanyOrder.Order.Id) && !driverVisible.Contains(otherOrder.Id),
+        "Driver can only see orders assigned to him or created by him");
+
+    // Delivery status by driver
+    store.Write(s => OrderService.UpdateDeliveryStatus(s, codOrder1.Id, "delivered", s.Users.First(u => u.Id == driverEmp.Id)), triggerAutoBackup: false);
+    Assert(store.Read(s => s.Orders.First(o => o.Id == codOrder1.Id).DeliveryStatus == "delivered"), "Driver marks his order as Delivered");
+
+    var acctBefore = System.Text.Json.JsonSerializer.Serialize(store.Read(s => OrderService.BuildDriverAccount(s, s.Users.First(u => u.Id == driverEmp.Id))));
+    Assert(acctBefore.Contains("\"cashWithDriverCount\":2") && acctBefore.Contains("\"cashHandedOverCount\":0"),
+        "Driver account shows 2 invoices with cash still held by the driver (not handed over)");
+
+    // Cashier receives only the first invoice, then the rest
+    var ho1 = store.Write(s => OrderService.HandoverDriverCash(s, driverEmp.Id, new List<int> { codOrder1.Id }, s.Users.First(u => u.Id == 1)), triggerAutoBackup: false);
+    Assert(ho1.OrdersCount == 1 && ho1.Amount == codOrder1.TotalAmount && ho1.HandoverNo.StartsWith("DH-")
+        && store.Read(s => s.Orders.First(o => o.Id == codOrder1.Id).DriverCashStatus == "handed_over"),
+        "Cashier receives selected invoice cash from driver (partial handover) with DH handover number");
+    Assert(Math.Abs(Bal1104() - codOrder2.TotalAmount) < 0.01m, "GL 1104 custody reduced after partial handover (Dr Cash / Cr Driver Custody)");
+
+    var ho2 = store.Write(s => OrderService.HandoverDriverCash(s, driverEmp.Id, null, s.Users.First(u => u.Id == 1)), triggerAutoBackup: false);
+    Assert(ho2.OrdersCount == 1 && Math.Abs(Bal1104()) < 0.01m, "Receiving all remaining cash clears the driver's custody to zero");
+    bool nothingPending = false;
+    try { store.Write(s => OrderService.HandoverDriverCash(s, driverEmp.Id, null, s.Users.First(u => u.Id == 1)), triggerAutoBackup: false); }
+    catch (InvalidOperationException) { nothingPending = true; }
+    Assert(nothingPending, "Handover is rejected when the driver has no pending cash");
+
+    // Refund after handover keeps GL balanced & custody at zero
+    store.Write(s => OrderService.RefundOrder(s, codOrder2.Id, 1, "test"), triggerAutoBackup: false);
+    Assert(Math.Abs(Bal1104()) < 0.01m, "Refunding a handed-over COD invoice keeps driver custody at zero (cash paid back from drawer)");
+
+    var tbFinalV180 = store.Read(AccountingService.GetTrialBalance);
+    var bsFinalV180 = store.Read(AccountingService.GetBalanceSheet);
+    Assert(tbFinalV180.IsBalanced && bsFinalV180.IsBalanced,
+        "Trial Balance & Balance Sheet remain 100% balanced across all v1.8.0 driver COD tests");
 
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;

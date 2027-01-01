@@ -799,8 +799,8 @@ public sealed class MsoftStore : IDisposable
         s.Settings.LegalNoticeAr = "";
         s.Settings.LegalNoticeEn = "";
 
-        if (string.IsNullOrWhiteSpace(s.Settings.AppBrand))
-            s.Settings.AppBrand = "msoft";
+        if (string.IsNullOrWhiteSpace(s.Settings.AppBrand) || s.Settings.AppBrand == "msoft")
+            s.Settings.AppBrand = "msoft Restaurants";
         if (string.IsNullOrWhiteSpace(s.Settings.ThemeAccent))
             s.Settings.ThemeAccent = "emerald";
         if (string.IsNullOrWhiteSpace(s.Settings.AutoBackupFolderName))
@@ -827,8 +827,8 @@ public sealed class MsoftStore : IDisposable
             {
                 Id = 1,
                 Code = "BR-01",
-                NameAr = "الفرع الرئيسي — msoft",
-                NameEn = "Main Branch — msoft",
+                NameAr = "الفرع الرئيسي — msoft Restaurants",
+                NameEn = "Main Branch — msoft Restaurants",
                 IsMain = true,
                 IsCentralKitchen = true,
                 Address = s.Settings.AddressAr,
@@ -1031,6 +1031,7 @@ public sealed class MsoftStore : IDisposable
         new Account { Code = "1101", NameAr = "الصندوق النقدي", NameEn = "Cash on Hand", Type = "asset", Subtype = "current_asset" },
         new Account { Code = "1102", NameAr = "البنك / الشبكة والبطاقات", NameEn = "Bank & Card Settlements", Type = "asset", Subtype = "current_asset" },
         new Account { Code = "1103", NameAr = "ذمم عملاء وتطبيقات التوصيل", NameEn = "Accounts Receivable & Delivery Apps", Type = "asset", Subtype = "current_asset" },
+        new Account { Code = "1104", NameAr = "عهدة نقدية لدى السائقين (الدفع عند التوصيل)", NameEn = "Driver Cash Custody (Cash on Delivery)", Type = "asset", Subtype = "current_asset" },
         new Account { Code = "1105", NameAr = "مخزون الخامات والمواد", NameEn = "Food & Beverage Inventory", Type = "asset", Subtype = "current_asset" },
         new Account { Code = "1106", NameAr = "ضريبة المدخلات القابلة للاسترداد", NameEn = "Input Tax Receivable", Type = "asset", Subtype = "current_asset" },
         new Account { Code = "1201", NameAr = "معدات وتجهيزات المطعم", NameEn = "Kitchen & POS Equipment", Type = "asset", Subtype = "fixed_asset" },
@@ -1125,8 +1126,8 @@ public sealed class MsoftStore : IDisposable
         {
             Id = 1,
             Code = "BR-01",
-            NameAr = "الفرع الرئيسي — msoft",
-            NameEn = "Main Branch — msoft",
+            NameAr = "الفرع الرئيسي — msoft Restaurants",
+            NameEn = "Main Branch — msoft Restaurants",
             IsMain = true,
             IsCentralKitchen = true,
             Address = s.Settings.AddressAr,

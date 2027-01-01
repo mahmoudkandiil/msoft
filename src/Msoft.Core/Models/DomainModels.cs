@@ -42,7 +42,7 @@ public sealed class AppSettings
     public bool SetupCompleted { get; set; } = false;
     public string BusinessType { get; set; } = "restaurant"; // restaurant | cafe | fast_food | bakery | general
     public string BusinessLogoDataUrl { get; set; } = "";
-    public string AppBrand { get; set; } = "msoft";
+    public string AppBrand { get; set; } = "msoft Restaurants";
     public string BusinessNameAr { get; set; } = "";
     public string BusinessNameEn { get; set; } = "";
     public string VatNumber { get; set; } = "";
@@ -97,8 +97,8 @@ public sealed class AppSettings
     public bool CarOrdersEnabled { get; set; } = true;
     public bool AutoPrintCarOrders { get; set; } = true; // Auto-dispatch Cashier + Kitchen print simultaneously on Car Orders
     public decimal DefaultDeliveryFee { get; set; } = 15m;
-    public string ReceiptFooterAr { get; set; } = "شكراً لزيارتكم — msoft";
-    public string ReceiptFooterEn { get; set; } = "Thank you for visiting — msoft";
+    public string ReceiptFooterAr { get; set; } = "شكراً لزيارتكم — msoft Restaurants";
+    public string ReceiptFooterEn { get; set; } = "Thank you for visiting — msoft Restaurants";
 
     // Security & Startup
     public bool RequirePinOnStartup { get; set; } = true;
@@ -270,6 +270,17 @@ public sealed class Order
     public string DriverName { get; set; } = "";
     public string DriverPhone { get; set; } = "";
     public string DeliveryProvider { get; set; } = "";
+
+    // Delivery tracking & Driver Cash-On-Delivery custody (v1.8.0)
+    public string DeliveryStatus { get; set; } = "";       // "" | assigned | out_for_delivery | delivered
+    public string? DeliveredAt { get; set; }
+    public decimal DriverCodAmount { get; set; }            // amount the driver must collect from the customer
+    public string DriverCashStatus { get; set; } = "";     // "" | with_driver | handed_over | cancelled
+    public string DriverHandoverNo { get; set; } = "";
+    public string? DriverHandoverAt { get; set; }
+    public int? DriverHandoverByUserId { get; set; }
+    public string DriverHandoverByName { get; set; } = "";
+    public int? DriverHandoverShiftId { get; set; }
 
     public string Status { get; set; } = "paid"; // open | paid | refunded | void
     public string KitchenStatus { get; set; } = "pending"; // pending | preparing | ready | served

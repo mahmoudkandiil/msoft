@@ -259,6 +259,7 @@ public static class WindowsPrintService
             "credit" => "آجل / Credit",
             "wallet" => "محفظة عميل",
             "delivery" => "تطبيق توصيل",
+            "driver_cod" => "الدفع عند الاستلام (السائق)",
             _ => order.Status == "open" ? "معلق (غير مدفوع)" : order.PaymentMethod
         };
 

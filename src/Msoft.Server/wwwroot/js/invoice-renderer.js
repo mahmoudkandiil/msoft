@@ -54,6 +54,7 @@
       case 'credit': return dual('آجل', 'Credit', invLang);
       case 'wallet': return dual('محفظة عميل', 'Wallet', invLang);
       case 'delivery': return dual('تطبيق توصيل', 'Delivery App', invLang);
+      case 'driver_cod': return dual('الدفع عند الاستلام (السائق)', 'Cash on Delivery', invLang);
       default: return esc(pm || 'cash');
     }
   }

@@ -131,7 +131,7 @@
       balanced: '✅ متوازنة',
       unbalanced: '⚠️ غير متوازنة',
       topSelling: '🏆 الأكثر مبيعاً',
-      systemStatus: '📡 حالة نظام msoft (.NET 10)',
+      systemStatus: '📡 حالة نظام msoft Restaurants (.NET 10)',
       activeDb: 'قاعدة البيانات النشطة',
       networkMode: 'وضع الشبكة',
       lanUrl: 'عنوان السيرفر للشبكة المحلية',
@@ -149,7 +149,7 @@
       prevShiftsTitle: 'سجل الورديات السابقة',
 
       // Accounting
-      accountingTitle: '⚖️ النظام المحاسبي المزدوج — msoft',
+      accountingTitle: '⚖️ النظام المحاسبي المزدوج — msoft Restaurants',
       accountingBalancedBadge: '✅ ميزان المراجعة والميزانية متوازنان 100%',
       tabTrialBalance: 'ميزان المراجعة',
       tabIncomeStmt: 'قائمة الدخل',
@@ -158,7 +158,7 @@
       tabJournals: 'قيود اليومية',
 
       // Settings
-      settingsTitle: '⚙️ إعدادات نظام msoft (.NET 10)',
+      settingsTitle: '⚙️ إعدادات نظام msoft Restaurants (.NET 10)',
       stabCountries: '🌍 الدول وقوانين الفاتورة والضرائب',
       stabPrinters: '🖨️ الطابعات الفرعية',
       stabNetwork: '🌐 السيرفر والكلاينت و SQL Server',
@@ -312,7 +312,7 @@
       balanced: '✅ Balanced',
       unbalanced: '⚠️ Unbalanced',
       topSelling: '🏆 Top Selling Items',
-      systemStatus: '📡 msoft (.NET 10) System Status',
+      systemStatus: '📡 msoft Restaurants (.NET 10) System Status',
       activeDb: 'Active Database',
       networkMode: 'Network Mode',
       lanUrl: 'LAN Server URL',
@@ -330,7 +330,7 @@
       prevShiftsTitle: 'Shift History',
 
       // Accounting
-      accountingTitle: '⚖️ Double-Entry Accounting — msoft',
+      accountingTitle: '⚖️ Double-Entry Accounting — msoft Restaurants',
       accountingBalancedBadge: '✅ Trial Balance & Balance Sheet 100% Balanced',
       tabTrialBalance: 'Trial Balance',
       tabIncomeStmt: 'Income Statement',
@@ -339,7 +339,7 @@
       tabJournals: 'Journal Entries',
 
       // Settings
-      settingsTitle: '⚙️ msoft (.NET 10) System Settings',
+      settingsTitle: '⚙️ msoft Restaurants (.NET 10) System Settings',
       stabCountries: '🌍 Countries, Legal Invoices & Tax',
       stabPrinters: '🖨️ Sub-Printers',
       stabNetwork: '🌐 Server/Client & SQL Server',

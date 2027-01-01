@@ -193,7 +193,8 @@
     const selectedCust = state.posCustomerId ? state.customers.find(c => c.id === Number(state.posCustomerId)) : null;
     const selectedDriver = state.posDriverId ? (state.drivers || []).find(d => d.id === Number(state.posDriverId)) : null;
 
-    let method = 'cash';
+    const canDriverCod = !existingOpenOrder && state.posOrderType === 'delivery' && !!selectedDriver;
+    let method = canDriverCod ? 'driver_cod' : 'cash';
     const renderModalBody = () => {
       const html = `
         <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:12px;background:var(--primary-soft);margin-bottom:14px">
@@ -205,13 +206,14 @@
           <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);margin-bottom:12px;font-size:0.83rem">
             <div style="font-weight:800;color:var(--primary);margin-bottom:4px">🚚 ${bi('ملخص التوصيل', 'Delivery Summary')}</div>
             ${selectedCust ? `<div>${selectedCust.customerType === 'company' ? '🏢' : '👤'} <b>${esc(selectedCust.customerType === 'company' ? (selectedCust.companyName || selectedCust.name) : selectedCust.name)}</b> • <span dir="ltr">${esc(selectedCust.phone || '')}</span></div><div>📍 ${esc(selectedCust.address || '—')}</div>` : ''}
-            ${selectedDriver ? `<div style="margin-top:3px">🛵 ${bi('السائق', 'Driver')}: <b>${esc(selectedDriver.nameAr)} (#${selectedDriver.id})</b></div>` : ''}
+            ${selectedDriver ? `<div style="margin-top:3px">🛵 ${bi('السائق', 'Driver')}: <b>${esc(selectedDriver.nameAr)} (#${selectedDriver.id})</b></div>` : `<div style="margin-top:3px;color:var(--warning,#b45309)">⚠️ ${bi('اختر سائقاً لتفعيل «الدفع عند الاستلام»', 'Select a driver to enable Cash on Delivery')}</div>`}
           </div>` : ''}
 
         <div class="field">
           <label>${esc(t('paymentMethod'))}</label>
           <div class="grid-3" id="pm-grid">
             ${[
+              ...(canDriverCod ? [['driver_cod', bi('🛵 الدفع عند الاستلام (السائق)', '🛵 Cash on Delivery (Driver)')]] : []),
               ['cash', t('pmCash')],
               ['card', t('pmCard')],
               ['split', t('pmSplit')],
@@ -225,6 +227,11 @@
         </div>
 
         <div id="pm-fields" style="margin-top:10px">
+          ${method === 'driver_cod' ? `
+            <div style="padding:10px 12px;border-radius:10px;background:var(--primary-soft);border:1px dashed var(--primary);font-size:0.85rem;margin-bottom:10px">
+              🛵 ${bi(`سيحصّل السائق <b>${esc(selectedDriver?.nameAr || '')}</b> مبلغ <b>${fmt(totals.total)}</b> من العميل عند التوصيل، ويظل المبلغ في عهدته حتى يسلّمه للكاشير من شاشة «تحصيل السائقين».`,
+                      `Driver <b>${esc(selectedDriver?.nameAr || '')}</b> will collect <b>${fmt(totals.total)}</b> from the customer. The amount stays in the driver's custody until handed over to the cashier from the “Driver Cash” screen.`)}
+            </div>` : ''}
           ${method === 'cash' ? `
             <div class="field">
               <label>${esc(t('cashReceived'))}</label>
@@ -340,9 +347,11 @@
           state.lastOrderResult = res;
           await refreshCoreData();
           closeModal();
-          toast(state.lang === 'en' ? `Invoice ${res.order.orderNo} paid!` : `تم سداد الفاتورة ${res.order.orderNo} بنجاح!`, 'success');
+          const printedDirect = !!(res.printResult && (res.printResult.receiptPrintedDirect || res.printResult.kitchenPrintedDirect));
+          toast(state.lang === 'en'
+            ? `Invoice ${res.order.orderNo} paid!${printedDirect ? ' (Printed automatically)' : ''} — Click "Preview Last Invoice" if needed`
+            : `تم سداد الفاتورة ${res.order.orderNo} بنجاح!${printedDirect ? ' (تمت الطباعة تلقائياً)' : ''} — للمعاينة اضغط «معاينة آخر فاتورة»`, 'success');
           render();
-          showReceiptModal(res);
         } catch (err) {
           toast(err.message || 'Payment failed', 'error');
         } finally {
@@ -388,10 +397,10 @@
         toast(state.lang === 'en' ? `Order ${res.order.orderNo} held on table` : `تم فتح الطلب ${res.order.orderNo} على الطاولة`, 'success');
       }
 
+      state.lastOrderResult = res;
       resetPosAfterOrder();
       await refreshCoreData();
       render();
-      showReceiptModal(res);
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -430,6 +439,7 @@
             ${state.posActiveOpenOrderId ? `
               <span class="badge badge-warning">${esc(t('appendingBanner'))} #${state.posActiveOpenOrderId}</span>
               <button class="btn btn-sm" id="btn-cancel-append">${esc(t('cancelAppend'))}</button>` : ''}
+            ${state.lastOrderResult?.order ? `<button type="button" class="btn btn-primary btn-sm" id="btn-pos-preview-last">🧾 ${state.lang === 'en' ? `Preview Last (${state.lastOrderResult.order.orderNo})` : `معاينة آخر فاتورة (${state.lastOrderResult.order.orderNo})`}</button>` : ''}
             ${!state.currentShift ? `<button class="btn btn-success btn-sm" id="btn-pos-open-shift-top">${esc(t('openShiftNow'))}</button>` : ''}
           </div>
 
@@ -513,7 +523,7 @@
                   </select>
 
                   ${selCust ? `
-                    <div style="padding:6px 8px;border-radius:8px;background:rgba(5,150,105,0.09);border:1px solid var(--primary);font-size:0.78rem;line-height:1.4">
+                    <div style="padding:6px 8px;border-radius:8px;background:var(--primary-soft);border:1px solid var(--primary);font-size:0.78rem;line-height:1.4">
                       <div><b>${selCust.customerType === 'company' ? '🏢' : '👤'} ${esc(selCust.customerType === 'company' ? (selCust.companyName || selCust.name) : selCust.name)}</b> • <span dir="ltr">${esc(selCust.phone || '')}</span></div>
                       ${selCust.address ? `<div>📍 ${esc(selCust.address)}</div>` : ''}
                       ${selCust.customerType === 'company' && (selCust.taxNumber || selCust.crNumber) ? `<div>📄 ${selCust.taxNumber ? `VAT: ${esc(selCust.taxNumber)}` : ''} ${selCust.crNumber ? `• CR: ${esc(selCust.crNumber)}` : ''}</div>` : ''}
@@ -573,6 +583,9 @@
       if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
     };
     document.getElementById('btn-pos-goto-menu')?.addEventListener('click', () => { state.view = 'menu'; render(); });
+    document.getElementById('btn-pos-preview-last')?.addEventListener('click', () => {
+      if (state.lastOrderResult) showReceiptModal(Object.assign({}, state.lastOrderResult, { isReprintView: true }));
+    });
     document.getElementById('btn-pos-open-shift-top')?.addEventListener('click', openQuickShiftModal);
     document.getElementById('btn-cancel-append')?.addEventListener('click', () => { state.posActiveOpenOrderId = null; render(); });
     document.getElementById('btn-clear-cart')?.addEventListener('click', () => { state.posCart = []; render(); });
@@ -629,11 +642,14 @@
             items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty }))
           }
         });
+        state.lastOrderResult = res;
         resetPosAfterOrder();
         await refreshCoreData();
-        toast(`${res.order.orderNo} ✓`, 'success');
+        const printedDirect = !!(res.printResult && (res.printResult.receiptPrintedDirect || res.printResult.kitchenPrintedDirect));
+        toast(state.lang === 'en'
+          ? `${res.order.orderNo} paid ✓${printedDirect ? ' (Printed)' : ''}`
+          : `تم سداد ${res.order.orderNo} ✓${printedDirect ? ' (تمت الطباعة تلقائياً)' : ''}`, 'success');
         render();
-        showReceiptModal(res);
       } catch (e) { toast(e.message, 'error'); }
       finally { state.posSubmitting = false; }
     });
@@ -772,6 +788,16 @@
     const orders = await api('/api/orders');
     const isEn = state.lang === 'en';
     const bi = (ar, en) => isEn ? en : ar;
+    const isManagement = state.user?.role === 'admin' || state.user?.department === 'management';
+    const pmName = (pm) => ({
+      cash: bi('نقدي', 'Cash'),
+      card: bi('شبكة / بطاقة', 'Card'),
+      split: bi('مقسّم', 'Split'),
+      delivery: bi('تطبيق توصيل', 'Delivery App'),
+      driver_cod: bi('🛵 الدفع عند الاستلام (السائق)', '🛵 Cash on Delivery (Driver)'),
+      credit: bi('آجل', 'Credit'),
+      wallet: bi('محفظة', 'Wallet')
+    }[(pm || '').toLowerCase()] || pm || '—');
     const unpaidCreditCount = orders.filter(o => o.status === 'paid' && Number(o.remainingCredit ?? (o.creditPaid - (o.creditSettledAmount || 0))) > 0.009).length;
     const openCount = orders.filter(o => o.status === 'open').length;
 
@@ -822,11 +848,12 @@
                   <td>
                     ${esc(o.orderType)} ${o.tableCode ? `(${esc(o.tableCode)})` : ''}
                     ${o.driverName ? `<div><span class="badge badge-warning">🛵 ${esc(o.driverName)}</span></div>` : ''}
+                    ${window.MsoftDrivers ? window.MsoftDrivers.badges(o) : ''}
                   </td>
                   <td>${o.taxAmount.toFixed(o.currencyDecimals ?? 2)} (${o.taxRate}%)</td>
                   <td><b>${o.totalAmount.toFixed(o.currencyDecimals ?? 2)} ${esc(sym)}</b></td>
                   <td>
-                    ${esc(o.paymentMethod)}
+                    ${esc(pmName(o.paymentMethod))}
                     ${hasCredit && remCr > 0.009 ? `<div><span class="badge badge-warning">${bi('متبقي آجل', 'Credit Due')}: ${remCr.toFixed(o.currencyDecimals ?? 2)} ${esc(sym)}</span></div>` : ''}
                     ${hasCredit && remCr <= 0.009 ? `<div><span class="badge badge-success">✅ ${bi('مسدّد الآجل', 'Credit Paid')}</span></div>` : ''}
                   </td>
@@ -834,7 +861,7 @@
                   <td style="display:flex;gap:6px;flex-wrap:wrap">
                     <button type="button" class="btn btn-sm" data-view-ord="${o.id}">${esc(t('viewPrint'))}</button>
                     ${o.status === 'paid' && remCr > 0.009 ? `<button type="button" class="btn btn-success btn-sm" data-settle-cr="${o.id}">💳 ${bi('سداد الآجل', 'Settle Credit')}</button>` : ''}
-                    ${o.status === 'paid' ? `<button type="button" class="btn btn-danger btn-sm" data-refund-ord="${o.id}">${esc(t('refund'))}</button>` : ''}
+                    ${isManagement && o.status === 'paid' ? `<button type="button" class="btn btn-danger btn-sm" data-refund-ord="${o.id}">🔐 ${esc(t('refund'))}</button>` : ''}
                   </td>
                 </tr>`;
               }).join('')}
@@ -859,13 +886,58 @@
       };
     });
     host.querySelectorAll('[data-refund-ord]').forEach(b => {
-      b.onclick = async () => {
-        try {
-          await api(`/api/orders/${b.dataset.refundOrd}/refund`, { method: 'POST', body: { reason: 'Refund' } });
-          await refreshCoreData();
-          toast(state.lang === 'en' ? 'Order refunded & GL reversed' : 'تم تنفيذ المرتجع وعكس القيد المحاسبي والمخزون', 'success');
-          render();
-        } catch (e) { toast(e.message, 'error'); }
+      b.onclick = () => {
+        const ord = orders.find(x => x.id === Number(b.dataset.refundOrd));
+        if (!ord) return;
+        const sym = isEn ? (ord.currencySymbolEn || ord.currencySymbolAr) : ord.currencySymbolAr;
+        openModal(bi('🔐 تأكيد المرتجع (صلاحية الإدارة فقط)', '🔐 Confirm Refund (Management Only)'), `
+          <div style="padding:12px;border-radius:12px;background:var(--danger-soft);border:1px solid var(--danger);margin-bottom:14px">
+            <div style="font-weight:800;color:var(--danger);margin-bottom:4px">⚠️ ${bi('تحذير: عملية مرتجع وعكس قيد محاسبي ومخزون', 'Warning: Order Refund & GL/Inventory Reversal')}</div>
+            <div style="font-size:0.88rem">${bi('الفاتورة', 'Invoice')}: <b>${esc(ord.orderNo)}</b> • ${bi('الإجمالي', 'Total')}: <b>${Number(ord.totalAmount).toFixed(ord.currencyDecimals ?? 2)} ${esc(sym)}</b></div>
+          </div>
+          <div class="field">
+            <label>${bi('الرقم السري للإدارة (مطلوب للتأكيد) *', 'Management PIN (Required to Confirm) *')}</label>
+            <input id="refund-admin-pin" class="input" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="${bi('أدخل الرقم السري الخاص بحساب الإدارة...', 'Enter Management account PIN...')}" />
+          </div>
+          <div class="field">
+            <label>${bi('سبب المرتجع', 'Refund Reason')}</label>
+            <input id="refund-reason-in" class="input" placeholder="${bi('مثال: إلغاء العميل / خطأ في الطلب', 'e.g. Customer cancelled / Order error')}" />
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+            <button type="button" class="btn" id="btn-ref-cancel">${bi('إلغاء', 'Cancel')}</button>
+            <button type="button" class="btn btn-danger" id="btn-ref-confirm">🔐 ${bi('تأكيد المرتجع بالرقم السري', 'Confirm Refund with PIN')}</button>
+          </div>`);
+
+        const pinEl = document.getElementById('refund-admin-pin');
+        if (pinEl) pinEl.focus();
+        document.getElementById('btn-ref-cancel').onclick = closeModal;
+        let busy = false;
+        const submitRefund = async () => {
+          if (busy) return;
+          const pin = (document.getElementById('refund-admin-pin')?.value || '').trim();
+          const reason = (document.getElementById('refund-reason-in')?.value || '').trim() || 'Refund';
+          if (!pin) {
+            toast(bi('يرجى إدخال الرقم السري للإدارة أولاً', 'Please enter your Management PIN first'), 'error');
+            document.getElementById('refund-admin-pin')?.focus();
+            return;
+          }
+          busy = true;
+          const btn = document.getElementById('btn-ref-confirm');
+          if (btn) btn.disabled = true;
+          try {
+            await api(`/api/orders/${ord.id}/refund`, { method: 'POST', body: { reason, pin } });
+            closeModal();
+            await refreshCoreData();
+            toast(bi('تم تنفيذ المرتجع وعكس القيد المحاسبي والمخزون بنجاح', 'Order refunded & GL reversed successfully'), 'success');
+            render();
+          } catch (e) {
+            toast(e.message, 'error');
+            busy = false;
+            if (btn) btn.disabled = false;
+          }
+        };
+        document.getElementById('btn-ref-confirm').onclick = submitRefund;
+        pinEl?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') submitRefund(); });
       };
     });
   };

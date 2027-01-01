@@ -184,8 +184,8 @@
     document.documentElement.lang = state.lang;
     document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
     document.title = state.lang === 'en'
-      ? 'msoft — Restaurant POS & Accounting ERP (.NET 10)'
-      : 'msoft — نظام إدارة ومحاسبة المطاعم (.NET 10)';
+      ? 'msoft Restaurants — Restaurant POS & Accounting ERP (.NET 10)'
+      : 'msoft Restaurants — نظام إدارة ومحاسبة المطاعم (.NET 10)';
   }
 
   function openAccentColorModal() {
@@ -205,11 +205,14 @@
     `);
     document.getElementById('btn-accent-close').onclick = closeModal;
     document.querySelectorAll('[data-pick-accent]').forEach(btn => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
         state.accent = btn.dataset.pickAccent;
         localStorage.setItem('msoft_accent', state.accent);
         applyThemeAndLang();
-        toast(isEn ? 'Theme color updated!' : 'تم تغيير لون النظام بنجاح!', 'success');
+        if (state.user && (state.user.role === 'admin' || state.user.department === 'management')) {
+          try { await api('/api/settings/theme', { method: 'POST', body: { themeAccent: state.accent } }); } catch { }
+        }
+        toast(isEn ? 'Theme color synced across all screens!' : 'تم تحديث وتوحيد لون النظام في جميع الشاشات!', 'success');
         closeModal();
         render();
       };
@@ -221,15 +224,20 @@
       api('/api/settings'),
       api('/api/network-info'),
       api('/api/countries'),
-      api('/api/menu'),
-      api('/api/tables'),
-      api('/api/kitchen-printers'),
-      api('/api/customers'),
-      api('/api/shifts/current'),
+      api('/api/menu').catch(() => ({ categories: [], items: [] })),
+      api('/api/tables').catch(() => []),
+      api('/api/kitchen-printers').catch(() => []),
+      api('/api/customers').catch(() => []),
+      api('/api/shifts/current').catch(() => ({ shift: null })),
       api('/api/employees/drivers').catch(() => []),
       api('/api/departments').catch(() => []),
     ]);
     state.settings = settings;
+    if (settings && settings.themeAccent) {
+      state.accent = settings.themeAccent;
+      localStorage.setItem('msoft_accent', state.accent);
+      document.documentElement.setAttribute('data-accent', state.accent);
+    }
     state.network = network;
     state.countries = countries;
     state.categories = menu.categories || [];
@@ -283,21 +291,18 @@
   function startPrintQueuePoller() {
     if (printPollerTimer) return;
     printPollerTimer = setInterval(async () => {
-      if (!state.token || !state.user || printPollBusy) return;
+      if (!state.token || !state.user || printPollBusy || state.user.department === 'driver' || state.user.department === 'kitchen') return;
       printPollBusy = true;
       try {
         const pending = await api('/api/print-queue/pending');
         if (Array.isArray(pending) && pending.length > 0) {
           const item = pending[0];
           await api(`/api/print-queue/${item.job.id}/ack`, { method: 'POST' });
+          state.lastOrderResult = { order: item.order, kitchenTickets: item.kitchenTickets || [], dualPrint: true };
           toast(state.lang === 'en'
-            ? `🚗 New Car Order ${item.order.orderNo} — Printing Cashier + Kitchen!`
-            : `🚗 طلب سيارة جديد ${item.order.orderNo} (${item.order.carPlate || ''}) — طباعة الكاشير والمطبخ معاً!`, 'success');
-          showReceiptModal({
-            order: item.order,
-            kitchenTickets: item.kitchenTickets || [],
-            dualPrint: true
-          });
+            ? `🚗 New Car Order ${item.order.orderNo} arrived!`
+            : `🚗 وصل طلب سيارة جديد ${item.order.orderNo}${item.order.carPlate ? ` (${item.order.carPlate})` : ''}!`, 'success');
+          if (state.view === 'cars' || state.view === 'kds') render();
         }
       } catch { }
       finally { printPollBusy = false; }
@@ -319,6 +324,10 @@
       const setupStatus = await api('/api/setup/status');
       state.setupCompleted = !!setupStatus.setupCompleted;
       state.setupMeta = setupStatus;
+      if (setupStatus.themeAccent) {
+        state.accent = setupStatus.themeAccent;
+        document.documentElement.setAttribute('data-accent', state.accent);
+      }
       if (!state.setupCompleted && window.MsoftSetupWizard) {
         state.token = '';
         state.user = null;
@@ -406,9 +415,9 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=1.7.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
-          <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft')}</div>
-          <div class="brand-sub">msoft — ${esc(t('appSubtitle'))}</div>
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=1.8.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
+          <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
 
           <div style="text-align:start;margin-top:8px">
@@ -566,6 +575,7 @@
       : ['pos', 'car_orders', 'tables', 'kds', 'orders', 'shifts', 'dashboard', 'reports', 'menu', 'inventory', 'purchases', 'expenses', 'customers', 'accounting', 'branches', 'employees', 'settings'];
 
     const canAccess = (viewId) => {
+      if (viewId === 'driver') return state.user.department === 'driver';
       if (state.user.role === 'admin' || state.user.department === 'management') return true;
       const mapped = viewId === 'cars' ? 'car_orders' : (viewId === 'hr' ? 'employees' : viewId);
       return allowedViews.includes(mapped) || allowedViews.includes(viewId);
@@ -591,7 +601,9 @@
           { id: 'cars', label: t('navCars'), icon: '🚗' },
           { id: 'tables', label: t('navTables'), icon: '🍽️' },
           { id: 'kds', label: t('navKds'), icon: '🔥' },
+          { id: 'driver', label: bi('طلباتي وحساب التحصيل', 'My Deliveries & Cash'), icon: '🛵' },
           { id: 'orders', label: t('navOrders'), icon: '📑' },
+          { id: 'drivercash', label: bi('تحصيل السائقين', 'Driver Cash'), icon: '💵' },
           { id: 'shifts', label: t('navShifts'), icon: '⏱️' },
         ]
       },
@@ -630,10 +642,10 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.7.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.8.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
-              <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft')}</div>
-              <div class="sidebar-ver">msoft • ${esc(t('sidebarVer'))}</div>
+              <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
+              <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
             </div>
           </div>
           <nav class="sidebar-nav">
@@ -716,63 +728,162 @@
   // ==================== PUBLIC QR SELF-ORDER MENU (?qr=T1) ====================
   async function renderPublicQrMenu(tableCode) {
     const root = document.getElementById('app-root');
+    const isEn = () => state.lang === 'en';
+    const bi = (ar, en) => (isEn() ? en : ar);
     try {
       const data = await api('/api/public/menu');
-      const cart = [];
+      if (data.themeAccent) {
+        state.accent = data.themeAccent;
+        document.documentElement.setAttribute('data-accent', data.themeAccent);
+      }
+
+      const qrState = { catId: 'all', search: '', notes: '', cart: [], sending: false, lastOrderNo: '' };
+      const fmtQr = (v) => {
+        const dec = data.currencyDecimals ?? 2;
+        const sym = isEn() ? (data.currencySymbolEn || data.currencySymbolAr) : data.currencySymbolAr;
+        return `${Number(v || 0).toFixed(dec)} ${sym}`;
+      };
+
       const draw = () => {
-        const total = cart.reduce((acc, x) => acc + x.price * x.qty, 0);
-        const sym = state.lang === 'en' ? (data.currencySymbolEn || data.currencySymbolAr) : data.currencySymbolAr;
+        document.documentElement.lang = state.lang;
+        document.documentElement.dir = isEn() ? 'ltr' : 'rtl';
+        document.documentElement.setAttribute('data-accent', state.accent || data.themeAccent || 'emerald');
+        const bizName = isEn() ? (data.businessNameEn || data.businessNameAr || 'msoft Restaurants') : (data.businessNameAr || 'msoft Restaurants');
+        document.title = `📱 ${bizName} — ${bi(`طاولة ${tableCode}`, `Table ${tableCode}`)}`;
+
+        const total = qrState.cart.reduce((acc, x) => acc + x.price * x.qty, 0);
+        const itemCount = qrState.cart.reduce((a, b) => a + b.qty, 0);
+        const filtered = (data.items || []).filter(it => {
+          if (qrState.catId !== 'all' && String(it.categoryId) !== String(qrState.catId)) return false;
+          if (qrState.search) {
+            const q = qrState.search.toLowerCase();
+            return (it.nameAr || '').toLowerCase().includes(q) || (it.nameEn || '').toLowerCase().includes(q);
+          }
+          return true;
+        });
+
         root.innerHTML = `
-          <div style="max-width:640px;margin:0 auto;padding:18px">
-            <div class="card" style="margin-bottom:14px;text-align:center">
-              <div class="brand-title">${esc(pick(data.businessNameAr, data.businessNameEn) || 'msoft')}</div>
-              <div class="badge badge-primary" style="margin-top:6px">QR Menu — ${esc(tableCode)}</div>
+          <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
+            <header class="public-header">
+              <div style="display:flex;align-items:center;gap:12px;min-width:0">
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=1.8.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <div style="min-width:0">
+                  <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
+                  <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm" id="qr-lang-btn" style="background:rgba(255,255,255,0.18);color:#fff;border-color:rgba(255,255,255,0.32)">${isEn() ? 'عربي' : 'EN'}</button>
+            </header>
+
+            <div style="max-width:780px;margin:0 auto;padding:14px">
+              ${qrState.lastOrderNo ? `
+                <div class="card" style="margin-bottom:14px;border:2px solid var(--success);background:var(--success-soft)">
+                  <div style="font-weight:900;font-size:1.05rem;color:var(--success)">✅ ${bi(`تم إرسال طلبك للمطبخ بنجاح! (${qrState.lastOrderNo})`, `Order Sent to Kitchen! (${qrState.lastOrderNo})`)}</div>
+                  <div style="font-size:0.86rem;margin-top:4px">${bi('يمكنك إضافة طلبات أخرى في أي وقت على نفس الطاولة.', 'You can add more items to your table anytime.')}</div>
+                </div>` : ''}
+
+              <input id="qr-search-in" class="input" style="margin-bottom:10px" placeholder="${bi('🔍 ابحث في المنيو...', '🔍 Search menu...')}" value="${esc(qrState.search)}" />
+              <div class="cat-strip" style="margin-bottom:12px">
+                <button type="button" class="cat-pill ${qrState.catId === 'all' ? 'active' : ''}" data-qr-cat="all">${bi('الكل', 'All')} (${(data.items || []).length})</button>
+                ${(data.categories || []).map(c => `<button type="button" class="cat-pill ${String(qrState.catId) === String(c.id) ? 'active' : ''}" data-qr-cat="${c.id}">${esc(isEn() ? (c.nameEn || c.nameAr) : c.nameAr)}</button>`).join('')}
+              </div>
+
+              ${filtered.length === 0 ? `<div class="card" style="text-align:center;padding:28px;color:var(--text-muted)">${bi('لا توجد أصناف مطابقة', 'No matching items')}</div>` : `
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px;margin-bottom:18px">
+                ${filtered.map(it => {
+                  const inCart = qrState.cart.find(c => c.id === it.id);
+                  return `
+                    <div class="card" style="padding:10px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;border:${inCart ? '2px solid var(--primary)' : '1px solid var(--border)'};background:${inCart ? 'var(--primary-soft)' : 'var(--surface)'}">
+                      <div>
+                        ${it.imageDataUrl ? `<img src="${it.imageDataUrl}" class="menu-card-img" style="height:96px;border-radius:10px" alt="${esc(it.nameAr)}" />` : `<div style="height:56px;border-radius:10px;background:var(--surface-alt);display:grid;place-items:center;font-size:1.5rem;margin-bottom:6px">🍽️</div>`}
+                        <div style="font-weight:800;font-size:0.9rem;line-height:1.3">${esc(pick(it.nameAr, it.nameEn))}</div>
+                        <div style="color:var(--primary);font-weight:900;font-size:0.94rem;margin-top:3px">${fmtQr(it.price)}</div>
+                      </div>
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                        ${inCart
+                          ? `<button type="button" class="qty-btn" data-qr-dec="${it.id}">−</button>
+                             <strong>${inCart.qty}</strong>
+                             <button type="button" class="qty-btn" data-qr-inc="${it.id}" style="background:var(--primary);color:#fff;border-color:var(--primary)">+</button>`
+                          : `<button type="button" class="btn btn-primary btn-sm" style="width:100%" data-qr-add="${it.id}">+ ${bi('إضافة', 'Add')}</button>`}
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>`}
+
+              <details class="card" style="padding:14px">
+                <summary style="cursor:pointer;font-weight:800;color:var(--primary)">⭐ ${bi('قيّم تجربتك معنا (اختياري)', 'Rate Your Experience (Optional)')}</summary>
+                <div style="margin-top:10px">
+                  <select id="qr-rating" class="select" style="margin-bottom:8px">
+                    <option value="5">⭐⭐⭐⭐⭐ (5)</option>
+                    <option value="4">⭐⭐⭐⭐ (4)</option>
+                    <option value="3">⭐⭐⭐ (3)</option>
+                    <option value="2">⭐⭐ (2)</option>
+                    <option value="1">⭐ (1)</option>
+                  </select>
+                  <input id="qr-comment" class="input" placeholder="${bi('اكتب ملاحظتك هنا...', 'Write your feedback...')}" style="margin-bottom:8px" />
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-qr-fb" style="width:100%">${bi('إرسال التقييم', 'Submit Feedback')}</button>
+                </div>
+              </details>
             </div>
-            <div class="grid-2" style="margin-bottom:16px">
-              ${data.items.map(it => `
-                <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center">
-                  <div>
-                    <div style="font-weight:700">${esc(pick(it.nameAr, it.nameEn))}</div>
-                    <div style="color:var(--primary);font-weight:800">${it.price.toFixed(2)} ${esc(sym)}</div>
-                  </div>
-                  <button class="btn btn-primary btn-sm" data-add="${it.id}">+</button>
-                </div>`).join('')}
-            </div>
-            <div class="card" style="margin-bottom:14px">
-              <div style="font-weight:800;margin-bottom:8px">${esc(t('cartTitle'))} (${cart.reduce((a,b)=>a+b.qty,0)}) — ${total.toFixed(2)} ${esc(sym)}</div>
-              <button class="btn btn-success btn-lg" style="width:100%" id="btn-qr-send" ${cart.length === 0 ? 'disabled' : ''}>${state.lang === 'en' ? 'Send Order to Kitchen' : 'إرسال الطلب للمطبخ الآن'}</button>
-            </div>
-            <div class="card">
-              <div style="font-weight:800;margin-bottom:8px">⭐ ${state.lang === 'en' ? 'Rate Your Experience' : 'قيّم تجربتك معنا'}</div>
-              <select id="qr-rating" class="select" style="margin-bottom:8px">
-                <option value="5">⭐⭐⭐⭐⭐ (5)</option>
-                <option value="4">⭐⭐⭐⭐ (4)</option>
-                <option value="3">⭐⭐⭐ (3)</option>
-                <option value="2">⭐⭐ (2)</option>
-                <option value="1">⭐ (1)</option>
-              </select>
-              <input id="qr-comment" class="input" placeholder="..." style="margin-bottom:8px" />
-              <button class="btn btn-primary" id="btn-qr-fb" style="width:100%">${state.lang === 'en' ? 'Submit Feedback' : 'إرسال التقييم'}</button>
+
+            <div style="position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--surface);border-top:2px solid var(--primary);padding:12px 16px;box-shadow:0 -8px 28px rgba(15,23,42,0.12)">
+              <div style="max-width:780px;margin:0 auto">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:0.92rem">
+                  <span>🛒 ${bi('طلبك', 'Your Order')}: <b>${itemCount}</b> ${bi('صنف', 'items')} • 🍽️ <b>${esc(tableCode)}</b></span>
+                  <span style="font-size:1.2rem;font-weight:900;color:var(--primary)">${fmtQr(total)}</span>
+                </div>
+                <button type="button" class="btn btn-primary btn-lg" style="width:100%" id="btn-qr-send" ${itemCount === 0 || qrState.sending ? 'disabled' : ''}>
+                  🔥 ${bi('إرسال الطلب للمطبخ الآن', 'Send Order to Kitchen Now')}
+                </button>
+              </div>
             </div>
           </div>`;
-        root.querySelectorAll('[data-add]').forEach(b => {
+
+        document.getElementById('qr-lang-btn').onclick = () => {
+          state.lang = isEn() ? 'ar' : 'en';
+          localStorage.setItem('msoft_lang', state.lang);
+          draw();
+        };
+        document.getElementById('qr-search-in').oninput = (e) => {
+          const pos = e.target.selectionStart;
+          qrState.search = e.target.value;
+          draw();
+          const inp = document.getElementById('qr-search-in');
+          if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+        };
+        root.querySelectorAll('[data-qr-cat]').forEach(b => { b.onclick = () => { qrState.catId = b.dataset.qrCat; draw(); }; });
+        root.querySelectorAll('[data-qr-add]').forEach(b => {
           b.onclick = () => {
-            const it = data.items.find(x => x.id === Number(b.dataset.add));
-            const ex = cart.find(x => x.id === it.id);
-            if (ex) ex.qty++; else cart.push({ id: it.id, nameAr: it.nameAr, price: it.price, qty: 1 });
-            draw();
+            const it = data.items.find(x => x.id === Number(b.dataset.qrAdd));
+            if (it) { qrState.cart.push({ id: it.id, nameAr: it.nameAr, price: Number(it.price), qty: 1 }); draw(); }
+          };
+        });
+        root.querySelectorAll('[data-qr-inc]').forEach(b => {
+          b.onclick = () => { const c = qrState.cart.find(x => x.id === Number(b.dataset.qrInc)); if (c) { c.qty++; draw(); } };
+        });
+        root.querySelectorAll('[data-qr-dec]').forEach(b => {
+          b.onclick = () => {
+            const idx = qrState.cart.findIndex(x => x.id === Number(b.dataset.qrDec));
+            if (idx !== -1) { qrState.cart[idx].qty--; if (qrState.cart[idx].qty <= 0) qrState.cart.splice(idx, 1); draw(); }
           };
         });
         document.getElementById('btn-qr-send').onclick = async () => {
+          if (qrState.sending || qrState.cart.length === 0) return;
+          qrState.sending = true;
+          draw();
           try {
-            await api('/api/public/qr-order', { method: 'POST', body: { tableCode, items: cart.map(c => ({ menuItemId: c.id, quantity: c.qty })) } });
-            cart.length = 0; toast('Order sent to kitchen!', 'success'); draw();
+            const res = await api('/api/public/qr-order', { method: 'POST', body: { tableCode, items: qrState.cart.map(c => ({ menuItemId: c.id, quantity: c.qty })) } });
+            qrState.lastOrderNo = res?.order?.orderNo || tableCode;
+            qrState.cart.length = 0;
+            toast(bi('تم إرسال الطلب للمطبخ بنجاح!', 'Order sent to kitchen!'), 'success');
           } catch (e) { toast(e.message, 'error'); }
+          finally { qrState.sending = false; draw(); }
         };
         document.getElementById('btn-qr-fb').onclick = async () => {
           try {
             await api('/api/public/feedback', { method: 'POST', body: { tableName: tableCode, rating: Number(document.getElementById('qr-rating').value), comment: document.getElementById('qr-comment').value } });
-            toast('Thank you!', 'success'); document.getElementById('qr-comment').value = '';
+            toast(bi('شكراً لتقييمك!', 'Thank you for your feedback!'), 'success');
+            document.getElementById('qr-comment').value = '';
           } catch (e) { toast(e.message, 'error'); }
         };
       };
@@ -785,29 +896,77 @@
   // ==================== PUBLIC PICKUP QUEUE TV (?display=queue) ====================
   async function renderPublicQueueScreen() {
     const root = document.getElementById('app-root');
+    const isEn = () => state.lang === 'en';
+    const bi = (ar, en) => (isEn() ? en : ar);
+    let tvDark = false;
+
     const load = async () => {
       try {
         const q = await api('/api/public/queue');
+        if (q.themeAccent) {
+          state.accent = q.themeAccent;
+          document.documentElement.setAttribute('data-accent', q.themeAccent);
+        }
+        document.documentElement.setAttribute('data-theme', tvDark ? 'dark' : 'light');
+        document.documentElement.lang = state.lang;
+        document.documentElement.dir = isEn() ? 'ltr' : 'rtl';
+        const bizName = isEn() ? (q.businessNameEn || q.businessNameAr || 'msoft Restaurants') : (q.businessNameAr || 'msoft Restaurants');
+        document.title = `📺 ${bizName} — ${bi('شاشة أرقام الطلبات', 'Order Queue Display')}`;
+        const clock = new Date().toLocaleTimeString(isEn() ? 'en-US' : 'ar-SA', { hour: '2-digit', minute: '2-digit' });
+
+        const renderTile = (o, kind) => {
+          const num = esc((o.orderNo || '').slice(-4));
+          const meta = o.carPlate ? `🚗 ${esc(o.carPlate)}` : (o.tableCode ? `🍽️ ${esc(o.tableCode)}` : '');
+          const isReady = kind === 'ready';
+          return `
+            <div style="min-width:118px;padding:16px 20px;border-radius:16px;text-align:center;background:${isReady ? 'var(--success-soft)' : 'var(--warning-soft)'};border:2px solid ${isReady ? 'var(--success)' : 'var(--warning)'}">
+              <div style="font-size:2.1rem;font-weight:900;color:${isReady ? 'var(--success)' : 'var(--warning)'};line-height:1.1">#${num}</div>
+              ${meta ? `<div style="font-size:0.82rem;font-weight:700;color:var(--text);margin-top:4px">${meta}</div>` : ''}
+            </div>`;
+        };
+
         root.innerHTML = `
-          <div style="min-height:100vh;padding:24px;background:#11100f;color:#fff">
-            <div style="text-align:center;margin-bottom:24px">
-              <h1 style="color:#059669;font-size:2.2rem">${esc(q.businessNameAr || 'msoft')} — ${esc(t('queueScreen'))}</h1>
-            </div>
-            <div class="grid-2">
-              <div class="card" style="background:#1c1917;border-color:#2f2b27">
-                <h2 style="color:#f59e0b;margin-bottom:14px">⏳ ${state.lang === 'en' ? 'Preparing' : 'قيد التحضير'}</h2>
-                <div style="display:flex;flex-wrap:wrap;gap:12px">
-                  ${q.preparing.length ? q.preparing.map(o => `<div class="badge badge-warning" style="font-size:1.3rem;padding:12px 18px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">—</div>'}
+          <div style="min-height:100vh;background:var(--bg);color:var(--text)">
+            <header class="public-header" style="padding:16px 24px">
+              <div style="display:flex;align-items:center;gap:14px">
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=1.8.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <div>
+                  <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
+                  <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
                 </div>
               </div>
-              <div class="card" style="background:#1c1917;border-color:#2f2b27">
-                <h2 style="color:#22c55e;margin-bottom:14px">✅ ${state.lang === 'en' ? 'Ready for Pickup' : 'جاهز للاستلام'}</h2>
-                <div style="display:flex;flex-wrap:wrap;gap:12px">
-                  ${q.ready.length ? q.ready.map(o => `<div class="badge badge-success" style="font-size:1.5rem;padding:14px 22px">${esc(o.orderNo.slice(-4))}</div>`).join('') : '<div style="color:#888">—</div>'}
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="font-size:1.25rem;font-weight:900;background:rgba(255,255,255,0.18);padding:6px 14px;border-radius:12px" dir="ltr">${esc(clock)}</span>
+                <button type="button" class="btn btn-sm" id="btn-tv-theme" style="background:rgba(255,255,255,0.18);color:#fff;border-color:rgba(255,255,255,0.3)">${tvDark ? '☀️' : '🌙'}</button>
+              </div>
+            </header>
+
+            <div style="max-width:1360px;margin:0 auto;padding:22px">
+              <div class="grid-2" style="gap:20px;align-items:stretch">
+                <div class="card" style="min-height:70vh;border-top:6px solid var(--warning);padding:22px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid var(--border)">
+                    <h2 style="color:var(--warning);font-size:1.55rem;font-weight:900">⏳ ${bi('قيد التحضير', 'Preparing')}</h2>
+                    <span class="badge badge-warning" style="font-size:1rem;padding:6px 14px">${q.preparing.length}</span>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;gap:14px">
+                    ${q.preparing.length ? q.preparing.map(o => renderTile(o, 'prep')).join('') : `<div style="color:var(--text-muted);font-size:1.05rem;padding:24px 0">${bi('لا توجد طلبات قيد التحضير حالياً', 'No orders preparing right now')}</div>`}
+                  </div>
+                </div>
+
+                <div class="card" style="min-height:70vh;border-top:6px solid var(--success);padding:22px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid var(--border)">
+                    <h2 style="color:var(--success);font-size:1.55rem;font-weight:900">✅ ${bi('جاهز للاستلام', 'Ready for Pickup')}</h2>
+                    <span class="badge badge-success" style="font-size:1rem;padding:6px 14px">${q.ready.length}</span>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;gap:14px">
+                    ${q.ready.length ? q.ready.map(o => renderTile(o, 'ready')).join('') : `<div style="color:var(--text-muted);font-size:1.05rem;padding:24px 0">${bi('لا توجد طلبات جاهزة حالياً', 'No orders ready right now')}</div>`}
+                  </div>
                 </div>
               </div>
             </div>
           </div>`;
+
+        document.getElementById('btn-tv-theme')?.addEventListener('click', () => { tvDark = !tvDark; load(); });
       } catch { }
     };
     await load();

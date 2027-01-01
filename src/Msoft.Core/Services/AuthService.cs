@@ -47,7 +47,7 @@ public static class AuthService
             {
                 "pos", "car_orders", "tables", "kds", "orders", "shifts",
                 "dashboard", "reports", "menu", "inventory", "purchases",
-                "expenses", "customers", "accounting", "branches", "employees", "settings"
+                "expenses", "customers", "accounting", "branches", "employees", "drivercash", "settings"
             },
             PermissionsSummaryAr: "صلاحية كاملة على جميع شاشات النظام والإعدادات والموظفين والمحاسبة",
             PermissionsSummaryEn: "Full access to all POS, ERP, Employees, Accounting & Settings"
@@ -58,7 +58,7 @@ public static class AuthService
             NameEn: "Sales / Cashier",
             Role: "cashier",
             DefaultView: "pos",
-            AllowedViews: new[] { "pos", "car_orders", "tables", "orders", "shifts", "customers", "menu" },
+            AllowedViews: new[] { "pos", "car_orders", "tables", "orders", "drivercash", "shifts", "customers", "menu" },
             PermissionsSummaryAr: "نقطة البيع، طلبات السيارة، الطاولات، سجل الفواتير، الورديات، والعملاء",
             PermissionsSummaryEn: "POS, Car Orders, Tables, Orders, Shifts, Customers & Menu"
         ),
@@ -91,7 +91,7 @@ public static class AuthService
             AllowedViews: new[]
             {
                 "dashboard", "reports", "accounting", "purchases", "expenses",
-                "inventory", "shifts", "orders", "customers", "employees"
+                "inventory", "shifts", "orders", "drivercash", "customers", "employees"
             },
             PermissionsSummaryAr: "التقارير والجرد، المحاسبة والقيود، المشتريات والمصروفات، الرواتب والحضور",
             PermissionsSummaryEn: "Reports & Stocktake, Double-Entry Accounting, Purchases, Expenses & Payroll"
@@ -101,10 +101,10 @@ public static class AuthService
             NameAr: "سائق توصيل",
             NameEn: "Delivery Driver",
             Role: "driver",
-            DefaultView: "orders",
-            AllowedViews: new[] { "orders" },
-            PermissionsSummaryAr: "يظهر تلقائياً في قائمة السائقين عند البيع بالتوصيل + متابعة طلبات التوصيل",
-            PermissionsSummaryEn: "Appears in POS Delivery Driver list + views assigned delivery orders"
+            DefaultView: "driver",
+            AllowedViews: new[] { "driver" },
+            PermissionsSummaryAr: "يرى فقط الفواتير المسندة إليه أو التي أنشأها + حساب التحصيل (معه / سلّمه للكاشير) + تحديث حالة التوصيل",
+            PermissionsSummaryEn: "Sees only orders assigned to / created by him + COD cash account (with driver / handed over) + delivery status"
         )
     };
 

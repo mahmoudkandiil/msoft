@@ -1,4 +1,4 @@
-// msoft (.NET 10) Mobile-Style First-Run Onboarding Setup Wizard ("مرحباً بكم في msoft")
+// msoft (.NET 10) Mobile-Style First-Run Onboarding Setup Wizard ("مرحباً بكم في msoft Restaurants")
 (function () {
   const wiz = {
     step: 1, // 1: Welcome, 2: Activity + Shop Info & Logo, 3: Country & Tax, 4: Sub-Printers (Skip), 5: Admin Account
@@ -88,8 +88,8 @@
     if (wiz.step === 1) {
       stepHtml = `
         <div style="text-align:center;padding:12px 6px">
-          <img src="assets/logo.png?v=1.7.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
-          <h1 style="font-size:2rem;font-weight:900;color:var(--primary);margin-top:8px">${bi('مرحباً بكم في msoft', 'Welcome to msoft')}</h1>
+          <img src="assets/logo.png?v=1.8.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
+          <h1 style="font-size:2rem;font-weight:900;color:var(--primary);margin-top:8px">${bi('مرحباً بكم في msoft Restaurants', 'Welcome to msoft Restaurants')}</h1>
           <p style="color:var(--text-muted);font-size:1rem;max-width:460px;margin:10px auto 22px">
             ${bi('لنقم بإعداد نظامك لأول مرة في خطوات بسيطة كالهاتف الذكي — يبدأ النظام ببيانات نظيفة 100% جاهزة لنشاطك الفعلي.', 'Let us set up your system in a few quick steps — starts 100% clean with zero demo data, ready for your real business.')}
           </p>
@@ -282,7 +282,7 @@
         <div class="wiz-nav">
           <button type="button" class="btn" id="wiz-back">${bi('→ السابق', '← Back')}</button>
           <button type="button" class="btn btn-success btn-lg" id="wiz-finish" ${wiz.submitting ? 'disabled' : ''}>
-            🚀 ${bi('إنهاء الإعداد وبدء العمل في msoft', 'Finish Setup & Launch msoft')}
+            🚀 ${bi('إنهاء الإعداد وبدء العمل في msoft Restaurants', 'Finish Setup & Launch msoft Restaurants')}
           </button>
         </div>`;
     }
@@ -292,7 +292,7 @@
         <div class="wizard-card">
           <div class="wiz-header">
             <div style="display:flex;align-items:center;gap:8px">
-              <strong style="color:var(--primary);font-size:1.1rem">msoft</strong>
+              <strong style="color:var(--primary);font-size:1.1rem">msoft Restaurants</strong>
               <span class="badge">${bi('إعداد أول مرة', 'First-Time Setup')}</span>
             </div>
             <button type="button" class="btn btn-sm" id="wiz-toggle-lang">${isEn ? 'عربي' : 'EN'}</button>
@@ -463,7 +463,7 @@
           localStorage.setItem('msoft_token', res.token);
           await refreshCoreData();
           state.view = 'menu'; // Start directly on Menu so owner can immediately add their first items!
-          toast(bi(`أهلاً بك ${res.user.nameAr}! نظام msoft جاهز الآن لعملك`, `Welcome ${res.user.nameEn}! msoft is ready!`), 'success');
+          toast(bi(`أهلاً بك ${res.user.nameAr}! نظام msoft Restaurants جاهز الآن لعملك`, `Welcome ${res.user.nameEn}! msoft Restaurants is ready!`), 'success');
           render();
         } catch (err) {
           toast(err.message, 'error');

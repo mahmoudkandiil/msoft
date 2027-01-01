@@ -452,8 +452,8 @@ public sealed class SqlServerSyncProvider
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, OrderSource, Status, KitchenStatus, BranchId, ShiftId, CustomerId, CustomerType, CustomerName, CustomerPhone, CustomerAddress, DriverId, DriverName, DriverPhone, BuyerCrNumber, CountryCode, InvoiceTemplateStyle, CarPlate, CarModelColor, CarLane, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, CreditSettledAmount, CreditSettledAt, CreditSettlementMethod, DeliveryPaid, ZatcaPhase1QrTlv, PrintedCashier, PrintedKitchen, PaidAt)
-                VALUES (@Id, @No, @Type, @Src, @St, @Kst, @Br, @Sh, @Cid, @Ctype, @Cnm, @Cph, @Caddr, @Did, @Dnm, @Dph, @Bcr, @Cc, @Style, @Plate, @Car, @Lane, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @Cset, @CsetAt, @CsetM, @DelP, @Qr, @PrC, @PrK, @PaidAt)
+                INSERT INTO dbo.Orders (Id, OrderNo, OrderType, OrderSource, Status, KitchenStatus, BranchId, ShiftId, CustomerId, CustomerType, CustomerName, CustomerPhone, CustomerAddress, DriverId, DriverName, DriverPhone, BuyerCrNumber, DeliveryStatus, DeliveredAt, DriverCodAmount, DriverCashStatus, DriverHandoverNo, DriverHandoverAt, DriverHandoverByName, CountryCode, InvoiceTemplateStyle, CarPlate, CarModelColor, CarLane, Subtotal, DiscountAmount, DeliveryFee, TaxEnabled, TaxInclusive, TaxRate, TaxAmount, TotalAmount, CogsAmount, PaymentMethod, CashPaid, CardPaid, WalletPaid, CreditPaid, CreditSettledAmount, CreditSettledAt, CreditSettlementMethod, DeliveryPaid, ZatcaPhase1QrTlv, PrintedCashier, PrintedKitchen, PaidAt)
+                VALUES (@Id, @No, @Type, @Src, @St, @Kst, @Br, @Sh, @Cid, @Ctype, @Cnm, @Cph, @Caddr, @Did, @Dnm, @Dph, @Bcr, @Dst, @DlvAt, @Cod, @Dcs, @Dhn, @DhAt, @DhBy, @Cc, @Style, @Plate, @Car, @Lane, @Sub, @Disc, @Del, @TaxEn, @TaxInc, @Rate, @Tax, @Tot, @Cogs, @Pm, @Cash, @Card, @Wal, @Cred, @Cset, @CsetAt, @CsetM, @DelP, @Qr, @PrC, @PrK, @PaidAt)
                 """;
             cmd.Parameters.AddWithValue("@Id", o.Id);
             cmd.Parameters.AddWithValue("@No", o.OrderNo);
@@ -472,6 +472,13 @@ public sealed class SqlServerSyncProvider
             cmd.Parameters.AddWithValue("@Dnm", o.DriverName);
             cmd.Parameters.AddWithValue("@Dph", o.DriverPhone);
             cmd.Parameters.AddWithValue("@Bcr", o.BuyerCrNumber);
+            cmd.Parameters.AddWithValue("@Dst", o.DeliveryStatus);
+            cmd.Parameters.AddWithValue("@DlvAt", (object?)o.DeliveredAt ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Cod", o.DriverCodAmount);
+            cmd.Parameters.AddWithValue("@Dcs", o.DriverCashStatus);
+            cmd.Parameters.AddWithValue("@Dhn", o.DriverHandoverNo);
+            cmd.Parameters.AddWithValue("@DhAt", (object?)o.DriverHandoverAt ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@DhBy", o.DriverHandoverByName);
             cmd.Parameters.AddWithValue("@Cc", o.CountryCode);
             cmd.Parameters.AddWithValue("@Style", o.InvoiceTemplateStyle);
             cmd.Parameters.AddWithValue("@Plate", o.CarPlate);

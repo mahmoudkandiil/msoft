@@ -453,3 +453,11 @@ IF COL_LENGTH('dbo.Orders', 'DriverId') IS NULL ALTER TABLE dbo.Orders ADD Drive
 IF COL_LENGTH('dbo.Orders', 'DriverName') IS NULL ALTER TABLE dbo.Orders ADD DriverName NVARCHAR(150) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'DriverPhone') IS NULL ALTER TABLE dbo.Orders ADD DriverPhone NVARCHAR(40) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'BuyerCrNumber') IS NULL ALTER TABLE dbo.Orders ADD BuyerCrNumber NVARCHAR(60) NOT NULL DEFAULT '';
+-- v1.8.0: Delivery tracking & Driver Cash-On-Delivery custody / handover
+IF COL_LENGTH('dbo.Orders', 'DeliveryStatus') IS NULL ALTER TABLE dbo.Orders ADD DeliveryStatus NVARCHAR(30) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'DeliveredAt') IS NULL ALTER TABLE dbo.Orders ADD DeliveredAt NVARCHAR(40) NULL;
+IF COL_LENGTH('dbo.Orders', 'DriverCodAmount') IS NULL ALTER TABLE dbo.Orders ADD DriverCodAmount DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Orders', 'DriverCashStatus') IS NULL ALTER TABLE dbo.Orders ADD DriverCashStatus NVARCHAR(30) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'DriverHandoverNo') IS NULL ALTER TABLE dbo.Orders ADD DriverHandoverNo NVARCHAR(40) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'DriverHandoverAt') IS NULL ALTER TABLE dbo.Orders ADD DriverHandoverAt NVARCHAR(40) NULL;
+IF COL_LENGTH('dbo.Orders', 'DriverHandoverByName') IS NULL ALTER TABLE dbo.Orders ADD DriverHandoverByName NVARCHAR(120) NOT NULL DEFAULT '';
