@@ -42,7 +42,7 @@ public static class AuthService
             NameAr: "الإدارة",
             NameEn: "Management",
             Role: "admin",
-            DefaultView: "pos",
+            DefaultView: "dashboard",
             AllowedViews: new[]
             {
                 "pos", "car_orders", "tables", "kds", "orders", "shifts",
@@ -57,8 +57,8 @@ public static class AuthService
             NameAr: "المبيعات / الكاشير",
             NameEn: "Sales / Cashier",
             Role: "cashier",
-            DefaultView: "pos",
-            AllowedViews: new[] { "pos", "car_orders", "tables", "orders", "drivercash", "shifts", "customers", "menu" },
+            DefaultView: "dashboard",
+            AllowedViews: new[] { "dashboard", "pos", "car_orders", "tables", "orders", "drivercash", "shifts", "customers", "menu" },
             PermissionsSummaryAr: "نقطة البيع، طلبات السيارة، الطاولات، سجل الفواتير، الورديات، والعملاء",
             PermissionsSummaryEn: "POS, Car Orders, Tables, Orders, Shifts, Customers & Menu"
         ),
@@ -87,7 +87,7 @@ public static class AuthService
             NameAr: "الحسابات والمالية",
             NameEn: "Accounting & Finance",
             Role: "accountant",
-            DefaultView: "reports",
+            DefaultView: "dashboard",
             AllowedViews: new[]
             {
                 "dashboard", "reports", "accounting", "purchases", "expenses",

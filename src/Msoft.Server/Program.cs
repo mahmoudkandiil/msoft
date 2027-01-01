@@ -286,7 +286,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "1.8.0",
+        version = "1.9.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -708,7 +708,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v1.8.0) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v1.9.0) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -1976,6 +1976,277 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v1.9.0) ====================
+app.MapGet("/api/dashboard/analytics", () =>
+{
+    var data = store.Read(s =>
+    {
+        var now = DateTime.Now;
+        var todayDate = now.Date;
+        var yesterdayDate = todayDate.AddDays(-1);
+        var monthStart = new DateTime(now.Year, now.Month, 1);
+        var prevMonthStart = monthStart.AddMonths(-1);
+        var yearStart = new DateTime(now.Year, 1, 1);
+        var prevYearStart = new DateTime(now.Year - 1, 1, 1);
+
+        static DateTime ParseLocal(string? iso)
+        {
+            if (DateTime.TryParse(iso, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
+                return dt.Kind == DateTimeKind.Utc ? dt.ToLocalTime() : dt;
+            return DateTime.Now;
+        }
+
+        static decimal CalcGrowthPct(decimal current, decimal previous)
+        {
+            if (previous <= 0m) return current > 0m ? 100m : 0m;
+            return AccountingService.Round2(((current - previous) / previous) * 100m);
+        }
+
+        var paid = s.Orders
+            .Where(o => o.Status == "paid")
+            .Select(o => (Order: o, Dt: ParseLocal(string.IsNullOrWhiteSpace(o.PaidAt) ? o.CreatedAt : o.PaidAt)))
+            .ToList();
+
+        var openOrders = s.Orders.Where(o => o.Status == "open").ToList();
+        var openShift = s.Shifts.LastOrDefault(sh => sh.Status == "open");
+        var shiftPaid = openShift is not null
+            ? paid.Where(x => x.Order.ShiftId == openShift.Id).ToList()
+            : new List<(Order Order, DateTime Dt)>();
+
+        var todayList = paid.Where(x => x.Dt.Date == todayDate).ToList();
+        var yesterdayList = paid.Where(x => x.Dt.Date == yesterdayDate).ToList();
+        var monthList = paid.Where(x => x.Dt >= monthStart && x.Dt < monthStart.AddMonths(1)).ToList();
+        var prevMonthList = paid.Where(x => x.Dt >= prevMonthStart && x.Dt < monthStart).ToList();
+        var yearList = paid.Where(x => x.Dt.Year == now.Year).ToList();
+        var prevYearList = paid.Where(x => x.Dt.Year == now.Year - 1).ToList();
+
+        var todaySales = AccountingService.Round2(todayList.Sum(x => x.Order.TotalAmount));
+        var yesterdaySales = AccountingService.Round2(yesterdayList.Sum(x => x.Order.TotalAmount));
+        var monthSales = AccountingService.Round2(monthList.Sum(x => x.Order.TotalAmount));
+        var prevMonthSales = AccountingService.Round2(prevMonthList.Sum(x => x.Order.TotalAmount));
+        var yearSales = AccountingService.Round2(yearList.Sum(x => x.Order.TotalAmount));
+        var prevYearSales = AccountingService.Round2(prevYearList.Sum(x => x.Order.TotalAmount));
+        var allTimeSales = AccountingService.Round2(paid.Sum(x => x.Order.TotalAmount));
+        var currentShiftSales = openShift is not null
+            ? AccountingService.Round2(shiftPaid.Sum(x => x.Order.TotalAmount))
+            : todaySales;
+        var currentShiftOrders = openShift is not null ? shiftPaid.Count : todayList.Count;
+
+        // 1) Daily hourly series (00..23)
+        var dailySeries = Enumerable.Range(0, 24).Select(h =>
+        {
+            var bucket = todayList.Where(x => x.Dt.Hour == h).ToList();
+            return new
+            {
+                key = h,
+                label = $"{h:D2}:00",
+                sales = AccountingService.Round2(bucket.Sum(x => x.Order.TotalAmount)),
+                orders = bucket.Count
+            };
+        }).ToList();
+
+        // 2) Monthly day-by-day series (1..DaysInMonth)
+        var daysInMonth = DateTime.DaysInMonth(now.Year, now.Month);
+        var monthlySeries = Enumerable.Range(1, daysInMonth).Select(d =>
+        {
+            var dt = new DateTime(now.Year, now.Month, d);
+            var bucket = monthList.Where(x => x.Dt.Date == dt).ToList();
+            return new
+            {
+                key = d,
+                label = $"{d:D2}/{now.Month:D2}",
+                date = dt.ToString("yyyy-MM-dd"),
+                sales = AccountingService.Round2(bucket.Sum(x => x.Order.TotalAmount)),
+                orders = bucket.Count
+            };
+        }).ToList();
+
+        // 3) Yearly month-by-month series (1..12)
+        string[] monthsAr = { "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر" };
+        string[] monthsEn = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+        var yearlySeries = Enumerable.Range(1, 12).Select(m =>
+        {
+            var bucket = yearList.Where(x => x.Dt.Month == m).ToList();
+            return new
+            {
+                key = m,
+                label = monthsAr[m - 1],
+                labelAr = monthsAr[m - 1],
+                labelEn = monthsEn[m - 1],
+                sales = AccountingService.Round2(bucket.Sum(x => x.Order.TotalAmount)),
+                orders = bucket.Count
+            };
+        }).ToList();
+
+        var menuById = s.MenuItems.ToDictionary(m => m.Id);
+        var catById = s.Categories.ToDictionary(c => c.Id);
+
+        object BuildTopItems(List<(Order Order, DateTime Dt)> src)
+        {
+            var totalRev = src.SelectMany(x => x.Order.Items).Sum(i => i.LineTotal);
+            return src.SelectMany(x => x.Order.Items)
+                .GroupBy(i => i.MenuItemId)
+                .Select(g =>
+                {
+                    var first = g.First();
+                    menuById.TryGetValue(g.Key, out var mi);
+                    var rev = AccountingService.Round2(g.Sum(i => i.LineTotal));
+                    return new
+                    {
+                        menuItemId = g.Key,
+                        nameAr = mi?.NameAr ?? first.ItemNameAr,
+                        nameEn = mi?.NameEn ?? first.ItemNameEn,
+                        imageDataUrl = mi?.ImageDataUrl ?? "",
+                        qty = g.Sum(i => i.Quantity),
+                        revenue = rev,
+                        sharePct = totalRev > 0m ? AccountingService.Round2((rev / totalRev) * 100m) : 0m
+                    };
+                })
+                .OrderByDescending(x => x.revenue)
+                .Take(8)
+                .ToList();
+        }
+
+        object BuildTopCategories(List<(Order Order, DateTime Dt)> src)
+        {
+            var totalRev = src.SelectMany(x => x.Order.Items).Sum(i => i.LineTotal);
+            return src.SelectMany(x => x.Order.Items)
+                .GroupBy(i => menuById.TryGetValue(i.MenuItemId, out var mi) ? mi.CategoryId : 0)
+                .Select(g =>
+                {
+                    catById.TryGetValue(g.Key, out var cat);
+                    var rev = AccountingService.Round2(g.Sum(i => i.LineTotal));
+                    return new
+                    {
+                        categoryId = g.Key,
+                        nameAr = cat?.NameAr ?? "أصناف عامة",
+                        nameEn = cat?.NameEn ?? "General",
+                        color = string.IsNullOrWhiteSpace(cat?.Color) ? "#059669" : cat!.Color,
+                        qty = g.Sum(i => i.Quantity),
+                        revenue = rev,
+                        sharePct = totalRev > 0m ? AccountingService.Round2((rev / totalRev) * 100m) : 0m
+                    };
+                })
+                .OrderByDescending(x => x.revenue)
+                .Take(6)
+                .ToList();
+        }
+
+        object BuildBreakdown(List<(Order Order, DateTime Dt)> src)
+        {
+            var tot = src.Sum(x => x.Order.TotalAmount);
+            var byType = src.GroupBy(x => string.IsNullOrWhiteSpace(x.Order.OrderType) ? "takeaway" : x.Order.OrderType)
+                .Select(g =>
+                {
+                    var sales = AccountingService.Round2(g.Sum(x => x.Order.TotalAmount));
+                    return new { type = g.Key, count = g.Count(), sales, sharePct = tot > 0m ? AccountingService.Round2((sales / tot) * 100m) : 0m };
+                })
+                .OrderByDescending(x => x.sales)
+                .ToList();
+
+            var byPay = src.GroupBy(x => string.IsNullOrWhiteSpace(x.Order.PaymentMethod) ? "cash" : x.Order.PaymentMethod)
+                .Select(g =>
+                {
+                    var sales = AccountingService.Round2(g.Sum(x => x.Order.TotalAmount));
+                    return new { method = g.Key, count = g.Count(), sales, sharePct = tot > 0m ? AccountingService.Round2((sales / tot) * 100m) : 0m };
+                })
+                .OrderByDescending(x => x.sales)
+                .ToList();
+
+            return new { byOrderType = byType, byPaymentMethod = byPay };
+        }
+
+        var inc = AccountingService.GetIncomeStatement(s);
+        var tb = AccountingService.GetTrialBalance(s);
+        var bs = AccountingService.GetBalanceSheet(s);
+        var driverCashPending = AccountingService.Round2(
+            s.Orders.Where(o => o.Status == "paid" && o.DriverCashStatus == "with_driver").Sum(o => o.DriverCodAmount));
+
+        var recentOrders = paid
+            .OrderByDescending(x => x.Order.Id)
+            .Take(8)
+            .Select(x => new
+            {
+                id = x.Order.Id,
+                orderNo = x.Order.OrderNo,
+                orderType = x.Order.OrderType,
+                paymentMethod = x.Order.PaymentMethod,
+                customerName = x.Order.CustomerName,
+                driverName = x.Order.DriverName,
+                totalAmount = x.Order.TotalAmount,
+                itemsCount = x.Order.Items.Sum(i => i.Quantity),
+                time = x.Dt.ToString("HH:mm"),
+                date = x.Dt.ToString("yyyy-MM-dd")
+            })
+            .ToList();
+
+        return new
+        {
+            generatedAt = now.ToString("yyyy-MM-dd HH:mm:ss"),
+            summary = new
+            {
+                currentShiftSales,
+                currentShiftOrders,
+                shiftOpen = openShift is not null,
+                shiftNo = openShift?.ShiftNo ?? "",
+                todaySales,
+                todayOrders = todayList.Count,
+                yesterdaySales,
+                dailyGrowthPct = CalcGrowthPct(todaySales, yesterdaySales),
+                monthSales,
+                monthOrders = monthList.Count,
+                prevMonthSales,
+                monthlyGrowthPct = CalcGrowthPct(monthSales, prevMonthSales),
+                yearSales,
+                yearOrders = yearList.Count,
+                prevYearSales,
+                yearlyGrowthPct = CalcGrowthPct(yearSales, prevYearSales),
+                allTimeSales,
+                allTimeOrders = paid.Count,
+                avgTicket = paid.Count > 0 ? AccountingService.Round2(allTimeSales / paid.Count) : 0m,
+                todayAvgTicket = todayList.Count > 0 ? AccountingService.Round2(todaySales / todayList.Count) : 0m,
+                grossProfit = inc.GrossProfit,
+                netProfit = inc.NetIncome,
+                openOrdersCount = openOrders.Count,
+                openOrdersTotal = AccountingService.Round2(openOrders.Sum(o => o.TotalAmount)),
+                driverCashPending,
+                lowStockCount = s.Inventory.Count(i => i.Quantity <= i.ReorderLevel),
+                menuItemsCount = s.MenuItems.Count,
+                trialBalanceBalanced = tb.IsBalanced && bs.IsBalanced
+            },
+            series = new
+            {
+                daily = dailySeries,
+                monthly = monthlySeries,
+                yearly = yearlySeries
+            },
+            topItems = new
+            {
+                daily = BuildTopItems(todayList),
+                monthly = BuildTopItems(monthList),
+                yearly = BuildTopItems(yearList),
+                all = BuildTopItems(paid)
+            },
+            topCategories = new
+            {
+                daily = BuildTopCategories(todayList),
+                monthly = BuildTopCategories(monthList),
+                yearly = BuildTopCategories(yearList),
+                all = BuildTopCategories(paid)
+            },
+            breakdown = new
+            {
+                daily = BuildBreakdown(todayList),
+                monthly = BuildBreakdown(monthList),
+                yearly = BuildBreakdown(yearList),
+                all = BuildBreakdown(paid)
+            },
+            recentOrders
+        };
+    });
+    return Results.Ok(data);
+});
+
 app.MapGet("/api/reports/profits", () =>
 {
     var summary = store.Read(s =>
@@ -2824,7 +3095,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.8.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.9.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 

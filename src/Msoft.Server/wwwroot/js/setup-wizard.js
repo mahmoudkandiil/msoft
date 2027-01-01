@@ -88,7 +88,7 @@
     if (wiz.step === 1) {
       stepHtml = `
         <div style="text-align:center;padding:12px 6px">
-          <img src="assets/logo.png?v=1.8.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
+          <img src="assets/logo.png?v=1.9.0" class="login-logo" style="width:92px;height:92px;border-radius:24px" alt="msoft" onerror="this.style.display='none'" />
           <h1 style="font-size:2rem;font-weight:900;color:var(--primary);margin-top:8px">${bi('مرحباً بكم في msoft Restaurants', 'Welcome to msoft Restaurants')}</h1>
           <p style="color:var(--text-muted);font-size:1rem;max-width:460px;margin:10px auto 22px">
             ${bi('لنقم بإعداد نظامك لأول مرة في خطوات بسيطة كالهاتف الذكي — يبدأ النظام ببيانات نظيفة 100% جاهزة لنشاطك الفعلي.', 'Let us set up your system in a few quick steps — starts 100% clean with zero demo data, ready for your real business.')}
@@ -462,7 +462,7 @@
           state.user = res.user;
           localStorage.setItem('msoft_token', res.token);
           await refreshCoreData();
-          state.view = 'menu'; // Start directly on Menu so owner can immediately add their first items!
+          state.view = 'dashboard'; // Start directly on the Live Sales Dashboard!
           toast(bi(`أهلاً بك ${res.user.nameAr}! نظام msoft Restaurants جاهز الآن لعملك`, `Welcome ${res.user.nameEn}! msoft Restaurants is ready!`), 'success');
           render();
         } catch (err) {
