@@ -18,24 +18,7 @@ var port = int.TryParse(Environment.GetEnvironmentVariable("MSOFT_PORT"), out va
 var dataDir = Environment.GetEnvironmentVariable("MSOFT_DATA_DIR")
     ?? Path.Combine(AppContext.BaseDirectory, "data");
 
-static void OpenDesktopAppWindow(int listenPort)
-{
-    var url = $"http://127.0.0.1:{listenPort}";
-    foreach (var (exe, arguments) in new[]
-    {
-        ("msedge", $"--app={url} --start-maximized"),
-        ("chrome", $"--app={url} --start-maximized"),
-    })
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = true });
-            return;
-        }
-        catch { }
-    }
-    try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
-}
+static void OpenDesktopAppWindow(int listenPort) => DesktopWindowLauncher.OpenOrFocusMaximized(listenPort);
 
 Mutex? singleInstanceMutex = null;
 var isInteractiveDesktop = OperatingSystem.IsWindows() && !args.Contains("--no-browser", StringComparer.OrdinalIgnoreCase);
@@ -286,7 +269,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "1.9.0",
+        version = "1.9.1",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -708,7 +691,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v1.9.0) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v1.9.1) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -1976,7 +1959,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v1.9.0) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v1.9.1) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -3095,7 +3078,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.9.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.9.1 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
