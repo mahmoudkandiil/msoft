@@ -1,4 +1,4 @@
-// msoft Restaurants v2.1.0 — WhatsApp Share, Coupons & Combos, Loyalty Points, Customer Dual Display & Smart Alerts
+// msoft Restaurants v2.2.0 — WhatsApp Share, Coupons & Combos, Loyalty Points, Customer Dual Display & Smart Alerts
 (function () {
   const { state, pick, api, toast, esc, fmt, openModal, closeModal, confirmDialog, refreshCoreData, render } = window.MsoftApp;
   const isEn = () => state.lang === 'en';
@@ -382,7 +382,7 @@
         const header = `
           <header class="public-header" style="padding:14px 24px">
             <div style="display:flex;align-items:center;gap:14px">
-              <img src="${st.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+              <img src="${st.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
               <div>
                 <div style="font-size:1.5rem;font-weight:900">${esc(biz)}</div>
                 <div style="font-size:0.84rem;opacity:0.92;font-weight:700">🖥️ ${bi('أهلاً بكم — شاشة عرض طلب العميل', 'Welcome — Live Customer Order Display')}</div>

@@ -136,6 +136,12 @@ public sealed class AppSettings
     public int LoyaltyMinRedeemPoints { get; set; } = 10;     // Minimum points required to redeem
     public int KitchenAlertMinutes { get; set; } = 15;        // Alert if KDS order waits > N minutes
     public decimal DriverCashAlertLimit { get; set; } = 500m; // Alert if driver holds > N cash
+
+    // Built-in Remote Internet Access via Cloudflare Tunnel (v2.2.0)
+    public string CloudflareTunnelMode { get; set; } = "quick"; // quick | token
+    public string CloudflareTunnelToken { get; set; } = "";
+    public string CloudflareCustomUrl { get; set; } = "";
+    public bool CloudflareAutoStart { get; set; } = false;
 }
 
 /// <summary>Employee attendance (check-in / check-out) log entry (Schema v4).</summary>

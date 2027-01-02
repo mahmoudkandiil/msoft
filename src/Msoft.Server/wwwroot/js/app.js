@@ -35,6 +35,8 @@
     carNotifications: [],
     posCouponCode: '',
     posCouponDiscount: 0,
+    remoteTunnel: null,
+    requestedSettingsTab: null,
   };
 
   function t(key) {
@@ -228,7 +230,7 @@
 
   async function refreshCoreData() {
     const canSeeCars = state.user && state.user.department !== 'driver' && state.user.department !== 'kitchen';
-    const [settings, network, countries, menu, tables, printers, customers, shiftRes, drivers, departments, combos, alertsRes, carList] = await Promise.all([
+    const [settings, network, countries, menu, tables, printers, customers, shiftRes, drivers, departments, combos, alertsRes, carList, remoteTunnel] = await Promise.all([
       api('/api/settings'),
       api('/api/network-info'),
       api('/api/countries'),
@@ -242,6 +244,7 @@
       api('/api/combos').catch(() => []),
       api('/api/alerts').catch(() => ({ count: 0, alerts: [] })),
       canSeeCars ? api('/api/car-orders').catch(() => []) : Promise.resolve([]),
+      api('/api/remote-tunnel/status').catch(() => null),
     ]);
     state.settings = settings;
     if (settings && settings.themeAccent) {
@@ -250,6 +253,7 @@
       document.documentElement.setAttribute('data-accent', state.accent);
     }
     state.network = network;
+    state.remoteTunnel = remoteTunnel;
     state.countries = countries;
     state.categories = menu.categories || [];
     state.items = menu.items || [];
@@ -707,7 +711,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
           <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -855,6 +859,142 @@
     document.getElementById('btn-qa-out').onclick = () => doAction('/api/attendance/check-out');
   }
 
+  function updateTopbarRemotePill() {
+    const btn = document.getElementById('btn-topbar-remote');
+    if (!btn) return;
+    const isEn = state.lang === 'en';
+    const st = state.remoteTunnel?.status || 'stopped';
+    btn.classList.remove('btn-success', 'btn-warning', 'btn-danger');
+    if (st === 'connected') {
+      btn.classList.add('btn-success');
+      btn.innerHTML = isEn ? '🌍 Online' : '🌍 متصل عن بُعد';
+    } else if (st === 'starting' || st === 'downloading') {
+      btn.classList.add('btn-warning');
+      btn.innerHTML = isEn ? '⏳ Connecting...' : '⏳ جاري الربط...';
+    } else {
+      btn.innerHTML = isEn ? '🌍 Remote' : '🌍 عن بُعد';
+    }
+  }
+
+  function openQuickRemoteModal() {
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    const isAdmin = state.user?.role === 'admin' || state.user?.department === 'management';
+    let modalPoll = null;
+
+    openModal(`🌍 ${bi('التشغيل عن بُعد عبر الإنترنت (Cloudflare Tunnel)', 'Remote Internet Access (Cloudflare Tunnel)')}`, `<div id="qrm-body" style="min-height:120px">${bi('جاري تحميل حالة الاتصال...', 'Loading remote status...')}</div>`);
+
+    const drawModal = (st) => {
+      const box = document.getElementById('qrm-body');
+      if (!box) {
+        if (modalPoll) { clearTimeout(modalPoll); modalPoll = null; }
+        return;
+      }
+      state.remoteTunnel = st;
+      updateTopbarRemotePill();
+      const status = st?.status || 'stopped';
+      const isRunning = status === 'connected' || status === 'starting' || status === 'downloading';
+      const pubUrl = st?.publicUrl || '';
+      const qrSvg = pubUrl && window.MsoftQr ? window.MsoftQr.toSvg(pubUrl, 132) : '';
+
+      const badgeMap = {
+        connected: ['badge-success', bi('🟢 متصل عبر الإنترنت الآن', '🟢 Connected Online')],
+        downloading: ['badge-warning', bi('⬇️ جاري تنزيل محرك Cloudflare...', '⬇️ Downloading cloudflared...')],
+        starting: ['badge-warning', bi('⏳ جاري إنشاء الرابط المشفّر...', '⏳ Creating secure HTTPS URL...')],
+        error: ['badge-danger', bi('❌ تعذر الاتصال', '❌ Connection Error')],
+        stopped: ['', bi('⚪ متوقف حالياً', '⚪ Stopped')]
+      };
+      const [bCls, bTxt] = badgeMap[status] || badgeMap.stopped;
+
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <span class="badge ${bCls}" style="font-size:0.86rem;padding:5px 10px">${bTxt}</span>
+          <span style="font-size:0.78rem;color:var(--text-muted)">${st?.mode === 'token' ? bi('🔒 دومين ثابت (Token)', '🔒 Named Domain (Token)') : bi('⚡ رابط مجاني فوري (Quick)', '⚡ Free Instant Quick Tunnel')}</span>
+        </div>
+
+        ${status === 'connected' && pubUrl ? `
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;border-radius:12px;background:var(--primary-soft);border:2px solid var(--success);margin-bottom:12px">
+            ${qrSvg ? `<div style="padding:5px;background:#fff;border-radius:10px;border:1px solid var(--border)">${qrSvg}</div>` : ''}
+            <div style="flex:1;min-width:200px;display:grid;gap:7px">
+              <a href="${esc(pubUrl)}" target="_blank" dir="ltr" style="font-weight:900;font-size:0.94rem;color:var(--primary);word-break:break-all;text-decoration:underline">${esc(pubUrl)}</a>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary btn-sm" data-qrm-copy="${esc(pubUrl)}">📋 ${bi('نسخ الرابط', 'Copy URL')}</button>
+                <button type="button" class="btn btn-sm" data-qrm-copy="${esc(st.remoteCarOrdersUrl || (pubUrl + '/?car=1'))}">🚗 ${bi('طلبات السيارة', 'Car URL')}</button>
+                <button type="button" class="btn btn-sm" data-qrm-copy="${esc(st.remoteQrMenuUrl || (pubUrl + '/?qr=T1'))}">📱 ${bi('المنيو QR', 'QR URL')}</button>
+              </div>
+            </div>
+          </div>` : status === 'connected' ? `
+          <div class="badge badge-success" style="display:block;padding:10px;margin-bottom:12px">✅ ${bi('متصل بالدومين الثابت عبر Cloudflare Zero Trust.', 'Connected via Cloudflare Zero Trust Named Tunnel.')}</div>` : `
+          <p style="font-size:0.86rem;color:var(--text-muted);line-height:1.6;margin-bottom:12px">
+            ${bi('بضغطة واحدة يعمل برنامج msoft عبر الإنترنت برابط HTTPS آمن لتتمكن أنت وموظفوك من المتابعة والبيع من أي جوال أو كمبيوتر خارج المحل بدون إعداد راوتر.', 'One click publishes msoft over encrypted HTTPS so you and your staff can work from any phone or PC anywhere with zero router setup.')}
+          </p>`}
+
+        ${st?.lastError ? `<div style="padding:8px 10px;border-radius:8px;background:var(--danger-soft,#fef2f2);border:1px solid var(--danger);color:var(--danger);font-size:0.8rem;margin-bottom:10px">⚠️ ${esc(st.lastError)}</div>` : ''}
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${isAdmin ? (!isRunning
+              ? `<button type="button" class="btn btn-success" id="qrm-start">🌍 ${bi('تشغيل الآن', 'Start Now')}</button>`
+              : `<button type="button" class="btn btn-danger" id="qrm-stop">⏹️ ${bi('إيقاف', 'Stop')}</button>`)
+              : `<span class="badge badge-warning">${bi('التشغيل للإدارة فقط', 'Admin only')}</span>`}
+          </div>
+          <button type="button" class="btn btn-sm" id="qrm-open-settings">⚙️ ${bi('إعدادات متقدمة (دومين ثابت / تشغيل تلقائي)', 'Advanced Settings')}</button>
+        </div>`;
+
+      box.querySelectorAll('[data-qrm-copy]').forEach(b => {
+        b.onclick = () => {
+          navigator.clipboard?.writeText(b.dataset.qrmCopy).catch(() => {});
+          toast(bi('✅ تم نسخ الرابط بنجاح!', '✅ Remote URL copied!'), 'success');
+        };
+      });
+
+      document.getElementById('qrm-start')?.addEventListener('click', async () => {
+        try {
+          const next = await api('/api/remote-tunnel/start', { method: 'POST', body: {} });
+          toast(bi('🌍 جاري تشغيل نفق Cloudflare...', '🌍 Starting Cloudflare Tunnel...'), 'success');
+          drawModal(next);
+          schedulePoll();
+        } catch (e) { toast(e.message, 'error'); }
+      });
+
+      document.getElementById('qrm-stop')?.addEventListener('click', async () => {
+        try {
+          const next = await api('/api/remote-tunnel/stop', { method: 'POST', body: {} });
+          toast(bi('⏹️ تم إيقاف الاتصال عن بُعد', '⏹️ Remote access stopped'), 'info');
+          drawModal(next);
+        } catch (e) { toast(e.message, 'error'); }
+      });
+
+      document.getElementById('qrm-open-settings')?.addEventListener('click', () => {
+        closeModal();
+        state.requestedSettingsTab = 'network';
+        state.view = 'settings';
+        render();
+      });
+    };
+
+    const schedulePoll = () => {
+      if (modalPoll) clearTimeout(modalPoll);
+      if (!document.getElementById('qrm-body')) return;
+      modalPoll = setTimeout(async () => {
+        if (!document.getElementById('qrm-body')) return;
+        try {
+          const st = await api('/api/remote-tunnel/status');
+          drawModal(st);
+          if (st.status === 'downloading' || st.status === 'starting') schedulePoll();
+        } catch { }
+      }, 2000);
+    };
+
+    api('/api/remote-tunnel/status').then(st => {
+      drawModal(st);
+      if (st.status === 'downloading' || st.status === 'starting') schedulePoll();
+    }).catch(e => {
+      const box = document.getElementById('qrm-body');
+      if (box) box.textContent = e.message;
+    });
+  }
+
   function render() {
     applyThemeAndLang();
     if (!state.user) return renderLogin();
@@ -930,13 +1070,18 @@
 
     const isAdminOrAcc = state.user.role === 'admin' || state.user.department === 'management' || state.user.department === 'accounting';
     const userDeptLabel = isEn ? (state.user.departmentEn || state.user.role) : (state.user.departmentAr || state.user.role);
+    const remoteSt = state.remoteTunnel?.status || 'stopped';
+    const remoteBtnCls = remoteSt === 'connected' ? 'btn-success' : (remoteSt === 'starting' || remoteSt === 'downloading' ? 'btn-warning' : '');
+    const remoteBtnTxt = remoteSt === 'connected'
+      ? bi('🌍 متصل عن بُعد', '🌍 Online')
+      : (remoteSt === 'starting' || remoteSt === 'downloading' ? bi('⏳ جاري الربط...', '⏳ Connecting...') : bi('🌍 عن بُعد', '🌍 Remote'));
 
     const root = document.getElementById('app-root');
     root.innerHTML = `
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
               <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
@@ -974,6 +1119,7 @@
               <span class="badge badge-accent">${esc(modeLabel)}</span>
             </div>
             <div class="topbar-group">
+              ${state.user.department !== 'driver' ? `<button type="button" class="btn btn-sm ${remoteBtnCls}" id="btn-topbar-remote">${remoteBtnTxt}</button>` : ''}
               <button type="button" class="btn btn-sm btn-success" id="btn-topbar-attendance">⏰ ${bi('حضور / انصراف', 'Clock In/Out')}</button>
               ${isAdminOrAcc ? `<button type="button" class="btn btn-sm btn-danger" id="btn-topbar-daily-close">🔒 ${esc(t('dailyCloseBtn'))}</button>` : ''}
               <button type="button" class="btn btn-sm" id="btn-topbar-accent">🎨 ${esc(t('themeColorBtn'))}</button>
@@ -993,6 +1139,7 @@
       btn.onclick = () => { state.view = btn.dataset.view; render(); };
     });
     document.getElementById('btn-logout').onclick = logout;
+    document.getElementById('btn-topbar-remote')?.addEventListener('click', openQuickRemoteModal);
     document.getElementById('btn-topbar-attendance').onclick = openQuickAttendanceModal;
     document.getElementById('btn-topbar-daily-close')?.addEventListener('click', () => {
       if (window.MsoftReports) window.MsoftReports.openDailyCloseModal(() => render());
@@ -1065,7 +1212,7 @@
           <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
                   <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
@@ -1258,7 +1405,7 @@
           <div style="min-height:100vh;background:var(--bg);color:var(--text)">
             <header class="public-header" style="padding:16px 24px">
               <div style="display:flex;align-items:center;gap:14px">
-                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
                   <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
@@ -1499,6 +1646,8 @@
     printKitchenOnlyOnCashierPc,
     dismissCarNotification,
     renderCarNotificationBanner,
+    updateTopbarRemotePill,
+    openQuickRemoteModal,
     showReceiptModal,
     init,
   };

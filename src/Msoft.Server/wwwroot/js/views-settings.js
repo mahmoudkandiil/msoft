@@ -62,6 +62,10 @@
   }
 
   window.MsoftViews.settings = async function (host) {
+    if (state.requestedSettingsTab) {
+      settingsTab = state.requestedSettingsTab;
+      state.requestedSettingsTab = null;
+    }
     if (!state.settings || !state.countries.length) {
       await refreshCoreData();
     }
@@ -911,9 +915,25 @@
       };
     }
 
-    // ==================== TAB 4: SERVER/CLIENT MODE & SQL SERVER / LOCALDB ====================
+    // ==================== TAB 4: SERVER/CLIENT MODE, CLOUDFLARE TUNNEL REMOTE ACCESS & SQL SERVER ====================
     if (settingsTab === 'network') {
+      const isEn = state.lang === 'en';
+      const bi = (ar, en) => (isEn ? en : ar);
+      const isAdmin = state.user?.role === 'admin' || state.user?.department === 'management';
+
       body.innerHTML = `
+        <!-- Built-in Cloudflare Tunnel Remote Internet Access Card (v2.2.0) -->
+        <div class="card" id="cf-tunnel-card" style="margin-bottom:16px;border:2px solid var(--primary);background:var(--primary-soft)">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <div>
+              <div style="font-weight:900;font-size:1.05rem;color:var(--primary)">🌍 ${bi('التشغيل والوصول عن بُعد عبر الإنترنت (Cloudflare Tunnel)', 'Remote Internet Access (Built-in Cloudflare Tunnel)')}</div>
+              <div style="font-size:0.8rem;color:var(--text-muted)">${bi('شغّل البرنامج وتابعه من أي مكان في العالم عبر رابط HTTPS مشفّر بدون فتح منافذ راوتر أو إعدادات معقّدة.', 'Access msoft Restaurants from anywhere over encrypted HTTPS — zero port forwarding or CLI setup required.')}</div>
+            </div>
+            <span id="cf-status-badge" class="badge">⏳ ...</span>
+          </div>
+          <div id="cf-tunnel-body"></div>
+        </div>
+
         <div class="grid-2">
           <div class="card" style="background:var(--surface-alt)">
             <div style="font-weight:800;margin-bottom:10px">🌐 ${state.lang === 'en' ? 'Server / Client LAN Multi-Terminal Mode' : 'وضع السيرفر والكلاينت (ربط عدة أجهزة على الشبكة)'}</div>
@@ -975,6 +995,196 @@
             </div>
           </div>
         </div>`;
+
+      // ---- Cloudflare Tunnel Interactive Controller ----
+      let cfPollTimer = null;
+      let cfState = null;
+      let cfModeDraft = s.cloudflareTunnelMode || 'quick';
+      let cfTokenDraft = '';
+      let cfCustomDraft = s.cloudflareCustomUrl || '';
+      let cfAutoDraft = !!s.cloudflareAutoStart;
+
+      const renderCfPanel = () => {
+        const box = document.getElementById('cf-tunnel-body');
+        const badge = document.getElementById('cf-status-badge');
+        if (!box || !badge) {
+          if (cfPollTimer) { clearTimeout(cfPollTimer); cfPollTimer = null; }
+          return;
+        }
+        const st = cfState || { status: 'stopped', mode: cfModeDraft, installed: false, publicUrl: '', lastError: '', recentLogs: [] };
+        state.remoteTunnel = st;
+        if (window.MsoftApp.updateTopbarRemotePill) window.MsoftApp.updateTopbarRemotePill();
+        const statusMap = {
+          connected: { cls: 'badge-success', txt: bi('🟢 متصل عبر الإنترنت (يعمل الآن)', '🟢 Connected Online') },
+          downloading: { cls: 'badge-warning', txt: bi('⬇️ جاري تنزيل محرك Cloudflare تلقائياً...', '⬇️ Downloading cloudflared...') },
+          starting: { cls: 'badge-warning', txt: bi('⏳ جاري إنشاء رابط HTTPS الآمن...', '⏳ Starting secure HTTPS tunnel...') },
+          error: { cls: 'badge-danger', txt: bi('❌ تعذر الاتصال', '❌ Connection Error') },
+          stopped: { cls: '', txt: bi('⚪ متوقف حالياً', '⚪ Stopped') }
+        };
+        const sm = statusMap[st.status] || statusMap.stopped;
+        badge.className = `badge ${sm.cls}`;
+        badge.textContent = sm.txt;
+
+        const isRunning = st.status === 'connected' || st.status === 'starting' || st.status === 'downloading';
+        const qrSvg = st.publicUrl && window.MsoftQr ? window.MsoftQr.toSvg(st.publicUrl, 136) : '';
+
+        box.innerHTML = `
+          ${st.status === 'connected' && st.publicUrl ? `
+            <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px;border-radius:12px;background:var(--surface);border:2px solid var(--success);margin-bottom:12px">
+              ${qrSvg ? `<div style="padding:6px;background:#fff;border-radius:10px;border:1px solid var(--border);text-align:center">${qrSvg}<div style="font-size:0.7rem;color:#475569;font-weight:700;margin-top:2px">${bi('امسح بالجوال من أي مكان', 'Scan from anywhere')}</div></div>` : ''}
+              <div style="flex:1;min-width:230px;display:grid;gap:7px">
+                <div style="font-weight:900;color:var(--success);font-size:0.94rem">✅ ${bi('البرنامج يعمل الآن عبر الإنترنت! افتح الرابط من أي جوال أو كمبيوتر:', 'Live over the Internet! Open from any phone or PC:')}</div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  <a href="${esc(st.publicUrl)}" target="_blank" dir="ltr" style="font-weight:900;font-size:0.96rem;color:var(--primary);word-break:break-all;text-decoration:underline">${esc(st.publicUrl)}</a>
+                  <button type="button" class="btn btn-primary btn-sm" data-cf-copy="${esc(st.publicUrl)}">📋 ${bi('نسخ الرابط', 'Copy URL')}</button>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:0.78rem">
+                  <button type="button" class="btn btn-sm" data-cf-copy="${esc(st.remoteCarOrdersUrl)}">🚗 ${bi('نسخ رابط طلبات السيارة', 'Copy Car URL')}</button>
+                  <button type="button" class="btn btn-sm" data-cf-copy="${esc(st.remoteQrMenuUrl)}">📱 ${bi('نسخ رابط المنيو QR', 'Copy QR Menu URL')}</button>
+                  <button type="button" class="btn btn-sm" data-cf-copy="${esc(st.remoteQueueScreenUrl)}">📺 ${bi('شاشة الانتظار', 'Queue TV')}</button>
+                  <button type="button" class="btn btn-sm" data-cf-copy="${esc(st.remoteCustomerDisplayUrl)}">🖥️ ${bi('شاشة العميل', 'Customer Screen')}</button>
+                </div>
+                <div style="font-size:0.74rem;color:var(--text-muted)">🔒 ${bi('محمي بتشفير HTTPS من Cloudflare + تسجيل دخول الموظفين برقم ID والرقم السري.', 'Protected with Cloudflare HTTPS + Employee ID & PIN login.')}</div>
+              </div>
+            </div>` : st.status === 'connected' && !st.publicUrl ? `
+            <div style="padding:10px 12px;border-radius:10px;background:var(--success-soft);border:1.5px solid var(--success);margin-bottom:12px;font-size:0.86rem;font-weight:700;color:var(--success)">
+              ✅ ${bi('نفق Cloudflare الدائم متصل بنجاح! افتح الدومين الذي ربطته في لوحة Cloudflare Zero Trust (أو أدخله في خانة «رابط الدومين الثابت» أدناه لعرضه ونسخه).', 'Named Cloudflare Tunnel is connected! Open your domain configured in Cloudflare Zero Trust.')}
+            </div>` : ''}
+
+          ${st.lastError ? `<div style="padding:9px 12px;border-radius:10px;background:var(--danger-soft,#fef2f2);border:1px solid var(--danger);color:var(--danger);font-size:0.82rem;font-weight:700;margin-bottom:10px">⚠️ ${esc(st.lastError)}</div>` : ''}
+
+          <div class="grid-2" style="gap:10px;margin-bottom:10px">
+            <div class="field" style="margin-bottom:0">
+              <label>${bi('نوع الاتصال عبر Cloudflare Tunnel', 'Cloudflare Tunnel Mode')}</label>
+              <select id="cf-mode-sel" class="select" style="background:var(--surface)">
+                <option value="quick" ${cfModeDraft === 'quick' ? 'selected' : ''}>⚡ ${bi('رابط فوري مجاني بدون حساب (trycloudflare.com)', 'Free Instant Quick Tunnel (No Account Needed)')}</option>
+                <option value="token" ${cfModeDraft === 'token' ? 'selected' : ''}>🔒 ${bi('دومين ثابت دائم (Cloudflare Tunnel Token)', 'Permanent Custom Domain (Tunnel Token)')}</option>
+              </select>
+            </div>
+            <div class="field" style="margin-bottom:0;display:flex;align-items:flex-end">
+              <label style="display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--border);width:100%;cursor:pointer;font-weight:700;font-size:0.82rem">
+                <input type="checkbox" id="cf-autostart-chk" ${cfAutoDraft ? 'checked' : ''} />
+                🚀 ${bi('تشغيل الاتصال عن بُعد تلقائياً عند فتح البرنامج', 'Auto-start tunnel when msoft launches')}
+              </label>
+            </div>
+          </div>
+
+          ${cfModeDraft === 'token' ? `
+            <div class="grid-2" style="gap:10px;margin-bottom:10px">
+              <div class="field" style="margin-bottom:0">
+                <label>${bi('رمز Cloudflare Tunnel Token', 'Cloudflare Tunnel Token')} ${st.hasToken ? `<span class="badge badge-success" style="font-size:0.7rem">${bi('محفوظ ✓', 'Saved ✓')}</span>` : ''}</label>
+                <input id="cf-token-inp" class="input" type="password" dir="ltr" style="background:var(--surface)" value="${esc(cfTokenDraft)}" placeholder="${st.hasToken ? bi('محفوظ — اتركه فارغاً للإبقاء على الحالي أو الصق رمزاً جديداً', 'Saved — leave blank to keep or paste new token') : 'eyJhIjoi...'}" />
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label>${bi('رابط الدومين الثابت (اختياري للعرض ورمز QR)', 'Custom Domain URL (Optional for QR/Copy)')}</label>
+                <input id="cf-custom-url-inp" class="input" dir="ltr" style="background:var(--surface)" value="${esc(cfCustomDraft)}" placeholder="https://pos.myrestaurant.com" />
+              </div>
+            </div>` : ''}
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            ${isAdmin ? `
+              ${!isRunning
+                ? `<button type="button" class="btn btn-success" id="btn-cf-start">🌍 ${bi('تشغيل الاتصال عن بُعد الآن', 'Start Remote Access Now')}</button>`
+                : `<button type="button" class="btn btn-danger" id="btn-cf-stop">⏹️ ${bi('إيقاف الاتصال عن بُعد', 'Stop Remote Access')}</button>
+                   <button type="button" class="btn btn-primary btn-sm" id="btn-cf-restart">🔄 ${bi('إعادة تشغيل', 'Restart')}</button>`}
+              <button type="button" class="btn btn-sm" id="btn-cf-save">💾 ${bi('حفظ الإعدادات', 'Save Settings')}</button>
+            ` : `<span class="badge badge-warning">${bi('التشغيل والإيقاف متاح للإدارة فقط', 'Start/Stop requires Management access')}</span>`}
+            <span style="margin-inline-start:auto;font-size:0.76rem;color:var(--text-muted)">
+              ${st.installed ? `✅ ${bi('محرك cloudflared جاهز', 'cloudflared ready')}` : `⬇️ ${bi('سيُنزَّل محرك cloudflared تلقائياً عند أول تشغيل', 'cloudflared auto-downloads on first start')}`}
+            </span>
+          </div>
+
+          ${(st.recentLogs || []).length > 0 ? `
+            <details style="margin-top:10px">
+              <summary style="cursor:pointer;font-size:0.78rem;font-weight:700;color:var(--text-muted)">📋 ${bi('سجل اتصال Cloudflare', 'Cloudflare Tunnel Logs')} (${st.recentLogs.length})</summary>
+              <pre dir="ltr" style="margin-top:6px;padding:8px;border-radius:8px;background:#0f172a;color:#e2e8f0;font-size:0.72rem;max-height:140px;overflow:auto;white-space:pre-wrap">${esc(st.recentLogs.join('\n'))}</pre>
+            </details>` : ''}`;
+
+        const syncCfInputs = () => {
+          cfModeDraft = document.getElementById('cf-mode-sel')?.value || cfModeDraft;
+          const tk = document.getElementById('cf-token-inp');
+          if (tk) cfTokenDraft = tk.value;
+          const cu = document.getElementById('cf-custom-url-inp');
+          if (cu) cfCustomDraft = cu.value;
+          const au = document.getElementById('cf-autostart-chk');
+          if (au) cfAutoDraft = au.checked;
+        };
+
+        box.querySelectorAll('[data-cf-copy]').forEach(b => {
+          b.onclick = () => {
+            navigator.clipboard?.writeText(b.dataset.cfCopy).catch(() => {});
+            toast(bi('✅ تم نسخ الرابط عن بُعد!', '✅ Remote URL copied!'), 'success');
+          };
+        });
+        document.getElementById('cf-mode-sel')?.addEventListener('change', () => { syncCfInputs(); renderCfPanel(); });
+        document.getElementById('cf-token-inp')?.addEventListener('input', (e) => { cfTokenDraft = e.target.value; });
+        document.getElementById('cf-custom-url-inp')?.addEventListener('input', (e) => { cfCustomDraft = e.target.value; });
+        document.getElementById('cf-autostart-chk')?.addEventListener('change', (e) => { cfAutoDraft = e.target.checked; });
+
+        const doStart = async () => {
+          syncCfInputs();
+          try {
+            cfState = await api('/api/remote-tunnel/start', {
+              method: 'POST',
+              body: { mode: cfModeDraft, token: cfTokenDraft, customUrl: cfCustomDraft, autoStart: cfAutoDraft }
+            });
+            cfTokenDraft = '';
+            toast(bi('🌍 جاري تشغيل نفق Cloudflare... سيظهر الرابط خلال ثوانٍ!', '🌍 Starting Cloudflare Tunnel... URL will appear shortly!'), 'success');
+            renderCfPanel();
+            scheduleCfPoll();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+        document.getElementById('btn-cf-start')?.addEventListener('click', doStart);
+        document.getElementById('btn-cf-restart')?.addEventListener('click', doStart);
+        document.getElementById('btn-cf-stop')?.addEventListener('click', async () => {
+          try {
+            cfState = await api('/api/remote-tunnel/stop', { method: 'POST', body: {} });
+            state.remoteTunnel = cfState;
+            toast(bi('⏹️ تم إيقاف الاتصال عن بُعد بنجاح', '⏹️ Remote access stopped'), 'info');
+            renderCfPanel();
+          } catch (e) { toast(e.message, 'error'); }
+        });
+        document.getElementById('btn-cf-save')?.addEventListener('click', async () => {
+          syncCfInputs();
+          try {
+            cfState = await api('/api/remote-tunnel/settings', {
+              method: 'POST',
+              body: { mode: cfModeDraft, token: cfTokenDraft, customUrl: cfCustomDraft, autoStart: cfAutoDraft }
+            });
+            cfTokenDraft = '';
+            await refreshCoreData();
+            toast(bi('💾 تم حفظ إعدادات Cloudflare Tunnel بنجاح!', '💾 Cloudflare Tunnel settings saved!'), 'success');
+            renderCfPanel();
+          } catch (e) { toast(e.message, 'error'); }
+        });
+      };
+
+      const scheduleCfPoll = () => {
+        if (cfPollTimer) clearTimeout(cfPollTimer);
+        if (!document.getElementById('cf-tunnel-body')) return;
+        cfPollTimer = setTimeout(async () => {
+          if (!document.getElementById('cf-tunnel-body')) return;
+          try {
+            cfState = await api('/api/remote-tunnel/status');
+            renderCfPanel();
+            if (cfState.status === 'downloading' || cfState.status === 'starting') {
+              scheduleCfPoll();
+            } else if (cfState.status === 'connected') {
+              state.remoteTunnel = cfState;
+              if (window.MsoftApp.updateTopbarRemotePill) window.MsoftApp.updateTopbarRemotePill();
+            }
+          } catch { }
+        }, 2000);
+      };
+
+      api('/api/remote-tunnel/status').then(st => {
+        cfState = st;
+        cfModeDraft = st.mode || cfModeDraft;
+        cfCustomDraft = st.customUrl || cfCustomDraft;
+        cfAutoDraft = !!st.autoStart;
+        renderCfPanel();
+        if (st.status === 'downloading' || st.status === 'starting') scheduleCfPoll();
+      }).catch(() => renderCfPanel());
 
       document.getElementById('btn-goto-backup-tab').onclick = () => { settingsTab = 'backup'; render(); };
       document.getElementById('btn-test-remote').onclick = async () => {

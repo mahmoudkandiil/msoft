@@ -68,7 +68,7 @@
             <!-- Harmonized Primary Branded Top Header -->
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🚗 ${esc(bizName)}</div>
                   <div style="font-size:0.75rem;opacity:0.92;font-weight:700">🟢 ${bi('طلبات السيارة — msoft Restaurants • إرسال فوري إلى الكاشير', 'Car Orders — msoft Restaurants • Instant Sync to Cashier')}</div>
@@ -378,8 +378,24 @@
         </div>
 
         <div class="card" style="border-top:4px solid var(--accent)">
-          <div class="card-title" style="margin-bottom:10px">🌐 ${bi('روابط الشبكة المحلية (IP) للموظفين والعملاء', 'Local Network (IP) Staff & Public Links')}</div>
+          <div class="card-title" style="margin-bottom:10px">🌐 ${bi('روابط الشبكة المحلية (IP) والوصول عن بُعد (Cloudflare)', 'Local Network (IP) & Remote Internet Links')}</div>
           <div style="display:grid;gap:8px">
+            ${net.remoteTunnelStatus === 'connected' && net.remoteUrl ? `
+              <div style="padding:10px 12px;border-radius:10px;background:var(--primary-soft);border:2px solid var(--primary);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <div style="min-width:0">
+                  <div style="font-weight:900;font-size:0.88rem;color:var(--primary)">🌍 ${bi('الرابط المباشر عبر الإنترنت (Cloudflare HTTPS — يعمل من أي مكان)', 'Live Internet HTTPS URL (Cloudflare Tunnel)')}</div>
+                  <div dir="ltr" style="font-size:0.8rem;color:var(--primary);font-weight:800;word-break:break-all">${esc(net.remoteUrl)}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-primary btn-sm" data-copy-url="${esc(net.remoteUrl)}">📋 ${bi('نسخ', 'Copy')}</button>
+                  <button type="button" class="btn btn-sm" data-copy-url="${esc(net.remoteCarOrdersUrl || (net.remoteUrl + '/?car=1'))}">🚗 ${bi('نسخ رابط السيارة', 'Copy Car URL')}</button>
+                </div>
+              </div>` : `
+              <div style="padding:8px 12px;border-radius:10px;background:var(--surface-alt);border:1px dashed var(--primary);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <span style="font-size:0.82rem;color:var(--text-muted)">🌍 ${bi('هل تريد تشغيل البرنامج عن بُعد من خارج المحل عبر الإنترنت؟', 'Need to access msoft over the internet from outside?')}</span>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-cars-open-remote">🌍 ${bi('تشغيل Cloudflare عن بُعد', 'Enable Cloudflare Remote')}</button>
+              </div>`}
+
             <div style="padding:10px 12px;border-radius:10px;background:var(--success-soft);border:1.5px solid var(--success);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <div style="min-width:0">
                 <div style="font-weight:800;font-size:0.88rem;color:var(--success)">🔥 ${bi('رابط الموظفين والكاشير (يرسل للمطبخ مباشرة تلقائياً)', 'Staff / Waiter LAN URL (Direct to Kitchen)')}</div>
@@ -468,6 +484,9 @@
     });
     host.querySelectorAll('[data-cflt]').forEach(b => { b.onclick = () => { carFilter = b.dataset.cflt; render(); }; });
     document.getElementById('btn-refresh-cars').onclick = () => render();
+    document.getElementById('btn-cars-open-remote')?.addEventListener('click', () => {
+      if (window.MsoftApp.openQuickRemoteModal) window.MsoftApp.openQuickRemoteModal();
+    });
     host.querySelectorAll('[data-car-print]').forEach(b => {
       b.onclick = () => {
         const found = carOrders.find(x => x.order.id === Number(b.dataset.carPrint));

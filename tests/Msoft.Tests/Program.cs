@@ -902,6 +902,29 @@ try
     Assert(tbFinalV210.IsBalanced && bsFinalV210.IsBalanced,
         "Trial Balance & Balance Sheet remain 100% balanced across all v2.1.0 tests");
 
+    // 26. v2.2.0: Built-in Cloudflare Tunnel Remote Access Settings Defaults & Persistence
+    var defaultCf = store.Read(s => (s.Settings.CloudflareTunnelMode, s.Settings.CloudflareTunnelToken, s.Settings.CloudflareCustomUrl, s.Settings.CloudflareAutoStart));
+    Assert(defaultCf.CloudflareTunnelMode == "quick"
+        && string.IsNullOrEmpty(defaultCf.CloudflareTunnelToken)
+        && string.IsNullOrEmpty(defaultCf.CloudflareCustomUrl)
+        && !defaultCf.CloudflareAutoStart,
+        "AppSettings defaults CloudflareTunnelMode='quick', empty token/customUrl, and AutoStart=false");
+
+    store.Write(s =>
+    {
+        s.Settings.CloudflareTunnelMode = "token";
+        s.Settings.CloudflareTunnelToken = "eyJ_test_secret_token";
+        s.Settings.CloudflareCustomUrl = "https://pos.example.com";
+        s.Settings.CloudflareAutoStart = true;
+    }, triggerAutoBackup: false);
+    var persistedStore = new MsoftStore(tmpDir);
+    var reloadedCf = persistedStore.Read(s => (s.Settings.CloudflareTunnelMode, s.Settings.CloudflareTunnelToken, s.Settings.CloudflareCustomUrl, s.Settings.CloudflareAutoStart));
+    Assert(reloadedCf.CloudflareTunnelMode == "token"
+        && reloadedCf.CloudflareTunnelToken == "eyJ_test_secret_token"
+        && reloadedCf.CloudflareCustomUrl == "https://pos.example.com"
+        && reloadedCf.CloudflareAutoStart,
+        "Cloudflare Tunnel settings persist cleanly across store reloads");
+
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;
 }

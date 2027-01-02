@@ -3,8 +3,8 @@
 
 !include "MUI2.nsh"
 
-Name "msoft Restaurants v2.1.0 — نظام إدارة ومحاسبة المطاعم (.NET 10)"
-OutFile "..\release\Msoft-Setup-2.1.0.exe"
+Name "msoft Restaurants v2.2.0 — نظام إدارة ومحاسبة المطاعم (.NET 10)"
+OutFile "..\release\Msoft-Setup-2.2.0.exe"
 InstallDir "$LOCALAPPDATA\msoft"
 RequestExecutionLevel user
 Unicode True
@@ -34,15 +34,15 @@ Section "msoft (.NET 10)" SecMain
   SetOutPath "$INSTDIR"
   File /r "..\publish\win-x64\*.*"
   Delete "$INSTDIR\msoft-icon-*.ico"
-  File "/oname=msoft-icon-210.ico" "icon.ico"
+  File "/oname=msoft-icon-220.ico" "icon.ico"
 
   ; Recreate shortcuts with versioned icon path and notify Windows Shell to flush cached old icon immediately
   Delete "$DESKTOP\msoft.lnk"
   Delete "$SMPROGRAMS\msoft\msoft.lnk"
   CreateDirectory "$SMPROGRAMS\msoft"
-  CreateShortcut "$SMPROGRAMS\msoft\msoft.lnk" "$INSTDIR\msoft.exe" "" "$INSTDIR\msoft-icon-210.ico" 0
+  CreateShortcut "$SMPROGRAMS\msoft\msoft.lnk" "$INSTDIR\msoft.exe" "" "$INSTDIR\msoft-icon-220.ico" 0
   CreateShortcut "$SMPROGRAMS\msoft\إلغاء تثبيت msoft.lnk" "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\msoft.lnk" "$INSTDIR\msoft.exe" "" "$INSTDIR\msoft-icon-210.ico" 0
+  CreateShortcut "$DESKTOP\msoft.lnk" "$INSTDIR\msoft.exe" "" "$INSTDIR\msoft-icon-220.ico" 0
   System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"

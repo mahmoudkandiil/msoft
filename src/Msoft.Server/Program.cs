@@ -49,9 +49,28 @@ builder.Services.AddCors(opt =>
 
 var store = new MsoftStore(dataDir, defaultSqlCs, defaultProvider);
 builder.Services.AddSingleton(store);
+var tunnelService = new CloudflareTunnelService(port, dataDir);
+builder.Services.AddSingleton(tunnelService);
 
 var app = builder.Build();
-app.Lifetime.ApplicationStopping.Register(() => { store.FlushAutoBackup(); store.FlushSqlSync(); });
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    tunnelService.Dispose();
+    store.FlushAutoBackup();
+    store.FlushSqlSync();
+});
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    try
+    {
+        var st = store.Read(s => s.Settings);
+        if (st.CloudflareAutoStart && (CloudflareTunnelService.NormalizeMode(st.CloudflareTunnelMode) == "quick" || !string.IsNullOrWhiteSpace(st.CloudflareTunnelToken)))
+        {
+            tunnelService.StartInBackground(st.CloudflareTunnelMode, st.CloudflareTunnelToken, st.CloudflareCustomUrl);
+        }
+    }
+    catch { }
+});
 
 app.UseCors();
 app.UseDefaultFiles();
@@ -273,7 +292,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "2.1.0",
+        version = "2.2.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -431,6 +450,7 @@ app.MapGet("/api/network-info", () =>
 {
     var ips = GetLanIpAddresses();
     var settings = store.Read(s => s.Settings);
+    var remoteUrl = tunnelService.CurrentPublicUrl;
     return Results.Ok(new
     {
         brand = "msoft Restaurants",
@@ -446,12 +466,74 @@ app.MapGet("/api/network-info", () =>
         qrMenuUrl = $"http://{ips[0]}:{port}/?qr=T1",
         queueScreenUrl = $"http://{ips[0]}:{port}/?display=queue",
         customerDisplayUrl = $"http://{ips[0]}:{port}/?display=customer",
+        remoteTunnelStatus = tunnelService.CurrentStatus,
+        remoteUrl,
+        remoteCarOrdersUrl = string.IsNullOrWhiteSpace(remoteUrl) ? "" : $"{remoteUrl}/?car=1",
+        remoteQrMenuUrl = string.IsNullOrWhiteSpace(remoteUrl) ? "" : $"{remoteUrl}/?qr=T1",
+        remoteQueueScreenUrl = string.IsNullOrWhiteSpace(remoteUrl) ? "" : $"{remoteUrl}/?display=queue",
+        remoteCustomerDisplayUrl = string.IsNullOrWhiteSpace(remoteUrl) ? "" : $"{remoteUrl}/?display=customer",
         carOrdersEnabled = settings.CarOrdersEnabled,
         autoPrintCarOrders = settings.AutoPrintCarOrders,
         databaseProvider = store.ActiveProvider,
         configuredDatabaseProvider = settings.DatabaseProvider,
         sqlServerDriverCompiled = SqlServerSyncProvider.IsSqlServerDriverCompiled
     });
+});
+
+// ==================== BUILT-IN CLOUDFLARE TUNNEL REMOTE ACCESS (v2.2.0) ====================
+app.MapGet("/api/remote-tunnel/status", () =>
+    Results.Ok(tunnelService.GetStatus(store.Read(s => s.Settings))));
+
+app.MapPost("/api/remote-tunnel/settings", (HttpContext ctx, RemoteTunnelReq req) =>
+{
+    var user = CurrentUser(ctx);
+    if (!AuthService.IsAdmin(user))
+        return Results.Json(new { error = "صلاحية الإدارة مطلوبة لإعداد الاتصال عن بُعد / Management access required" }, statusCode: 403);
+
+    var saved = store.Write(s =>
+    {
+        s.Settings.CloudflareTunnelMode = CloudflareTunnelService.NormalizeMode(req.Mode ?? s.Settings.CloudflareTunnelMode);
+        if (req.ClearToken == true) s.Settings.CloudflareTunnelToken = "";
+        else if (!string.IsNullOrWhiteSpace(req.Token)) s.Settings.CloudflareTunnelToken = req.Token.Trim();
+        if (req.CustomUrl is not null) s.Settings.CloudflareCustomUrl = CloudflareTunnelService.NormalizeCustomUrl(req.CustomUrl);
+        if (req.AutoStart.HasValue) s.Settings.CloudflareAutoStart = req.AutoStart.Value;
+        return s.Settings;
+    });
+    return Results.Ok(tunnelService.GetStatus(saved));
+});
+
+app.MapPost("/api/remote-tunnel/start", (HttpContext ctx, RemoteTunnelReq? req) =>
+{
+    var user = CurrentUser(ctx);
+    if (!AuthService.IsAdmin(user))
+        return Results.Json(new { error = "صلاحية الإدارة مطلوبة لتشغيل الاتصال عن بُعد / Management access required" }, statusCode: 403);
+
+    var saved = store.Write(s =>
+    {
+        if (req is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(req.Mode))
+                s.Settings.CloudflareTunnelMode = CloudflareTunnelService.NormalizeMode(req.Mode);
+            if (req.ClearToken == true) s.Settings.CloudflareTunnelToken = "";
+            else if (!string.IsNullOrWhiteSpace(req.Token)) s.Settings.CloudflareTunnelToken = req.Token.Trim();
+            if (req.CustomUrl is not null) s.Settings.CloudflareCustomUrl = CloudflareTunnelService.NormalizeCustomUrl(req.CustomUrl);
+            if (req.AutoStart.HasValue) s.Settings.CloudflareAutoStart = req.AutoStart.Value;
+        }
+        return s.Settings;
+    });
+
+    tunnelService.StartInBackground(saved.CloudflareTunnelMode, saved.CloudflareTunnelToken, saved.CloudflareCustomUrl);
+    return Results.Ok(tunnelService.GetStatus(saved));
+});
+
+app.MapPost("/api/remote-tunnel/stop", (HttpContext ctx) =>
+{
+    var user = CurrentUser(ctx);
+    if (!AuthService.IsAdmin(user))
+        return Results.Json(new { error = "صلاحية الإدارة مطلوبة لإيقاف الاتصال عن بُعد / Management access required" }, statusCode: 403);
+
+    tunnelService.Stop();
+    return Results.Ok(tunnelService.GetStatus(store.Read(s => s.Settings)));
 });
 
 app.MapGet("/api/database/health", () => Results.Ok(store.VerifyDatabaseIntegrity()));
@@ -577,6 +659,9 @@ app.MapPut("/api/settings", (AppSettings updated) =>
         updated.TaxAuthorityEn = "";
         updated.LegalNoticeAr = "";
         updated.LegalNoticeEn = "";
+        if (string.IsNullOrWhiteSpace(updated.CloudflareTunnelMode)) updated.CloudflareTunnelMode = prev.CloudflareTunnelMode;
+        if (string.IsNullOrWhiteSpace(updated.CloudflareTunnelToken)) updated.CloudflareTunnelToken = prev.CloudflareTunnelToken;
+        if (string.IsNullOrWhiteSpace(updated.CloudflareCustomUrl) && !string.IsNullOrWhiteSpace(prev.CloudflareCustomUrl)) updated.CloudflareCustomUrl = prev.CloudflareCustomUrl;
         s.Settings = updated;
         return s.Settings;
     });
@@ -696,7 +781,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.1.0) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.2.0) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -1459,7 +1544,8 @@ app.MapPost("/api/orders", (HttpContext ctx, CreateOrderRequest req) =>
         forcePrint: false);
 
     var remoteIp = ctx.Connection.RemoteIpAddress;
-    var isRemoteLanBrowser = remoteIp is not null && !IPAddress.IsLoopback(remoteIp);
+    var isRemoteLanBrowser = (remoteIp is not null && !IPAddress.IsLoopback(remoteIp))
+        || ctx.Request.Headers.ContainsKey("CF-Connecting-IP");
 
     if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect || (isRemoteLanBrowser && !printResult.KitchenPrintedDirect && settings.AutoPrintKitchen && res.KitchenTickets.Count > 0))
     {
@@ -1507,7 +1593,8 @@ app.MapPost("/api/orders/{id:int}/items", (HttpContext ctx, int id, AppendItemsR
         forcePrint: false);
 
     var remoteIp = ctx.Connection.RemoteIpAddress;
-    var isRemoteLanBrowser = remoteIp is not null && !IPAddress.IsLoopback(remoteIp);
+    var isRemoteLanBrowser = (remoteIp is not null && !IPAddress.IsLoopback(remoteIp))
+        || ctx.Request.Headers.ContainsKey("CF-Connecting-IP");
 
     if (printResult.KitchenPrintedDirect || (isRemoteLanBrowser && !printResult.KitchenPrintedDirect && settings.AutoPrintKitchen && res.KitchenTickets.Count > 0))
     {
@@ -2069,7 +2156,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.1.0) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.2.0) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -2838,7 +2925,7 @@ app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
     return Results.Ok(fb);
 });
 
-// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.1.0) ====================
+// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.2.0) ====================
 static List<MenuItemModifier> NormalizeModifiers(List<MenuItemModifier>? list)
 {
     var res = new List<MenuItemModifier>();
@@ -3039,7 +3126,7 @@ app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySetting
     return Results.Ok(saved);
 });
 
-// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.1.0) ====================
+// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.2.0) ====================
 var customerDisplayLock = new object();
 CustomerDisplaySyncReq latestCustomerDisplay = new();
 DateTime latestCustomerDisplayAt = DateTime.UtcNow;
@@ -3092,7 +3179,7 @@ app.MapGet("/api/public/customer-display", () =>
     });
 });
 
-// ==================== SMART LIVE ALERTS CENTER (v2.1.0) ====================
+// ==================== SMART LIVE ALERTS CENTER (v2.2.0) ====================
 app.MapGet("/api/alerts", () =>
 {
     var alerts = store.Read(s =>
@@ -3588,7 +3675,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.1.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.2.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -3621,6 +3708,7 @@ sealed record DriverHandoverReq(List<int>? OrderIds);
 sealed record AssignDriverReq(int DriverId);
 sealed record RefundReq(string? Reason, string? Pin);
 sealed record RejectOrderReq(string? Reason);
+sealed record RemoteTunnelReq(string? Mode, string? Token, string? CustomUrl, bool? AutoStart, bool? ClearToken);
 sealed record ThemeAccentReq(string? ThemeAccent);
 sealed record ValidateCouponReq(string? Code, decimal OrderGross);
 sealed record LoyaltySettingsReq(bool LoyaltyEnabled, decimal LoyaltyPointsPer10, decimal LoyaltyPointValue, int LoyaltyMinRedeemPoints, int? KitchenAlertMinutes, decimal? DriverCashAlertLimit, bool? PromotionsEnabled = null);
