@@ -224,25 +224,48 @@
    * Renders a crisp, high-legibility 80mm / 58mm thermal Kitchen Preparation Ticket
    * containing ONLY the items routed to this specific kitchen station / printer.
    */
-  function renderKitchenTicketHtml(order, ticket, settings) {
+  function renderKitchenTicketHtml(order, ticket, settings, meta) {
     const s = settings || {};
-    const paperClass = (ticket.paperWidth || '80mm') === '58mm' ? 'thermal-58mm' : 'thermal-80mm';
-    const dateStr = (order.createdAt || new Date().toISOString()).replace('T', ' ').slice(0, 19);
+    const m = meta || {};
+    const paperClass = (ticket.paperWidth || s.receiptPaperWidth || '80mm') === '58mm' ? 'thermal-58mm' : 'thermal-80mm';
+    const rawDate = order.createdAt || new Date().toISOString();
+    const dt = new Date(rawDate);
+    const dateStr = isNaN(dt.getTime())
+      ? rawDate.replace('T', ' ').slice(0, 16)
+      : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
     const items = ticket.items || [];
     const totalQty = items.reduce((a, b) => a + Number(b.quantity || 0), 0);
+    const pmAr = {
+      cash: 'نقدي', card: 'شبكة', split: 'مقسّم', delivery: 'تطبيق توصيل',
+      driver_cod: 'الدفع عند الاستلام (السائق)', credit: 'آجل', wallet: 'محفظة'
+    }[(order.paymentMethod || '').toLowerCase()] || '';
+    const payStatusAr = order.status === 'paid'
+      ? `✅ مدفوع${pmAr ? ` (${pmAr})` : ''}`
+      : '⏳ غير مدفوع (مفتوح)';
+    const custDisplay = order.buyerCompanyName || order.customerName || '';
+    const carLine = [order.carPlate, order.carModelColor, order.carLane].filter(Boolean).join(' • ');
+    const srcAr = order.orderSource === 'car_safari' ? 'طلبات السيارة (Safari)' : order.orderSource === 'qr_table' ? 'منيو الطاولة (QR)' : '';
 
     return `
       <div class="receipt-paper thermal-receipt kitchen-slip ${paperClass}" dir="rtl">
         <div class="ks-banner">${esc(ticket.stationHeaderAr || ticket.stationNameAr || 'إيصال مطبخ')}</div>
         <div class="ks-order-no">${esc(order.orderNo)}</div>
         <div class="ks-meta">
-          <span>${orderTypeLabel(order.orderType, 'ar')}${order.tableCode ? ` — <b>${esc(order.tableCode)}</b>` : ''}</span>
-          <span dir="ltr">${esc(dateStr.slice(11, 16))}</span>
+          <span><b>${orderTypeLabel(order.orderType, 'ar')}</b>${order.tableCode ? ` — <b>طاولة ${esc(order.tableCode)}</b>` : ''}${order.deliveryProvider ? ` (${esc(order.deliveryProvider)})` : ''}</span>
+          <span dir="ltr">${esc(dateStr)}</span>
         </div>
-        ${(order.carPlate || order.carModelColor) ? `
-          <div class="tr-car-box" style="margin:6px 0">🚗 ${esc(order.carPlate || '')} ${esc(order.carModelColor || '')}</div>` : ''}
-        ${order.customerName ? `<div style="font-size:0.8rem;margin-bottom:4px">العميل: <b>${esc(order.customerName)}</b></div>` : ''}
-        ${order.driverName ? `<div style="font-size:0.8rem;margin-bottom:4px">🛵 السائق: <b>${esc(order.driverName)}</b></div>` : ''}
+        <div class="ks-meta" style="margin-top:3px;font-size:0.78rem">
+          <span>${esc(payStatusAr)}</span>
+          ${m.cashierName ? `<span>الكاشير: <b>${esc(m.cashierName)}</b></span>` : (srcAr ? `<span>${esc(srcAr)}</span>` : '')}
+        </div>
+        ${carLine ? `<div class="tr-car-box" style="margin:6px 0">🚗 ${esc(carLine)}</div>` : ''}
+        ${(custDisplay || order.customerPhone || order.customerAddress || order.driverName) ? `
+          <div style="border:1px dashed #64748b;border-radius:6px;padding:5px 7px;margin:6px 0;font-size:0.78rem;line-height:1.45">
+            ${custDisplay ? `<div>👤 العميل: <b>${esc(custDisplay)}</b></div>` : ''}
+            ${order.customerPhone ? `<div>📞 الهاتف: <b dir="ltr">${esc(order.customerPhone)}</b></div>` : ''}
+            ${order.customerAddress ? `<div>📍 العنوان: <b>${esc(order.customerAddress)}</b></div>` : ''}
+            ${order.driverName ? `<div>🛵 السائق: <b>${esc(order.driverName)}</b>${order.driverPhone ? ` (<span dir="ltr">${esc(order.driverPhone)}</span>)` : ''}</div>` : ''}
+          </div>` : ''}
         <div class="ks-divider"></div>
         <div class="ks-items">
           ${items.map(i => `
@@ -259,7 +282,7 @@
         <div class="ks-divider"></div>
         <div class="ks-footer">
           <span>إجمالي القطع: <b>${totalQty}</b></span>
-          <span>${ticket.deviceName ? `🖨️ ${esc(ticket.deviceName)}` : esc(ticket.paperWidth || '80mm')}</span>
+          <span>${ticket.deviceName ? `🖨️ ${esc(ticket.deviceName)}` : esc(ticket.paperWidth || s.receiptPaperWidth || '80mm')}</span>
         </div>
       </div>`;
   }

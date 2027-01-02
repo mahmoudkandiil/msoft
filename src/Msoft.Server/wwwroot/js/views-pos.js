@@ -1124,43 +1124,243 @@
   };
 
   // ==================== VIEW: KITCHEN DISPLAY (KDS) ====================
+  let kdsStatusFilter = 'all';
+  let kdsStationFilter = 'all';
   window.MsoftViews.kds = async function (host) {
-    const orders = await api('/api/kds/orders');
+    const rows = await api('/api/kds/orders');
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+
+    const typeLabel = (o) => {
+      if (o.orderSource === 'car_safari' || o.orderType === 'car') return bi('🚗 طلب سيارة', '🚗 Car Order');
+      if (o.orderSource === 'qr_table') return bi(`📱 منيو QR — طاولة ${o.tableCode || ''}`, `📱 QR Menu — Table ${o.tableCode || ''}`);
+      if (o.orderType === 'dine_in') return bi(`🪑 محلي — طاولة ${o.tableCode || ''}`, `🪑 Dine-In — Table ${o.tableCode || ''}`);
+      if (o.orderType === 'delivery') return bi(`🛵 توصيل${o.deliveryProvider ? ` (${o.deliveryProvider})` : ''}`, `🛵 Delivery${o.deliveryProvider ? ` (${o.deliveryProvider})` : ''}`);
+      return bi('🛍️ سفري (تيك أواي)', '🛍️ Takeaway');
+    };
+    const pmName = (pm) => ({
+      cash: bi('نقدي', 'Cash'),
+      card: bi('شبكة', 'Card'),
+      split: bi('مقسّم', 'Split'),
+      delivery: bi('تطبيق توصيل', 'Delivery App'),
+      driver_cod: bi('الدفع عند الاستلام (السائق)', 'COD (Driver)'),
+      credit: bi('آجل', 'Credit'),
+      wallet: bi('محفظة', 'Wallet')
+    }[(pm || '').toLowerCase()] || '');
+    const kStatusMeta = (st) => ({
+      pending: { label: bi('⏳ قيد الانتظار', '⏳ Pending'), cls: 'badge-primary', color: 'var(--primary)' },
+      preparing: { label: bi('🔥 جاري التحضير', '🔥 Preparing'), cls: 'badge-warning', color: 'var(--warning)' },
+      ready: { label: bi('✅ جاهز للاستلام', '✅ Ready'), cls: 'badge-success', color: 'var(--success)' }
+    }[st] || { label: st, cls: 'badge-primary', color: 'var(--primary)' });
+    const fmtClock = (iso) => {
+      const d = new Date(iso || Date.now());
+      if (isNaN(d.getTime())) return (iso || '').slice(11, 16);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    // Collect distinct kitchen stations across active orders
+    const stationNames = Array.from(new Set(
+      rows.flatMap(r => (r.tickets || []).map(tk => tk.stationNameAr || bi('المطبخ الرئيسي', 'Main Kitchen')))
+    ));
+    if (kdsStationFilter !== 'all' && !stationNames.includes(kdsStationFilter)) {
+      kdsStationFilter = 'all';
+    }
+
+    const cntPending = rows.filter(r => r.order.kitchenStatus === 'pending').length;
+    const cntPrep = rows.filter(r => r.order.kitchenStatus === 'preparing').length;
+    const cntReady = rows.filter(r => r.order.kitchenStatus === 'ready').length;
+
+    const filtered = rows.filter(r => {
+      if (kdsStatusFilter !== 'all' && r.order.kitchenStatus !== kdsStatusFilter) return false;
+      if (kdsStationFilter !== 'all') {
+        const hasSt = (r.tickets || []).some(tk => (tk.stationNameAr || bi('المطبخ الرئيسي', 'Main Kitchen')) === kdsStationFilter);
+        if (!hasSt) return false;
+      }
+      return true;
+    });
+
     host.innerHTML = `
       <div class="card">
-        <div class="card-header">
-          <div class="card-title">${esc(t('kdsTitle'))}</div>
-          <button class="btn btn-sm" id="btn-kds-refresh">${esc(t('refresh'))}</button>
+        <div class="card-header" style="flex-wrap:wrap;gap:10px">
+          <div>
+            <div class="card-title">${esc(t('kdsTitle'))} (${filtered.length} / ${rows.length})</div>
+            <div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px">
+              ${bi('تفاصيل الطلب كاملة مع المقاسات والإضافات والملاحظات وبيانات العميل — مع معاينة وطباعة نسخة المطبخ مباشرة', 'Full order details with sizes, add-ons, notes & customer info — with direct Kitchen Copy preview & print')}
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="cat-pill ${kdsStatusFilter === 'all' ? 'active' : ''}" data-kds-flt="all">${bi('الكل', 'All')} (${rows.length})</button>
+            <button type="button" class="cat-pill ${kdsStatusFilter === 'pending' ? 'active' : ''}" data-kds-flt="pending">⏳ ${bi('انتظار', 'Pending')} (${cntPending})</button>
+            <button type="button" class="cat-pill ${kdsStatusFilter === 'preparing' ? 'active' : ''}" data-kds-flt="preparing">🔥 ${bi('تحضير', 'Preparing')} (${cntPrep})</button>
+            <button type="button" class="cat-pill ${kdsStatusFilter === 'ready' ? 'active' : ''}" data-kds-flt="ready">✅ ${bi('جاهز', 'Ready')} (${cntReady})</button>
+            ${stationNames.length > 1 ? `
+              <select class="input" id="kds-station-select" style="width:auto;min-width:145px;padding:6px 10px;font-size:0.82rem">
+                <option value="all">${bi('🖨️ كل أقسام المطبخ', '🖨️ All Stations')}</option>
+                ${stationNames.map(st => `<option value="${esc(st)}" ${kdsStationFilter === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
+              </select>` : ''}
+            <button type="button" class="btn btn-sm" id="btn-kds-refresh">${esc(t('refresh'))}</button>
+          </div>
         </div>
-        ${orders.length === 0 ? `<div style="padding:30px;text-align:center;color:var(--text-muted)">${esc(t('noKdsOrders'))}</div>` : `
-          <div class="grid-3">
-            ${orders.map(({ order, tickets }) => `
-              <div class="card" style="border-top:4px solid ${order.kitchenStatus === 'ready' ? 'var(--success)' : order.kitchenStatus === 'preparing' ? 'var(--warning)' : 'var(--primary)'}">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                  <strong>${esc(order.orderNo)}</strong>
-                  <span class="badge badge-primary">${esc(order.tableCode || order.orderType)}</span>
+
+        ${filtered.length === 0 ? `<div style="padding:36px;text-align:center;color:var(--text-muted)">${esc(t('noKdsOrders'))}</div>` : `
+          <div class="grid-3" style="align-items:start">
+            ${filtered.map(entry => {
+              const { order, tickets, cashierName, totalQty, elapsedMinutes, alertMinutes } = entry;
+              const kMeta = kStatusMeta(order.kitchenStatus);
+              const isLate = (elapsedMinutes ?? 0) >= (alertMinutes ?? 15) && order.kitchenStatus !== 'ready';
+              const pieces = totalQty ?? (order.items || []).reduce((a, b) => a + Number(b.quantity || 0), 0);
+              const sym = isEn ? (order.currencySymbolEn || order.currencySymbolAr) : order.currencySymbolAr;
+              const pm = pmName(order.paymentMethod);
+              const payBadge = order.status === 'paid'
+                ? `<span class="badge badge-success">✅ ${bi('مدفوع', 'Paid')}${pm ? ` • ${esc(pm)}` : ''}</span>`
+                : `<span class="badge badge-warning">⏳ ${bi('مفتوح (غير مدفوع)', 'Open (Unpaid)')}</span>`;
+              const custDisplay = order.buyerCompanyName || order.customerName || '';
+              const carLine = [order.carPlate, order.carModelColor, order.carLane].filter(Boolean).join(' • ');
+              const srcLabel = order.orderSource === 'car_safari'
+                ? bi('طلبات السيارة (Safari)', 'Car Safari')
+                : order.orderSource === 'qr_table'
+                  ? bi('منيو الطاولة (QR)', 'QR Table Menu')
+                  : bi('نقطة البيع (POS)', 'POS Register');
+              const visibleTickets = kdsStationFilter === 'all'
+                ? (tickets || [])
+                : (tickets || []).filter(tk => (tk.stationNameAr || bi('المطبخ الرئيسي', 'Main Kitchen')) === kdsStationFilter);
+
+              return `
+              <div class="card" data-kds-card="${order.id}" style="border-top:4px solid ${isLate ? 'var(--danger)' : kMeta.color};padding:14px;display:flex;flex-direction:column;gap:10px">
+                <!-- Header: Invoice No + Type + Kitchen & Print Status -->
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">
+                  <div>
+                    <div style="font-weight:900;font-size:1.05rem;letter-spacing:0.2px" dir="ltr">${esc(order.orderNo)}</div>
+                    <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                      <span>🕐 ${esc(fmtClock(order.createdAt))}</span>
+                      <span style="${isLate ? 'color:var(--danger);font-weight:900' : ''}">⏱️ ${bi(`منذ ${elapsedMinutes ?? 0} د`, `${elapsedMinutes ?? 0}m ago`)}${isLate ? ' ⚠️' : ''}</span>
+                      <span>📦 ${pieces} ${bi('قطعة', 'pcs')}</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+                    <span class="badge badge-primary" style="font-size:0.78rem">${esc(typeLabel(order))}</span>
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
+                      <span class="badge ${kMeta.cls}" style="font-size:0.72rem">${esc(kMeta.label)}</span>
+                      <span class="badge ${order.printedKitchen ? 'badge-success' : 'badge-warning'}" style="font-size:0.72rem">${order.printedKitchen ? bi('🖨️ مطبوع', '🖨️ Printed') : bi('⚠️ غير مطبوع', '⚠️ Unprinted')}</span>
+                    </div>
+                  </div>
                 </div>
-                ${tickets.map(tk => `
-                  <div style="background:var(--surface-alt);padding:8px;border-radius:8px;margin-bottom:8px">
-                    <div style="font-size:0.78rem;font-weight:800;color:var(--primary)">🖨️ ${esc(tk.stationNameAr)}</div>
-                    ${tk.items.map(i => `
-                      <div style="padding:3px 0;border-bottom:1px dashed var(--border)">
-                        <div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}${i.sizeName ? ` - ${esc(i.sizeName)}` : ''}</div>
-                        ${i.modifiersSummary ? `<div style="font-size:0.78rem;color:var(--primary);font-weight:800;margin-inline-start:12px">↳ ${esc(i.modifiersSummary)}</div>` : ''}
-                        ${i.notes ? `<div style="font-size:0.76rem;color:var(--warning);font-weight:800;margin-inline-start:12px">📝 ${esc(i.notes)}</div>` : ''}
-                      </div>`).join('')}
-                  </div>`).join('')}
-                ${order.notes ? `<div style="font-size:0.78rem;font-weight:700;color:var(--warning);margin-bottom:6px">📝 ${esc(order.notes)}</div>` : ''}
-                <div style="display:flex;gap:6px;margin-top:8px">
-                  ${order.kitchenStatus === 'pending' ? `<button class="btn btn-primary btn-sm" data-kds="${order.id}" data-st="preparing">${esc(t('startPrep'))}</button>` : ''}
-                  ${order.kitchenStatus !== 'ready' ? `<button class="btn btn-success btn-sm" data-kds="${order.id}" data-st="ready">${esc(t('markReady'))}</button>` : ''}
-                  <button class="btn btn-sm" data-kds="${order.id}" data-st="served">${esc(t('markServed'))}</button>
+
+                <!-- Full Order Details Box (Visible BEFORE printing) -->
+                <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font-size:0.81rem;display:flex;flex-direction:column;gap:5px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+                    ${payBadge}
+                    <span style="font-weight:900;color:var(--text)">${Number(order.totalAmount || 0).toFixed(order.currencyDecimals ?? 2)} ${esc(sym || '')}</span>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--text-muted)">
+                    <span>📌 ${bi('المصدر', 'Source')}: <b style="color:var(--text)">${esc(srcLabel)}</b></span>
+                    ${cashierName ? `<span>👤 ${bi('الكاشير', 'Cashier')}: <b style="color:var(--text)">${esc(cashierName)}</b></span>` : ''}
+                  </div>
+                  ${carLine ? `<div style="padding:4px 8px;border-radius:6px;background:rgba(37,99,235,0.10);color:var(--primary);font-weight:800">🚗 ${bi('السيارة', 'Car')}: ${esc(carLine)}</div>` : ''}
+                  ${custDisplay ? `<div>👤 ${order.customerType === 'company' || order.isB2bInvoice ? bi('الشركة', 'Company') : bi('العميل', 'Customer')}: <b>${esc(custDisplay)}</b>${order.customerPhone ? ` • <span dir="ltr">${esc(order.customerPhone)}</span>` : ''}</div>` : (order.customerPhone ? `<div>📞 ${bi('الهاتف', 'Phone')}: <b dir="ltr">${esc(order.customerPhone)}</b></div>` : '')}
+                  ${order.customerAddress ? `<div>📍 ${bi('العنوان', 'Address')}: <b>${esc(order.customerAddress)}</b></div>` : ''}
+                  ${order.driverName ? `<div>🛵 ${bi('السائق', 'Driver')}: <b>${esc(order.driverName)}</b>${order.driverPhone ? ` (<span dir="ltr">${esc(order.driverPhone)}</span>)` : ''}</div>` : ''}
                 </div>
-              </div>`).join('')}
+
+                <!-- Routed Kitchen Station Tickets & Items -->
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  ${visibleTickets.map((tk, tkIdx) => {
+                    const stQty = (tk.items || []).reduce((a, b) => a + Number(b.quantity || 0), 0);
+                    return `
+                    <div style="background:var(--surface-alt);padding:9px 10px;border-radius:10px;border-inline-start:3px solid var(--primary)">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+                        <div style="font-size:0.8rem;font-weight:900;color:var(--primary)">
+                          🖨️ ${esc(tk.stationNameAr || bi('المطبخ الرئيسي', 'Main Kitchen'))}
+                          <span style="font-weight:700;color:var(--text-muted);font-size:0.74rem">(${stQty} ${bi('قطعة', 'pcs')}${tk.deviceName ? ` • ${esc(tk.deviceName)}` : ''})</span>
+                        </div>
+                        ${(tickets || []).length > 1 ? `<button type="button" class="btn btn-sm" style="padding:2px 8px;font-size:0.74rem" data-kds-print-st="${order.id}" data-st-idx="${tkIdx}" title="${bi('طباعة هذه المحطة فقط', 'Print this station only')}">🖨️</button>` : ''}
+                      </div>
+                      ${(tk.items || []).map(i => `
+                        <div style="padding:5px 0;border-bottom:1px dashed var(--border)">
+                          <div style="font-size:0.92rem;font-weight:800;display:flex;justify-content:space-between;gap:6px">
+                            <span><b style="color:var(--primary)">${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}${i.sizeName ? ` - ${esc(i.sizeName)}` : ''}</span>
+                          </div>
+                          ${i.modifiersSummary ? `<div style="font-size:0.8rem;color:var(--primary);font-weight:800;margin-inline-start:14px;margin-top:2px">↳ ${esc(i.modifiersSummary)}</div>` : ''}
+                          ${i.notes ? `<div style="font-size:0.78rem;color:var(--warning);font-weight:800;margin-inline-start:14px;margin-top:2px">⚠️ ${esc(i.notes)}</div>` : ''}
+                        </div>`).join('')}
+                    </div>`;
+                  }).join('')}
+                </div>
+
+                <!-- General Order Note -->
+                ${order.notes ? `<div style="padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.14);border:1px solid var(--warning);font-size:0.82rem;font-weight:800">📝 ${bi('ملاحظة الطلب', 'Order Note')}: ${esc(order.notes)}</div>` : ''}
+
+                <!-- Kitchen Copy Preview & Print Buttons -->
+                <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border)">
+                  <button type="button" class="btn btn-sm" style="flex:1;min-width:125px;font-weight:800" data-kds-preview="${order.id}">👁️ ${bi('معاينة نسخة المطبخ', 'Preview Kitchen')}</button>
+                  <button type="button" class="btn btn-accent btn-sm" style="flex:1;min-width:125px;font-weight:800" data-kds-print="${order.id}">🖨️ ${bi('طباعة نسخة المطبخ', 'Print Kitchen')}</button>
+                </div>
+
+                <!-- Kitchen Preparation Status Buttons -->
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${order.kitchenStatus === 'pending' ? `<button type="button" class="btn btn-primary btn-sm" style="flex:1" data-kds="${order.id}" data-st="preparing">${esc(t('startPrep'))}</button>` : ''}
+                  ${order.kitchenStatus !== 'ready' ? `<button type="button" class="btn btn-success btn-sm" style="flex:1" data-kds="${order.id}" data-st="ready">${esc(t('markReady'))}</button>` : ''}
+                  <button type="button" class="btn btn-sm" style="flex:1" data-kds="${order.id}" data-st="served">${esc(t('markServed'))}</button>
+                </div>
+              </div>`;
+            }).join('')}
           </div>`}
       </div>`;
 
     document.getElementById('btn-kds-refresh').onclick = () => render();
+    host.querySelectorAll('[data-kds-flt]').forEach(b => {
+      b.onclick = () => { kdsStatusFilter = b.dataset.kdsFlt; render(); };
+    });
+    const stSel = document.getElementById('kds-station-select');
+    if (stSel) stSel.onchange = () => { kdsStationFilter = stSel.value; render(); };
+
+    // Preview Kitchen Copy Modal
+    host.querySelectorAll('[data-kds-preview]').forEach(b => {
+      b.onclick = () => {
+        const entry = rows.find(r => r.order.id === Number(b.dataset.kdsPreview));
+        if (!entry || !window.MsoftApp.showKitchenPreviewModal) return;
+        window.MsoftApp.showKitchenPreviewModal(entry.order, entry.tickets || [], {
+          cashierName: entry.cashierName,
+          totalQty: entry.totalQty
+        });
+      };
+    });
+
+    // Direct Print All Kitchen Tickets for this order
+    host.querySelectorAll('[data-kds-print]').forEach(b => {
+      b.onclick = async () => {
+        const entry = rows.find(r => r.order.id === Number(b.dataset.kdsPrint));
+        if (!entry || !window.MsoftApp.printKitchenTicketNow) return;
+        await window.MsoftApp.printKitchenTicketNow(entry.order, entry.tickets || [], null, {
+          cashierName: entry.cashierName,
+          totalQty: entry.totalQty
+        });
+        render();
+      };
+    });
+
+    // Direct Print Single Station Ticket
+    host.querySelectorAll('[data-kds-print-st]').forEach(b => {
+      b.onclick = async () => {
+        const entry = rows.find(r => r.order.id === Number(b.dataset.kdsPrintSt));
+        if (!entry || !window.MsoftApp.printKitchenTicketNow) return;
+        const visibleTickets = kdsStationFilter === 'all'
+          ? (entry.tickets || [])
+          : (entry.tickets || []).filter(tk => (tk.stationNameAr || bi('المطبخ الرئيسي', 'Main Kitchen')) === kdsStationFilter);
+        const tk = visibleTickets[Number(b.dataset.stIdx)];
+        if (!tk) return;
+        await window.MsoftApp.printKitchenTicketNow(entry.order, entry.tickets || [], {
+          stationId: tk.stationId,
+          stationName: tk.stationNameAr,
+          paperWidth: tk.paperWidth
+        }, {
+          cashierName: entry.cashierName,
+          totalQty: entry.totalQty
+        });
+        render();
+      };
+    });
+
     host.querySelectorAll('[data-kds]').forEach(b => {
       b.onclick = async () => {
         try {

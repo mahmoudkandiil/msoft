@@ -711,7 +711,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.2.2'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.2.3'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
           <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -1081,7 +1081,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.2.2'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.2.3'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
               <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
@@ -1212,7 +1212,7 @@
           <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.2'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.3'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
                   <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
@@ -1406,7 +1406,7 @@
           <div style="min-height:100vh;background:var(--bg);color:var(--text)">
             <header class="public-header" style="padding:16px 24px">
               <div style="display:flex;align-items:center;gap:14px">
-                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.2.2'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.2.3'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
                   <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
@@ -1638,6 +1638,166 @@
     }
   }
 
+  async function printKitchenTicketNow(order, tickets = [], stationOpts = null, meta = null) {
+    if (!order || !window.MsoftInvoice) return false;
+    const s = state.settings || {};
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    const paperW = (stationOpts && stationOpts.paperWidth) || (s.receiptPaperWidth === '58mm' ? '58mm' : '80mm');
+    const targetTickets = stationOpts
+      ? tickets.filter(tk => (stationOpts.stationId != null && tk.stationId === stationOpts.stationId) || (stationOpts.stationName && tk.stationNameAr === stationOpts.stationName))
+      : tickets;
+    const listToPrint = targetTickets.length ? targetTickets : tickets;
+    if (!listToPrint.length) {
+      toast(bi('لا توجد أصناف للطباعة في نسخة المطبخ', 'No kitchen items to print'), 'error');
+      return false;
+    }
+
+    const htmlBlocks = listToPrint.map(tk =>
+      window.MsoftInvoice.renderKitchenTicketHtml
+        ? window.MsoftInvoice.renderKitchenTicketHtml(order, tk, s, meta)
+        : ''
+    ).filter(Boolean);
+
+    try {
+      if (order.id) {
+        const res = await api(`/api/print/order/${order.id}`, {
+          method: 'POST',
+          body: {
+            includeReceipt: false,
+            includeKitchen: true,
+            stationId: stationOpts?.stationId ?? null,
+            stationName: stationOpts?.stationName ?? null,
+            markPrinted: true
+          }
+        });
+        const pr = res.printResult;
+        if (pr && pr.kitchenPrintedDirect) {
+          order.printedKitchen = true;
+          toast(bi('✅ تمت طباعة نسخة المطبخ مباشرة على الطابعة الحرارية', '✅ Kitchen copy printed directly to thermal printer'), 'success');
+          return true;
+        }
+      }
+    } catch { }
+
+    if (htmlBlocks.length) {
+      order.printedKitchen = true;
+      printThermalHtml(htmlBlocks.join('<div class="print-page-break"></div>'), paperW);
+      toast(bi('🖨️ تم إرسال نسخة المطبخ للطباعة', '🖨️ Kitchen copy sent to print'), 'success');
+      return true;
+    }
+    return false;
+  }
+
+  function showKitchenPreviewModal(order, tickets = [], meta = {}) {
+    if (!order || !window.MsoftInvoice) return;
+    const s = state.settings || {};
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    const list = (Array.isArray(tickets) && tickets.length)
+      ? tickets
+      : [{
+          stationId: null,
+          stationNameAr: bi('المطبخ الرئيسي', 'Main Kitchen'),
+          stationHeaderAr: bi('إيصال مطبخ', 'Kitchen Ticket'),
+          deviceName: '',
+          paperWidth: s.receiptPaperWidth || '80mm',
+          copies: 1,
+          items: order.items || []
+        }];
+
+    const typeLabels = {
+      dine_in: bi(`🪑 محلي — طاولة ${order.tableCode || ''}`, `🪑 Dine-In — Table ${order.tableCode || ''}`),
+      takeaway: bi('🛍️ سفري (تيك أواي)', '🛍️ Takeaway'),
+      delivery: bi(`🛵 توصيل${order.deliveryProvider ? ` (${order.deliveryProvider})` : ''}`, `🛵 Delivery${order.deliveryProvider ? ` (${order.deliveryProvider})` : ''}`),
+      car: bi('🚗 طلب سيارة', '🚗 Car Order')
+    };
+    const pmMap = {
+      cash: bi('نقدي', 'Cash'), card: bi('شبكة', 'Card'), split: bi('مقسّم', 'Split'),
+      delivery: bi('تطبيق توصيل', 'Delivery App'), driver_cod: bi('الدفع عند الاستلام (السائق)', 'Cash on Delivery (Driver)'),
+      credit: bi('آجل', 'Credit'), wallet: bi('محفظة', 'Wallet')
+    };
+    const payLabel = order.status === 'paid'
+      ? `✅ ${bi('مدفوع', 'Paid')}${pmMap[(order.paymentMethod || '').toLowerCase()] ? ` • ${pmMap[(order.paymentMethod || '').toLowerCase()]}` : ''}`
+      : `⏳ ${bi('فاتورة مفتوحة (غير مدفوعة)', 'Open (Unpaid)')}`;
+    const kStatusLabel = {
+      pending: bi('⏳ قيد الانتظار', '⏳ Pending'),
+      preparing: bi('🔥 جاري التحضير', '🔥 Preparing'),
+      ready: bi('✅ جاهز للاستلام', '✅ Ready'),
+      served: bi('🍽️ تم التسليم', '🍽️ Served')
+    }[order.kitchenStatus || 'pending'] || order.kitchenStatus;
+
+    const dt = new Date(order.createdAt || Date.now());
+    const dtText = isNaN(dt.getTime())
+      ? (order.createdAt || '').replace('T', ' ').slice(0, 16)
+      : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    const totalPieces = meta.totalQty ?? (order.items || []).reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+    const custName = order.buyerCompanyName || order.customerName || '';
+    const carLine = [order.carPlate, order.carModelColor, order.carLane].filter(Boolean).join(' • ');
+
+    const ticketCardsHtml = list.map((tk, idx) => `
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--surface-alt);padding:12px;border-radius:12px;border:1px solid var(--border)">
+        <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+          <span class="badge badge-primary">🖨️ ${esc(tk.stationNameAr || bi('المطبخ الرئيسي', 'Main Kitchen'))}</span>
+          ${list.length > 1 ? `<button type="button" class="btn btn-sm btn-accent" data-kp-station-idx="${idx}">🖨️ ${bi('طباعة هذه المحطة', 'Print Station')}</button>` : ''}
+        </div>
+        ${window.MsoftInvoice.renderKitchenTicketHtml(order, tk, s, meta)}
+      </div>`).join('');
+
+    const html = `
+      <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div style="font-weight:900;font-size:1.02rem">🔥 ${bi('تفاصيل الطلب الكاملة قبل الطباعة', 'Full Order Details Before Printing')} — <span dir="ltr">${esc(order.orderNo)}</span></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="badge badge-primary">${esc(typeLabels[order.orderType] || order.orderType)}</span>
+            <span class="badge ${order.kitchenStatus === 'ready' ? 'badge-success' : order.kitchenStatus === 'preparing' ? 'badge-warning' : 'badge-accent'}">${esc(kStatusLabel)}</span>
+            <span class="badge ${order.printedKitchen ? 'badge-success' : 'badge-warning'}">${order.printedKitchen ? bi('🖨️ مطبوعة مسبقاً', '🖨️ Printed') : bi('⚠️ لم تُطبع بعد', '⚠️ Not Printed')}</span>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;font-size:0.84rem">
+          <div><span style="color:var(--text-muted)">🕐 ${bi('وقت الطلب', 'Time')}:</span> <b dir="ltr">${esc(dtText)}</b></div>
+          <div><span style="color:var(--text-muted)">💳 ${bi('حالة الدفع', 'Payment')}:</span> <b>${esc(payLabel)}</b></div>
+          <div><span style="color:var(--text-muted)">📦 ${bi('إجمالي القطع', 'Total Pieces')}:</span> <b>${totalPieces}</b> (${(order.items || []).length} ${bi('صنف', 'item(s)')})</div>
+          ${meta.cashierName ? `<div><span style="color:var(--text-muted)">👤 ${bi('الكاشير', 'Cashier')}:</span> <b>${esc(meta.cashierName)}</b></div>` : ''}
+          ${custName ? `<div><span style="color:var(--text-muted)">🧾 ${bi('العميل', 'Customer')}:</span> <b>${esc(custName)}</b></div>` : ''}
+          ${order.customerPhone ? `<div><span style="color:var(--text-muted)">📞 ${bi('الهاتف', 'Phone')}:</span> <b dir="ltr">${esc(order.customerPhone)}</b></div>` : ''}
+          ${order.customerAddress ? `<div style="grid-column:1/-1"><span style="color:var(--text-muted)">📍 ${bi('العنوان', 'Address')}:</span> <b>${esc(order.customerAddress)}</b></div>` : ''}
+          ${carLine ? `<div style="grid-column:1/-1"><span style="color:var(--text-muted)">🚗 ${bi('بيانات السيارة', 'Car Info')}:</span> <b>${esc(carLine)}</b></div>` : ''}
+          ${order.driverName ? `<div><span style="color:var(--text-muted)">🛵 ${bi('السائق', 'Driver')}:</span> <b>${esc(order.driverName)}</b>${order.driverPhone ? ` (<span dir="ltr">${esc(order.driverPhone)}</span>)` : ''}</div>` : ''}
+        </div>
+        ${order.notes ? `<div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.14);border:1px solid var(--warning);font-weight:800;font-size:0.85rem">📝 ${bi('ملاحظة الطلب العامة', 'Order Note')}: ${esc(order.notes)}</div>` : ''}
+      </div>
+
+      <div class="${list.length > 1 ? 'grid-2' : ''}" id="msoft-kitchen-preview-wrap" style="gap:12px">
+        ${ticketCardsHtml}
+      </div>
+
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px">
+        <button type="button" class="btn btn-primary" id="btn-kp-print-all">🖨️ ${bi(`طباعة نسخة المطبخ (${list.length})`, `Print Kitchen Copy (${list.length})`)}</button>
+        <button type="button" class="btn" id="btn-kp-open-full">🧾 ${bi('معاينة فاتورة المبيعات', 'View Sales Invoice')}</button>
+        <button type="button" class="btn" id="btn-kp-close">${bi('إغلاق', 'Close')}</button>
+      </div>`;
+
+    openModal(`🔥 ${bi('معاينة وطباعة نسخة المطبخ', 'Kitchen Copy Preview & Print')} — ${order.orderNo}`, html, true);
+
+    document.getElementById('btn-kp-print-all')?.addEventListener('click', async () => {
+      await printKitchenTicketNow(order, list, null, meta);
+      if (state.view === 'kds') render();
+    });
+    document.querySelectorAll('[data-kp-station-idx]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const tk = list[Number(btn.dataset.kpStationIdx)];
+        if (!tk) return;
+        await printKitchenTicketNow(order, list, { stationId: tk.stationId, stationName: tk.stationNameAr, paperWidth: tk.paperWidth }, meta);
+        if (state.view === 'kds') render();
+      });
+    });
+    document.getElementById('btn-kp-open-full')?.addEventListener('click', () => {
+      showReceiptModal({ order, kitchenTickets: list, isReprintView: true });
+    });
+    document.getElementById('btn-kp-close')?.addEventListener('click', closeModal);
+  }
+
   window.MsoftApp = {
     state,
     t,
@@ -1657,6 +1817,8 @@
     printThermalHtml,
     autoPrintOrderOnCashierPc,
     printKitchenOnlyOnCashierPc,
+    printKitchenTicketNow,
+    showKitchenPreviewModal,
     dismissCarNotification,
     renderCarNotificationBanner,
     updateTopbarRemotePill,

@@ -329,6 +329,12 @@ public static class WindowsPrintService
             _ => "سفري / تيك أواي"
         };
 
+        var payStatusLabel = order.Status == "paid"
+            ? (order.PaymentMethod == "driver_cod" ? "الدفع عند الاستلام (السائق)" : "مدفوع")
+            : "غير مدفوع (مفتوح)";
+
+        var carInfo = string.Join(" • ", new[] { order.CarPlate, order.CarModelColor, order.CarLane }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
         return new
         {
             kind = "kitchen",
@@ -339,9 +345,16 @@ public static class WindowsPrintService
             stationName = ticket.StationNameAr,
             orderNo = order.OrderNo,
             orderType = orderTypeLabel,
+            paymentStatus = payStatusLabel,
             dateStr = DateTime.Now.ToString("HH:mm:ss  yyyy-MM-dd", CultureInfo.InvariantCulture),
             orderNotes = order.Notes ?? "",
-            customerName = order.CustomerName ?? "",
+            customerName = !string.IsNullOrWhiteSpace(order.BuyerCompanyName) ? order.BuyerCompanyName : (order.CustomerName ?? ""),
+            customerPhone = order.CustomerPhone ?? "",
+            customerAddress = order.CustomerAddress ?? "",
+            driverName = order.DriverName ?? "",
+            driverPhone = order.DriverPhone ?? "",
+            carInfo,
+            totalQty = ticket.Items.Sum(i => i.Quantity).ToString(CultureInfo.InvariantCulture),
             items = ticket.Items.Select(i => new
             {
                 name = string.IsNullOrWhiteSpace(i.SizeName) ? i.ItemNameAr : $"{i.ItemNameAr} - {i.SizeName}",
@@ -487,9 +500,21 @@ public static class WindowsPrintService
                     $script:y += 34
 
                     DrawRow "رقم الطلب: $($data.orderNo)" ([string]$data.orderType) $fBold 3
-                    DrawCenter ([string]$data.dateStr) $fSub 3
+                    DrawRow ([string]$data.paymentStatus) ([string]$data.dateStr) $fSub 3
+                    if (-not [string]::IsNullOrWhiteSpace($data.carInfo)) {
+                        DrawCenter "السيارة: $($data.carInfo)" $fBold 2
+                    }
                     if (-not [string]::IsNullOrWhiteSpace($data.customerName)) {
-                        DrawCenter "العميل: $($data.customerName)" $fBold 2
+                        DrawRow 'العميل' ([string]$data.customerName) $fBold 1
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($data.customerPhone)) {
+                        DrawRow 'الهاتف' ([string]$data.customerPhone) $fSub 1
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($data.customerAddress)) {
+                        DrawRow 'العنوان' ([string]$data.customerAddress) $fSub 1
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($data.driverName)) {
+                        DrawRow 'السائق' ("$($data.driverName) $($data.driverPhone)".Trim()) $fBold 2
                     }
                     DrawDash
 
@@ -515,6 +540,9 @@ public static class WindowsPrintService
 
                     if (-not [string]::IsNullOrWhiteSpace($data.orderNotes)) {
                         DrawCenter "ملاحظة الطلب: $($data.orderNotes)" $fBold 4
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($data.totalQty)) {
+                        DrawCenter "إجمالي القطع: $($data.totalQty)" $fBold 4
                     }
                 }
                 else {

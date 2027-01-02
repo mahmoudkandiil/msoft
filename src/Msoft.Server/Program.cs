@@ -292,7 +292,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "2.2.2",
+        version = "2.2.3",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -480,7 +480,7 @@ app.MapGet("/api/network-info", () =>
     });
 });
 
-// ==================== BUILT-IN CLOUDFLARE TUNNEL REMOTE ACCESS (v2.2.2) ====================
+// ==================== BUILT-IN CLOUDFLARE TUNNEL REMOTE ACCESS (v2.2.3) ====================
 app.MapGet("/api/remote-tunnel/status", () =>
     Results.Ok(tunnelService.GetStatus(store.Read(s => s.Settings))));
 
@@ -781,7 +781,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.2.2) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.2.3) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -1149,20 +1149,33 @@ app.MapPost("/api/print/order/{id:int}", (int id, PrintOrderReq? req) =>
 
     var incReceipt = req?.IncludeReceipt ?? true;
     var incKitchen = req?.IncludeKitchen ?? true;
-    var printResult = WindowsPrintService.DispatchOrderPrint(data.Value.Order, data.Value.Tickets, data.Value.Settings, incReceipt, incKitchen, forcePrint: true);
+    var tickets = data.Value.Tickets;
+    if (incKitchen && (req?.StationId.HasValue == true || !string.IsNullOrWhiteSpace(req?.StationName)))
+    {
+        tickets = tickets.Where(tk =>
+            (req.StationId.HasValue && tk.StationId == req.StationId.Value) ||
+            (!string.IsNullOrWhiteSpace(req.StationName) &&
+             string.Equals(tk.StationNameAr, req.StationName.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (tickets.Count == 0)
+            tickets = data.Value.Tickets;
+    }
 
-    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+    var printResult = WindowsPrintService.DispatchOrderPrint(data.Value.Order, tickets, data.Value.Settings, incReceipt, incKitchen, forcePrint: true);
+
+    var markPrinted = req?.MarkPrinted ?? false;
+    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect || (markPrinted && (incReceipt || incKitchen)))
     {
         store.Write(s =>
         {
             var ord = s.Orders.FirstOrDefault(o => o.Id == id);
             if (ord is null) return;
-            if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
-            if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+            if (printResult.ReceiptPrintedDirect || (markPrinted && incReceipt)) ord.PrintedCashier = true;
+            if (printResult.KitchenPrintedDirect || (markPrinted && incKitchen && tickets.Count > 0)) ord.PrintedKitchen = true;
         }, triggerAutoBackup: false);
     }
 
-    return Results.Ok(new { order = data.Value.Order, kitchenTickets = data.Value.Tickets, printResult });
+    return Results.Ok(new { order = data.Value.Order, kitchenTickets = tickets, printResult });
 });
 
 // ==================== MENU CATALOG, CATEGORIES & CSV IMPORT/EXPORT ====================
@@ -1733,11 +1746,32 @@ app.MapPost("/api/orders/{id:int}/refund", (HttpContext ctx, int id, RefundReq? 
 
 app.MapGet("/api/kds/orders", () =>
 {
-    var list = store.Read(s => s.Orders
-        .Where(o => o.Status is "open" or "paid" && o.ApprovalStatus != "pending" && o.KitchenStatus is "pending" or "preparing" or "ready")
-        .OrderBy(o => o.Id)
-        .Select(o => new { order = o, tickets = OrderService.GroupKitchenTickets(o.Items) })
-        .ToList());
+    var nowUtc = DateTime.UtcNow;
+    var list = store.Read(s =>
+    {
+        var userMap = s.Users.ToDictionary(u => u.Id, u => !string.IsNullOrWhiteSpace(u.NameAr) ? u.NameAr : u.NameEn);
+        var alertMin = Math.Max(1, s.Settings.KitchenAlertMinutes <= 0 ? 15 : s.Settings.KitchenAlertMinutes);
+        return s.Orders
+            .Where(o => o.Status is "open" or "paid" && o.ApprovalStatus != "pending" && o.KitchenStatus is "pending" or "preparing" or "ready")
+            .OrderBy(o => o.Id)
+            .Select(o =>
+            {
+                var elapsed = 0;
+                if (DateTime.TryParse(o.CreatedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var dt))
+                    elapsed = Math.Max(0, (int)Math.Floor((nowUtc - dt).TotalMinutes));
+                userMap.TryGetValue(o.CashierId, out var cashierName);
+                return new
+                {
+                    order = o,
+                    tickets = OrderService.GroupKitchenTickets(o.Items),
+                    cashierName = cashierName ?? "",
+                    totalQty = o.Items.Sum(i => i.Quantity),
+                    elapsedMinutes = elapsed,
+                    alertMinutes = alertMin
+                };
+            })
+            .ToList();
+    });
     return Results.Ok(list);
 });
 
@@ -2156,7 +2190,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.2.2) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.2.3) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -2925,7 +2959,7 @@ app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
     return Results.Ok(fb);
 });
 
-// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.2.2) ====================
+// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.2.3) ====================
 static List<MenuItemModifier> NormalizeModifiers(List<MenuItemModifier>? list)
 {
     var res = new List<MenuItemModifier>();
@@ -3126,7 +3160,7 @@ app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySetting
     return Results.Ok(saved);
 });
 
-// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.2.2) ====================
+// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.2.3) ====================
 var customerDisplayLock = new object();
 CustomerDisplaySyncReq latestCustomerDisplay = new();
 DateTime latestCustomerDisplayAt = DateTime.UtcNow;
@@ -3179,7 +3213,7 @@ app.MapGet("/api/public/customer-display", () =>
     });
 });
 
-// ==================== SMART LIVE ALERTS CENTER (v2.2.2) ====================
+// ==================== SMART LIVE ALERTS CENTER (v2.2.3) ====================
 app.MapGet("/api/alerts", () =>
 {
     var alerts = store.Read(s =>
@@ -3675,7 +3709,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.2.2 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.2.3 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -3701,7 +3735,7 @@ sealed record UpsertUserReq(string? NameAr, string? NameEn, string? Department, 
 sealed record AttendanceActionReq(int? EmployeeId, string? Pin, string? Notes);
 sealed record AssignPrinterReq(int? CategoryId, int? MenuItemId, int? KitchenPrinterId);
 sealed record TestPrintReq(string? PrinterName, string? PaperWidth, string? StationLabel);
-sealed record PrintOrderReq(bool? IncludeReceipt, bool? IncludeKitchen);
+sealed record PrintOrderReq(bool? IncludeReceipt, bool? IncludeKitchen, int? StationId = null, string? StationName = null, bool? MarkPrinted = null);
 sealed record AppendItemsReq(List<OrderItemRequest> Items);
 sealed record DeliveryStatusReq(string? Status);
 sealed record DriverHandoverReq(List<int>? OrderIds);
