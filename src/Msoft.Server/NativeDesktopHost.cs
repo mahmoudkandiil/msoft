@@ -477,14 +477,16 @@ public static class NativeDesktopHost
                 if (_webView.CoreWebView2 is null)
                 {
                     await _webView.EnsureCoreWebView2Async(_webEnv);
-                    ConfigureWebViewSettings(_webView.CoreWebView2);
-
-                    _webView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
-                    _webView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
-                    _webView.CoreWebView2.ProcessFailed += OnWebViewProcessFailed;
+                    if (_webView.CoreWebView2 is not null)
+                    {
+                        ConfigureWebViewSettings(_webView.CoreWebView2);
+                        _webView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
+                        _webView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
+                        _webView.CoreWebView2.ProcessFailed += OnWebViewProcessFailed;
+                    }
                 }
 
-                _webView.CoreWebView2.Navigate(_homeUrl);
+                _webView.CoreWebView2?.Navigate(_homeUrl);
             }
             catch (Exception ex)
             {

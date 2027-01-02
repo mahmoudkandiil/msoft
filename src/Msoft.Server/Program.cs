@@ -8,6 +8,7 @@ using Msoft.Core.Data;
 using Msoft.Core.Models;
 using Msoft.Core.Services;
 using Msoft.Server;
+using MenuItem = Msoft.Core.Models.MenuItem;
 
 var bundledWwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 var builder = Directory.Exists(bundledWwwroot)
