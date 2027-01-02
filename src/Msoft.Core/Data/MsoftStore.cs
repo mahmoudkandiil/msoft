@@ -710,7 +710,7 @@ public sealed class MsoftStore : IDisposable
 
     private static void EnsureDefaults(DataSnapshot s)
     {
-        s.SchemaVersion = 4;
+        s.SchemaVersion = 5;
         s.PrintJobs ??= new();
         s.Categories ??= new();
         s.MenuItems ??= new();
@@ -722,6 +722,8 @@ public sealed class MsoftStore : IDisposable
         s.DailyClosures ??= new();
         s.BackupLogs ??= new();
         s.AttendanceRecords ??= new();
+        s.Coupons ??= new();
+        s.ComboMeals ??= new();
 
         // Normalize all employees' Department & Role so legacy accounts upgrade cleanly
         foreach (var u in s.Users)
@@ -729,6 +731,8 @@ public sealed class MsoftStore : IDisposable
             u.Department = AuthService.NormalizeDepartment(u.Department, u.Role);
             u.Role = AuthService.RoleForDepartment(u.Department, u.Role);
         }
+
+        foreach (var mi in s.MenuItems) mi.Modifiers ??= new();
 
         // Normalize customer types (individual | company)
         foreach (var c in s.Customers)
@@ -865,6 +869,8 @@ public sealed class MsoftStore : IDisposable
         SyncSeq(s, "daily_closure", s.DailyClosures.Select(x => x.Id));
         SyncSeq(s, "backup_log", s.BackupLogs.Select(x => x.Id));
         SyncSeq(s, "attendance", s.AttendanceRecords.Select(x => x.Id));
+        SyncSeq(s, "coupon", s.Coupons.Select(x => x.Id));
+        SyncSeq(s, "combo", s.ComboMeals.Select(x => x.Id));
     }
 
     public object VerifyDatabaseIntegrity()
@@ -888,6 +894,9 @@ public sealed class MsoftStore : IDisposable
             var hasSchemaV4Tables = hasSchemaV3Tables &&
                 sqlSchema.Contains("dbo.Employees") &&
                 sqlSchema.Contains("dbo.AttendanceRecords");
+            var hasSchemaV5Tables = hasSchemaV4Tables &&
+                sqlSchema.Contains("dbo.Coupons") &&
+                sqlSchema.Contains("dbo.ComboMeals");
 
             var catIds = s.Categories.Select(c => c.Id).ToHashSet();
             var printerIds = s.KitchenPrinters.Select(p => p.Id).ToHashSet();
@@ -931,6 +940,7 @@ public sealed class MsoftStore : IDisposable
                 sqlServerSchemaV2Ready = hasSchemaV3Tables,
                 sqlServerSchemaV3Ready = hasSchemaV3Tables,
                 sqlServerSchemaV4Ready = hasSchemaV4Tables,
+                sqlServerSchemaV5Ready = hasSchemaV5Tables,
                 lastSqlError = _lastSqlError,
                 trialBalanceBalanced = tb.IsBalanced,
                 balanceSheetBalanced = bs.IsBalanced,

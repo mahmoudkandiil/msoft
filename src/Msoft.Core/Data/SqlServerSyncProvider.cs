@@ -219,6 +219,8 @@ public sealed class SqlServerSyncProvider
                 DELETE FROM dbo.JournalEntries;
                 DELETE FROM dbo.StocktakeLines;
                 DELETE FROM dbo.Stocktakes;
+                DELETE FROM dbo.Coupons;
+                DELETE FROM dbo.ComboMeals;
                 DELETE FROM dbo.AttendanceRecords;
                 DELETE FROM dbo.Employees;
                 DELETE FROM dbo.BackupLogs;
@@ -255,6 +257,45 @@ public sealed class SqlServerSyncProvider
             cmd.Parameters.AddWithValue("@Sal", emp.MonthlySalary);
             cmd.Parameters.AddWithValue("@Act", emp.IsActive);
             cmd.Parameters.AddWithValue("@Ca", emp.CreatedAt);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var cp in snap.Coupons)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.Coupons (Id, Code, NameAr, NameEn, DiscountType, DiscountValue, MinOrderAmount, MaxDiscountAmount, ValidFrom, ValidTo, HappyHourStart, HappyHourEnd, MaxUses, UsedCount, IsActive) VALUES (@Id, @Cd, @Ar, @En, @Dt, @Dv, @Min, @Max, @Vf, @Vt, @Hs, @He, @Mu, @Uc, @Act)";
+            cmd.Parameters.AddWithValue("@Id", cp.Id);
+            cmd.Parameters.AddWithValue("@Cd", cp.Code);
+            cmd.Parameters.AddWithValue("@Ar", cp.NameAr);
+            cmd.Parameters.AddWithValue("@En", cp.NameEn);
+            cmd.Parameters.AddWithValue("@Dt", cp.DiscountType);
+            cmd.Parameters.AddWithValue("@Dv", cp.DiscountValue);
+            cmd.Parameters.AddWithValue("@Min", cp.MinOrderAmount);
+            cmd.Parameters.AddWithValue("@Max", cp.MaxDiscountAmount);
+            cmd.Parameters.AddWithValue("@Vf", cp.ValidFrom);
+            cmd.Parameters.AddWithValue("@Vt", cp.ValidTo);
+            cmd.Parameters.AddWithValue("@Hs", cp.HappyHourStart);
+            cmd.Parameters.AddWithValue("@He", cp.HappyHourEnd);
+            cmd.Parameters.AddWithValue("@Mu", cp.MaxUses);
+            cmd.Parameters.AddWithValue("@Uc", cp.UsedCount);
+            cmd.Parameters.AddWithValue("@Act", cp.IsActive);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var cm in snap.ComboMeals)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO dbo.ComboMeals (Id, NameAr, NameEn, DescriptionAr, ComboPrice, RegularPrice, IsActive, ItemsJson) VALUES (@Id, @Ar, @En, @Ds, @Cp, @Rp, @Act, @Ij)";
+            cmd.Parameters.AddWithValue("@Id", cm.Id);
+            cmd.Parameters.AddWithValue("@Ar", cm.NameAr);
+            cmd.Parameters.AddWithValue("@En", cm.NameEn);
+            cmd.Parameters.AddWithValue("@Ds", cm.DescriptionAr);
+            cmd.Parameters.AddWithValue("@Cp", cm.ComboPrice);
+            cmd.Parameters.AddWithValue("@Rp", cm.RegularPrice);
+            cmd.Parameters.AddWithValue("@Act", cm.IsActive);
+            cmd.Parameters.AddWithValue("@Ij", JsonSerializer.Serialize(cm.Items));
             cmd.ExecuteNonQuery();
         }
 

@@ -4,31 +4,176 @@
 
   function computeCartTotals() {
     const itemsGross = Math.round(state.posCart.reduce((acc, c) => acc + c.price * c.qty, 0) * 100) / 100;
-    const discount = Math.min(itemsGross, Math.max(0, Number(state.posDiscount || 0)));
+    const manualDisc = Math.max(0, Number(state.posDiscount || 0));
+    const couponDisc = Math.max(0, Number(state.posCouponDiscount || 0));
+    const discount = Math.min(itemsGross, Math.round((manualDisc + couponDisc) * 100) / 100);
     const deliveryFee = state.posOrderType === 'delivery' ? Number(state.settings?.defaultDeliveryFee || 0) : 0;
     const entered = Math.max(0, Math.round((itemsGross - discount + deliveryFee) * 100) / 100);
     const tax = calcTaxPreview(entered);
-    return { itemsGross, discount, deliveryFee, ...tax };
+    return { itemsGross, manualDisc, couponDisc, discount, deliveryFee, ...tax };
   }
 
-  function addToCart(item) {
-    const ex = state.posCart.find(c => c.id === item.id);
+  function syncCustomerDisplay(paidOrder = null) {
+    try {
+      const totals = computeCartTotals();
+      const cust = state.posCustomerId ? state.customers.find(c => c.id === Number(state.posCustomerId)) : null;
+      const payload = paidOrder ? {
+        mode: 'paid',
+        orderType: paidOrder.orderType || 'takeaway',
+        customerName: paidOrder.customerName || '',
+        total: Number(paidOrder.totalAmount || 0),
+        items: [],
+        lastPaid: {
+          orderNo: paidOrder.orderNo,
+          totalAmount: Number(paidOrder.totalAmount || 0),
+          paidAmount: Number(paidOrder.cashPaid || paidOrder.cardPaid || paidOrder.totalAmount || 0),
+          changeGiven: Number(paidOrder.changeGiven || 0),
+          loyaltyPointsEarned: Number(paidOrder.loyaltyPointsEarned || 0)
+        }
+      } : {
+        mode: state.posCart.length > 0 ? 'cart' : 'idle',
+        orderType: state.posOrderType || 'takeaway',
+        customerName: cust ? (cust.customerType === 'company' ? (cust.companyName || cust.name) : cust.name) : '',
+        customerLoyaltyPoints: Number(cust?.loyaltyPoints || 0),
+        couponCode: state.posCouponCode || '',
+        subtotal: totals.itemsGross,
+        discount: totals.discount,
+        deliveryFee: totals.deliveryFee,
+        tax: totals.tax,
+        total: totals.total,
+        items: state.posCart.map(c => ({
+          nameAr: c.nameAr, nameEn: c.nameEn || c.nameAr,
+          quantity: c.qty, unitPrice: c.price, lineTotal: Math.round(c.price * c.qty * 100) / 100,
+          modifiersSummary: c.modifiersSummary || '', notes: c.notes || ''
+        }))
+      };
+      api('/api/customer-display/sync', { method: 'POST', body: payload }).catch(() => {});
+    } catch { }
+  }
+
+  function pushLineToCart(item, extraPrice = 0, modifiersSummary = '', notes = '') {
+    const unitPrice = Math.round((Number(item.price) + Number(extraPrice || 0)) * 100) / 100;
+    const cartKey = `${item.id}|${modifiersSummary}|${notes}`;
+    const ex = state.posCart.find(c => c.cartKey === cartKey);
     if (ex) ex.qty += 1;
-    else state.posCart.push({ id: item.id, nameAr: item.nameAr, nameEn: item.nameEn || item.nameAr, price: Number(item.price), qty: 1 });
+    else state.posCart.push({
+      cartKey, id: item.id, nameAr: item.nameAr, nameEn: item.nameEn || item.nameAr,
+      basePrice: Number(item.price), extraPrice: Number(extraPrice || 0), price: unitPrice,
+      modifiersSummary: modifiersSummary || '', notes: notes || '', qty: 1
+    });
+    syncCustomerDisplay();
     render();
   }
 
-  function changeQty(itemId, delta) {
-    const idx = state.posCart.findIndex(c => c.id === itemId);
-    if (idx === -1) return;
+  function openModifierPickerModal(item) {
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    const mods = item.modifiers || [];
+    const sizes = mods.filter(m => m.groupType === 'size');
+    const addons = mods.filter(m => m.groupType === 'addon');
+    const notes = mods.filter(m => m.groupType === 'note');
+    let selectedSizeId = sizes.length ? sizes[0].id : null;
+    const chosenIds = new Set();
+    let customNote = '';
+
+    const drawModModal = () => {
+      const picked = [];
+      let extra = 0;
+      if (selectedSizeId) {
+        const sz = sizes.find(x => x.id === selectedSizeId);
+        if (sz) { picked.push(sz); extra += Number(sz.priceDelta || 0); }
+      }
+      for (const m of [...addons, ...notes]) {
+        if (chosenIds.has(m.id)) { picked.push(m); extra += Number(m.priceDelta || 0); }
+      }
+      const totalUnit = Number(item.price) + extra;
+
+      openModal(`🍔 ${pick(item.nameAr, item.nameEn)} — ${fmt(totalUnit)}`, `
+        ${sizes.length ? `
+          <div style="margin-bottom:12px">
+            <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px">📏 ${bi('اختر المقاس', 'Choose Size')}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${sizes.map(sz => `<button type="button" class="btn btn-sm ${selectedSizeId === sz.id ? 'btn-primary' : ''}" data-pick-sz="${sz.id}">${esc(pick(sz.nameAr, sz.nameEn))}${sz.priceDelta > 0 ? ` (+${fmt(sz.priceDelta)})` : ''}</button>`).join('')}
+            </div>
+          </div>` : ''}
+        ${addons.length ? `
+          <div style="margin-bottom:12px">
+            <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px">🧀 ${bi('إضافات اختيارية', 'Optional Add-ons')}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${addons.map(a => `<button type="button" class="btn btn-sm ${chosenIds.has(a.id) ? 'btn-success' : ''}" data-pick-ad="${a.id}">${chosenIds.has(a.id) ? '✓ ' : '+ '}${esc(pick(a.nameAr, a.nameEn))}${a.priceDelta > 0 ? ` (+${fmt(a.priceDelta)})` : ''}</button>`).join('')}
+            </div>
+          </div>` : ''}
+        ${notes.length ? `
+          <div style="margin-bottom:12px">
+            <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px">📝 ${bi('ملاحظات سريعة للمطبخ', 'Quick Kitchen Notes')}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${notes.map(nt => `<button type="button" class="btn btn-sm ${chosenIds.has(nt.id) ? 'btn-accent' : ''}" data-pick-ad="${nt.id}">${chosenIds.has(nt.id) ? '✓ ' : ''}${esc(pick(nt.nameAr, nt.nameEn))}</button>`).join('')}
+            </div>
+          </div>` : ''}
+        <div class="field"><label>${bi('ملاحظة إضافية للمطبخ (اختياري)', 'Custom Kitchen Note (Optional)')}</label><input id="mod-custom-note" class="input" value="${esc(customNote)}" placeholder="${bi('مثال: مطهو جيداً / صوص جانبي', 'e.g. Well done / Sauce on side')}" /></div>
+        <button type="button" class="btn btn-primary btn-lg" id="btn-mod-add-cart" style="width:100%">➕ ${bi('إضافة للسلة', 'Add to Cart')} (${fmt(totalUnit)})</button>`);
+
+      document.getElementById('mod-custom-note')?.addEventListener('input', (e) => { customNote = e.target.value; });
+      document.querySelectorAll('[data-pick-sz]').forEach(b => { b.onclick = () => { selectedSizeId = Number(b.dataset.pickSz); drawModModal(); }; });
+      document.querySelectorAll('[data-pick-ad]').forEach(b => {
+        b.onclick = () => {
+          const id = Number(b.dataset.pickAd);
+          if (chosenIds.has(id)) chosenIds.delete(id); else chosenIds.add(id);
+          drawModModal();
+        };
+      });
+      document.getElementById('btn-mod-add-cart').onclick = () => {
+        const summary = picked.map(m => pick(m.nameAr, m.nameEn)).join('، ');
+        closeModal();
+        pushLineToCart(item, extra, summary, customNote.trim());
+      };
+    };
+    drawModModal();
+  }
+
+  function addToCart(item) {
+    if (Array.isArray(item.modifiers) && item.modifiers.length > 0) {
+      openModifierPickerModal(item);
+      return;
+    }
+    pushLineToCart(item, 0, '', '');
+  }
+
+  function addComboToCart(combo) {
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    let regSum = 0;
+    for (const ci of (combo.items || [])) {
+      const mi = state.items.find(m => m.id === ci.menuItemId);
+      if (!mi) continue;
+      regSum += Number(mi.price) * ci.quantity;
+      for (let q = 0; q < ci.quantity; q++) {
+        pushLineToCart(mi, 0, `🍱 ${combo.nameAr}`, '');
+      }
+    }
+    const saving = Math.max(0, Math.round((regSum - Number(combo.comboPrice || 0)) * 100) / 100);
+    if (saving > 0) {
+      state.posDiscount = Math.round((Number(state.posDiscount || 0) + saving) * 100) / 100;
+    }
+    syncCustomerDisplay();
+    toast(bi(`تمت إضافة وجبة الكومبو «${combo.nameAr}»!`, `Added combo "${combo.nameAr}"!`), 'success');
+    render();
+  }
+
+  function changeQty(cartIdx, delta) {
+    const idx = Number(cartIdx);
+    if (idx < 0 || idx >= state.posCart.length) return;
     state.posCart[idx].qty += delta;
     if (state.posCart[idx].qty <= 0) state.posCart.splice(idx, 1);
+    syncCustomerDisplay();
     render();
   }
 
   function resetPosAfterOrder() {
     state.posCart = [];
     state.posDiscount = 0;
+    state.posCouponCode = '';
+    state.posCouponDiscount = 0;
     state.posActiveOpenOrderId = null;
     state.posCustomerId = null;
     state.posDriverId = null;
@@ -195,12 +340,26 @@
 
     const canDriverCod = !existingOpenOrder && state.posOrderType === 'delivery' && !!selectedDriver;
     let method = canDriverCod ? 'driver_cod' : 'cash';
+    let redeemPoints = false;
     const renderModalBody = () => {
       const html = `
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:12px;background:var(--primary-soft);margin-bottom:14px">
+        ${(() => {
+          const canRedeem = !existingOpenOrder && s.loyaltyEnabled !== false && selectedCust && Number(selectedCust.loyaltyPoints || 0) >= Number(s.loyaltyMinRedeemPoints || 10);
+          const ptsAvail = Number(selectedCust?.loyaltyPoints || 0);
+          const ptVal = Number(s.loyaltyPointValue || 0.5);
+          const maxDisc = Math.min(totals.total, Math.round(ptsAvail * ptVal * 100) / 100);
+          const effTotal = redeemPoints && canRedeem ? Math.max(0, Math.round((totals.total - maxDisc) * 100) / 100) : totals.total;
+          return `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:12px;background:var(--primary-soft);margin-bottom:12px">
           <span style="font-weight:700">${esc(t('amountDue'))} (${esc(s.countryCode || 'SA')})</span>
-          <span style="font-size:1.5rem;font-weight:800;color:var(--primary)">${fmt(totals.total)}</span>
+          <span style="font-size:1.5rem;font-weight:800;color:var(--primary)">${fmt(effTotal)}</span>
         </div>
+        ${canRedeem ? `
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:10px;background:var(--warning-soft);border:1px solid var(--warning);margin-bottom:12px;cursor:pointer;font-size:0.86rem;font-weight:800">
+            <span><input type="checkbox" id="chk-redeem-loyalty" ${redeemPoints ? 'checked' : ''} style="margin-inline-end:6px" /> ⭐ ${bi(`استبدال ${ptsAvail} نقطة ولاء للعميل`, `Redeem ${ptsAvail} Loyalty Points`)}</span>
+            <span style="color:var(--success)">-${fmt(maxDisc)}</span>
+          </label>` : ''}`;
+        })()}
 
         ${!existingOpenOrder && state.posOrderType === 'delivery' ? `
           <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);margin-bottom:12px;font-size:0.83rem">
@@ -271,6 +430,7 @@
 
       openModal(existingOpenOrder ? `${t('settleNow')} — ${existingOpenOrder.tableCode || existingOpenOrder.orderNo}` : t('confirmPaymentTitle'), html);
 
+      document.getElementById('chk-redeem-loyalty')?.addEventListener('change', (e) => { redeemPoints = e.target.checked; renderModalBody(); });
       document.querySelectorAll('[data-pm]').forEach(b => {
         b.onclick = () => { method = b.dataset.pm; renderModalBody(); };
       });
@@ -330,6 +490,8 @@
                 customerId: selectedCustomerId,
                 driverId: state.posOrderType === 'delivery' && state.posDriverId ? Number(state.posDriverId) : null,
                 discountAmount: Number(state.posDiscount || 0),
+                couponCode: state.posCouponCode || '',
+                redeemLoyaltyPoints: (redeemPoints && selectedCust) ? Number(selectedCust.loyaltyPoints || 0) : 0,
                 payNow: true,
                 paymentMethod: method,
                 cashPaid,
@@ -338,13 +500,14 @@
                 buyerCompanyName,
                 buyerVatNumber,
                 buyerCrNumber: custObj?.crNumber || '',
-                items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty }))
+                items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty, extraPrice: Number(c.extraPrice || 0), modifiersSummary: c.modifiersSummary || '', notes: c.notes || '' }))
               }
             });
             resetPosAfterOrder();
           }
 
           state.lastOrderResult = res;
+          syncCustomerDisplay(res.order);
           await refreshCoreData();
           closeModal();
           const printedDirect = !!(res.printResult && (res.printResult.receiptPrintedDirect || res.printResult.kitchenPrintedDirect));
@@ -374,7 +537,7 @@
       if (state.posActiveOpenOrderId) {
         res = await api(`/api/orders/${state.posActiveOpenOrderId}/items`, {
           method: 'POST',
-          body: { items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty })) }
+          body: { items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty, extraPrice: Number(c.extraPrice || 0), modifiersSummary: c.modifiersSummary || '', notes: c.notes || '' })) }
         });
         toast(state.lang === 'en' ? `Added items to ${res.order.orderNo}` : `تمت إضافة الأصناف على الفاتورة ${res.order.orderNo}`, 'success');
       } else {
@@ -391,7 +554,7 @@
             customerId: state.posCustomerId,
             discountAmount: Number(state.posDiscount || 0),
             payNow: false,
-            items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty }))
+            items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty, extraPrice: Number(c.extraPrice || 0), modifiersSummary: c.modifiersSummary || '', notes: c.notes || '' }))
           }
         });
         toast(state.lang === 'en' ? `Order ${res.order.orderNo} held on table` : `تم فتح الطلب ${res.order.orderNo} على الطاولة`, 'success');
@@ -451,6 +614,13 @@
               </button>`).join('')}
           </div>
 
+          ${(state.combos || []).filter(c => c.isActive).length > 0 ? `
+            <div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px">
+              ${(state.combos || []).filter(c => c.isActive).map(cb => `
+                <button type="button" class="btn btn-sm" data-add-combo="${cb.id}" style="border-color:var(--primary);background:var(--primary-soft);color:var(--primary);white-space:nowrap;font-weight:800">
+                  🍱 ${esc(cb.nameAr)} • <b>${fmt(cb.comboPrice)}</b>
+                </button>`).join('')}
+            </div>` : ''}
           <div class="menu-grid">
             ${filteredItems.length === 0 ? `
               <div class="card" style="grid-column:1 / -1;text-align:center;padding:34px 20px">
@@ -469,7 +639,7 @@
                     <div class="menu-card-title">${esc(pick(it.nameAr, it.nameEn))}</div>
                     <div class="menu-card-sub">${esc(state.lang === 'en' ? it.sku : (it.nameEn || it.sku))}${pr ? ` • 🖨️ ${esc(pick(pr.nameAr, pr.nameEn))}` : ''}</div>
                   </div>
-                  <div class="menu-card-price">${fmt(it.price)}</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:4px"><div class="menu-card-price">${fmt(it.price)}</div>${(it.modifiers && it.modifiers.length) ? `<span class="badge badge-primary" style="font-size:0.68rem">⚙️ +${it.modifiers.length}</span>` : ''}</div>
                 </button>`;
             }).join('')}
           </div>
@@ -535,22 +705,32 @@
           <div class="pos-cart-items">
             ${state.posCart.length === 0
               ? `<div style="text-align:center;color:var(--text-muted);padding:30px 10px">${esc(t('cartHint'))}</div>`
-              : state.posCart.map(c => `
+              : state.posCart.map((c, idx) => `
                 <div class="cart-row">
                   <div style="min-width:0">
                     <div style="font-weight:700;font-size:0.9rem">${esc(pick(c.nameAr, c.nameEn))}</div>
+                    ${c.modifiersSummary ? `<div style="font-size:0.74rem;color:var(--primary);font-weight:700">+ ${esc(c.modifiersSummary)}</div>` : ''}
+                    ${c.notes ? `<div style="font-size:0.73rem;color:var(--warning);font-weight:700">📝 ${esc(c.notes)}</div>` : ''}
                     <div style="font-size:0.78rem;color:var(--text-muted)">${fmt(c.price)} × ${c.qty} = <b>${fmt(c.price * c.qty)}</b></div>
                   </div>
                   <div class="cart-qty">
-                    <button type="button" class="qty-btn" data-dec="${c.id}">−</button>
+                    <button type="button" class="qty-btn" data-note-idx="${idx}" title="ملاحظة للمطبخ">📝</button>
+                    <button type="button" class="qty-btn" data-dec="${idx}">−</button>
                     <strong style="min-width:20px;text-align:center">${c.qty}</strong>
-                    <button type="button" class="qty-btn" data-inc="${c.id}">+</button>
+                    <button type="button" class="qty-btn" data-inc="${idx}">+</button>
                   </div>
                 </div>`).join('')}
           </div>
 
           <!-- STICKY PINNED CHECKOUT FOOTER -->
           <div class="pos-cart-footer">
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">
+              <input id="pos-coupon-input" class="input" dir="ltr" style="padding:5px 8px;font-size:0.8rem;text-transform:uppercase" placeholder="🎟️ ${state.lang === 'en' ? 'Coupon code...' : 'كود كوبون الخصم...'}" value="${esc(state.posCouponCode || '')}" />
+              ${state.posCouponCode
+                ? `<button type="button" class="btn btn-danger btn-sm" id="btn-pos-coupon-clear">✕</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" id="btn-pos-coupon-apply">${state.lang === 'en' ? 'Apply' : 'تطبيق'}</button>`}
+            </div>
+            ${state.posCouponCode && state.posCouponDiscount > 0 ? `<div style="font-size:0.76rem;color:var(--success);font-weight:800;margin-bottom:4px">🎟️ ${esc(state.posCouponCode)}: -${fmt(state.posCouponDiscount)}</div>` : ''}
             <div style="display:flex;gap:8px;align-items:center">
               <label style="font-size:0.8rem;font-weight:700;white-space:nowrap">${esc(t('discount'))}</label>
               <input id="pos-discount-input" class="input" type="number" step="0.5" min="0" value="${state.posDiscount || 0}" style="padding:5px 8px" />
@@ -588,7 +768,7 @@
     });
     document.getElementById('btn-pos-open-shift-top')?.addEventListener('click', openQuickShiftModal);
     document.getElementById('btn-cancel-append')?.addEventListener('click', () => { state.posActiveOpenOrderId = null; render(); });
-    document.getElementById('btn-clear-cart')?.addEventListener('click', () => { state.posCart = []; render(); });
+    document.getElementById('btn-clear-cart')?.addEventListener('click', () => { state.posCart = []; state.posCouponCode = ''; state.posCouponDiscount = 0; syncCustomerDisplay(); render(); });
 
     host.querySelectorAll('[data-cat]').forEach(b => { b.onclick = () => { state.posCategoryId = b.dataset.cat; render(); }; });
     host.querySelectorAll('[data-item-id]').forEach(b => {
@@ -610,6 +790,42 @@
     });
     document.getElementById('btn-pos-add-cust')?.addEventListener('click', () => openQuickAddCustomerModal(() => render(), state.posCustomerSearch || ''));
 
+    host.querySelectorAll('[data-add-combo]').forEach(b => {
+      b.onclick = () => {
+        const cb = (state.combos || []).find(x => x.id === Number(b.dataset.addCombo));
+        if (cb) addComboToCart(cb);
+      };
+    });
+    host.querySelectorAll('[data-note-idx]').forEach(b => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.noteIdx);
+        const line = state.posCart[idx];
+        if (!line) return;
+        openModal(state.lang === 'en' ? 'Kitchen Note' : 'ملاحظة للمطبخ على الصنف', `
+          <div class="field"><label>${esc(line.nameAr)}</label><input id="cart-line-note" class="input" value="${esc(line.notes || '')}" placeholder="${state.lang === 'en' ? 'No onions, extra hot...' : 'بدون بصل، حار زيادة...'}" /></div>
+          <button type="button" class="btn btn-primary" id="btn-save-line-note" style="width:100%">💾 ${esc(t('save'))}</button>`);
+        document.getElementById('cart-line-note')?.focus();
+        document.getElementById('btn-save-line-note').onclick = () => {
+          line.notes = (document.getElementById('cart-line-note')?.value || '').trim();
+          closeModal(); syncCustomerDisplay(); render();
+        };
+      };
+    });
+    document.getElementById('btn-pos-coupon-apply')?.addEventListener('click', async () => {
+      const code = (document.getElementById('pos-coupon-input')?.value || '').trim().toUpperCase();
+      if (!code) return;
+      try {
+        const res = await api('/api/coupons/validate', { method: 'POST', body: { code, orderGross: totals.itemsGross } });
+        state.posCouponCode = res.coupon.code;
+        state.posCouponDiscount = Number(res.discountAmount || 0);
+        syncCustomerDisplay();
+        toast(state.lang === 'en' ? `Coupon ${code} applied (-${fmt(state.posCouponDiscount)})` : `تم تطبيق الكوبون ${code} (خصم ${fmt(state.posCouponDiscount)})`, 'success');
+        render();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    document.getElementById('btn-pos-coupon-clear')?.addEventListener('click', () => {
+      state.posCouponCode = ''; state.posCouponDiscount = 0; syncCustomerDisplay(); render();
+    });
     host.querySelectorAll('[data-inc]').forEach(b => { b.onclick = () => changeQty(Number(b.dataset.inc), 1); });
     host.querySelectorAll('[data-dec]').forEach(b => { b.onclick = () => changeQty(Number(b.dataset.dec), -1); });
     document.getElementById('pos-discount-input').onchange = (e) => { state.posDiscount = Math.max(0, Number(e.target.value || 0)); render(); };
@@ -636,13 +852,15 @@
             buyerVatNumber: custObj?.customerType === 'company' ? (custObj.taxNumber || '') : '',
             buyerCrNumber: custObj?.customerType === 'company' ? (custObj.crNumber || '') : '',
             discountAmount: Number(state.posDiscount || 0),
+            couponCode: state.posCouponCode || '',
             payNow: true,
             paymentMethod: 'cash',
             cashPaid: totals.total,
-            items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty }))
+            items: state.posCart.map(c => ({ menuItemId: c.id, quantity: c.qty, extraPrice: Number(c.extraPrice || 0), modifiersSummary: c.modifiersSummary || '', notes: c.notes || '' }))
           }
         });
         state.lastOrderResult = res;
+        syncCustomerDisplay(res.order);
         resetPosAfterOrder();
         await refreshCoreData();
         const printedDirect = !!(res.printResult && (res.printResult.receiptPrintedDirect || res.printResult.kitchenPrintedDirect));
@@ -860,6 +1078,7 @@
                   <td><span class="badge ${o.status === 'paid' ? 'badge-success' : (o.status === 'refunded' || o.status === 'void') ? 'badge-danger' : 'badge-warning'}">${esc(o.status)}</span></td>
                   <td style="display:flex;gap:6px;flex-wrap:wrap">
                     <button type="button" class="btn btn-sm" data-view-ord="${o.id}">${esc(t('viewPrint'))}</button>
+                    <button type="button" class="btn btn-sm" data-wa-ord="${o.id}" style="color:var(--success);border-color:var(--success)" title="WhatsApp">📲</button>
                     ${o.status === 'paid' && remCr > 0.009 ? `<button type="button" class="btn btn-success btn-sm" data-settle-cr="${o.id}">💳 ${bi('سداد الآجل', 'Settle Credit')}</button>` : ''}
                     ${isManagement && o.status === 'paid' ? `<button type="button" class="btn btn-danger btn-sm" data-refund-ord="${o.id}">🔐 ${esc(t('refund'))}</button>` : ''}
                   </td>
@@ -872,6 +1091,12 @@
 
     host.querySelectorAll('[data-ord-flt]').forEach(b => {
       b.onclick = () => { ordersFilter = b.dataset.ordFlt; render(); };
+    });
+    host.querySelectorAll('[data-wa-ord]').forEach(b => {
+      b.onclick = () => {
+        const o = orders.find(x => x.id === Number(b.dataset.waOrd));
+        if (o && window.MsoftWhatsApp) window.MsoftWhatsApp.sendInvoiceToCustomer(o);
+      };
     });
     host.querySelectorAll('[data-view-ord]').forEach(b => {
       b.onclick = () => {

@@ -28,6 +28,11 @@
     posActiveOpenOrderId: null,
     posSubmitting: false,
     lastOrderResult: null,
+    coupons: [],
+    combos: [],
+    alertsCount: 0,
+    posCouponCode: '',
+    posCouponDiscount: 0,
   };
 
   function t(key) {
@@ -220,7 +225,7 @@
   }
 
   async function refreshCoreData() {
-    const [settings, network, countries, menu, tables, printers, customers, shiftRes, drivers, departments] = await Promise.all([
+    const [settings, network, countries, menu, tables, printers, customers, shiftRes, drivers, departments, combos, alertsRes] = await Promise.all([
       api('/api/settings'),
       api('/api/network-info'),
       api('/api/countries'),
@@ -231,6 +236,8 @@
       api('/api/shifts/current').catch(() => ({ shift: null })),
       api('/api/employees/drivers').catch(() => []),
       api('/api/departments').catch(() => []),
+      api('/api/combos').catch(() => []),
+      api('/api/alerts').catch(() => ({ count: 0, alerts: [] })),
     ]);
     state.settings = settings;
     if (settings && settings.themeAccent) {
@@ -248,6 +255,8 @@
     state.currentShift = shiftRes.shift || null;
     state.drivers = drivers || [];
     state.departments = departments || [];
+    state.combos = combos || [];
+    state.alertsCount = Number(alertsRes?.count || 0);
   }
 
   async function refreshMenuData() {
@@ -324,6 +333,7 @@
     if (params.get('car') && window.MsoftCarOrders) return window.MsoftCarOrders.renderSafariCarOrdersApp();
     if (params.get('qr')) return renderPublicQrMenu(params.get('qr'));
     if (params.get('display') === 'queue') return renderPublicQueueScreen();
+    if (params.get('display') === 'customer' && window.MsoftCustomerDisplay) return window.MsoftCustomerDisplay.renderPublicCustomerDisplay();
 
     try { state.network = await api('/api/network-info'); } catch { }
 
@@ -421,7 +431,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=1.9.2'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
           <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -623,6 +633,7 @@
           { id: 'purchases', label: t('navPurchases'), icon: '🚚' },
           { id: 'expenses', label: t('navExpenses'), icon: '💸' },
           { id: 'customers', label: t('navCustomers'), icon: '👥' },
+          { id: 'promotions', label: bi('العروض والولاء', 'Promotions & Loyalty'), icon: '🎟️' },
         ]
       },
       {
@@ -648,7 +659,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=1.9.2'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
               <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
@@ -688,6 +699,8 @@
               <button type="button" class="btn btn-sm btn-success" id="btn-topbar-attendance">⏰ ${bi('حضور / انصراف', 'Clock In/Out')}</button>
               ${isAdminOrAcc ? `<button type="button" class="btn btn-sm btn-danger" id="btn-topbar-daily-close">🔒 ${esc(t('dailyCloseBtn'))}</button>` : ''}
               <button type="button" class="btn btn-sm" id="btn-topbar-accent">🎨 ${esc(t('themeColorBtn'))}</button>
+              ${state.user.department !== 'driver' ? `<button type="button" class="btn btn-sm ${state.alertsCount > 0 ? 'btn-danger' : ''}" id="btn-topbar-alerts">🔔 ${state.alertsCount > 0 ? `<b>${state.alertsCount}</b>` : ''}</button>` : ''}
+              <a class="btn btn-sm" href="?display=customer" target="_blank">🖥️ ${bi('شاشة العميل', 'Customer Screen')}</a>
               <a class="btn btn-sm" href="?display=queue" target="_blank">📺 ${esc(t('queueScreen'))}</a>
               <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? `☀️ ${esc(t('lightMode'))}` : `🌙 ${esc(t('darkMode'))}`}</button>
               <button class="btn btn-sm btn-primary" id="btn-toggle-lang">${state.lang === 'ar' ? 'EN' : 'عربي'}</button>
@@ -707,6 +720,7 @@
       if (window.MsoftReports) window.MsoftReports.openDailyCloseModal(() => render());
     });
     document.getElementById('btn-topbar-accent').onclick = openAccentColorModal;
+    document.getElementById('btn-topbar-alerts')?.addEventListener('click', () => { if (window.MsoftAlerts) window.MsoftAlerts.openAlertsModal(); });
     document.getElementById('btn-toggle-theme').onclick = () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem('msoft_theme', state.theme);
@@ -772,7 +786,7 @@
           <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=1.9.2'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
                   <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
@@ -935,7 +949,7 @@
           <div style="min-height:100vh;background:var(--bg);color:var(--text)">
             <header class="public-header" style="padding:16px 24px">
               <div style="display:flex;align-items:center;gap:14px">
-                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=1.9.2'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
                   <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
@@ -1094,6 +1108,8 @@
 
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px">
         <button type="button" class="btn btn-success" id="btn-print-sales-only">🧾 ${bi('طباعة الفاتورة 80mm', 'Print 80mm Invoice')}</button>
+        <button type="button" class="btn" id="btn-wa-customer" style="border-color:#25D366;color:#15803d;font-weight:800">📲 ${bi('واتساب للعميل', 'WhatsApp Customer')}</button>
+        ${order.driverName ? `<button type="button" class="btn" id="btn-wa-driver" style="border-color:var(--primary);color:var(--primary);font-weight:800">🛵 ${bi('واتساب للسائق', 'WhatsApp Driver')}</button>` : ''}
         ${tickets.length ? `<button type="button" class="btn btn-accent" id="btn-print-kitchen-only">🔥 ${bi(`طباعة المطبخ (${tickets.length})`, `Print Kitchen (${tickets.length})`)}</button>` : ''}
         ${tickets.length ? `<button type="button" class="btn" id="btn-print-both">🖨️ ${bi('طباعة الكل', 'Print All')}</button>` : ''}
         <button type="button" class="btn btn-primary" id="btn-receipt-done">${esc(t('closeNewInvoice'))}</button>
@@ -1131,6 +1147,8 @@
     document.getElementById('btn-print-sales-only')?.addEventListener('click', () => triggerPrint(true, false));
     document.getElementById('btn-print-kitchen-only')?.addEventListener('click', () => triggerPrint(false, true));
     document.getElementById('btn-print-both')?.addEventListener('click', () => triggerPrint(true, true));
+    document.getElementById('btn-wa-customer')?.addEventListener('click', () => { if (window.MsoftWhatsApp) window.MsoftWhatsApp.sendInvoiceToCustomer(order); });
+    document.getElementById('btn-wa-driver')?.addEventListener('click', () => { if (window.MsoftWhatsApp) window.MsoftWhatsApp.sendDeliveryToDriver(order); });
     document.getElementById('btn-receipt-done')?.addEventListener('click', closeModal);
 
     // Automatic browser thermal print fallback ONLY when auto-print is enabled AND Windows didn't already print directly

@@ -97,6 +97,7 @@
                   <td>${badges(o) || `<span class="badge">${esc(o.status)}</span>`}</td>
                   <td style="display:flex;gap:6px;flex-wrap:wrap">
                     <button type="button" class="btn btn-sm" data-dview="${o.id}">🧾 ${bi('عرض', 'View')}</button>
+                    ${o.customerPhone ? `<button type="button" class="btn btn-sm" data-dwa="${o.id}" style="color:var(--success);border-color:var(--success)">📲 ${bi('واتساب', 'WA')}</button>` : ''}
                     ${o.orderType === 'delivery' && o.driverId === acc.driverId && o.status !== 'refunded' && o.status !== 'void' && o.deliveryStatus !== 'out_for_delivery' && o.deliveryStatus !== 'delivered'
                       ? `<button type="button" class="btn btn-sm btn-primary" data-dst="out_for_delivery" data-oid="${o.id}">🛵 ${bi('استلمت — في الطريق', 'Picked up')}</button>` : ''}
                     ${o.orderType === 'delivery' && o.driverId === acc.driverId && o.status !== 'refunded' && o.status !== 'void' && o.deliveryStatus !== 'delivered'
@@ -113,6 +114,12 @@
 
     host.querySelectorAll('[data-drange]').forEach(b => { b.onclick = () => { driverRange = b.dataset.drange; render(); }; });
     host.querySelectorAll('[data-dflt]').forEach(b => { b.onclick = () => { driverFilter = b.dataset.dflt; render(); }; });
+    host.querySelectorAll('[data-dwa]').forEach(b => {
+      b.onclick = () => {
+        const o = orders.find(x => x.id === Number(b.dataset.dwa));
+        if (o && window.MsoftWhatsApp) window.MsoftWhatsApp.sendInvoiceToCustomer(o);
+      };
+    });
     host.querySelectorAll('[data-dview]').forEach(b => {
       b.onclick = () => {
         const o = orders.find(x => x.id === Number(b.dataset.dview));

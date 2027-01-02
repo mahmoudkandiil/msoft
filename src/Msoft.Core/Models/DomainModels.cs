@@ -127,6 +127,14 @@ public sealed class AppSettings
 
     // UI Appearance (White Theme + Customizable Accent Color)
     public string ThemeAccent { get; set; } = "emerald"; // emerald | blue | navy | teal | purple | crimson | amber | slate
+
+    // Loyalty Points & Smart Alerts (v2.0.0)
+    public bool LoyaltyEnabled { get; set; } = true;
+    public decimal LoyaltyPointsPer10 { get; set; } = 1m;     // Earn 1 point per 10 currency units
+    public decimal LoyaltyPointValue { get; set; } = 0.50m;   // Each redeemed point = 0.50 currency discount
+    public int LoyaltyMinRedeemPoints { get; set; } = 10;     // Minimum points required to redeem
+    public int KitchenAlertMinutes { get; set; } = 15;        // Alert if KDS order waits > N minutes
+    public decimal DriverCashAlertLimit { get; set; } = 500m; // Alert if driver holds > N cash
 }
 
 /// <summary>Employee attendance (check-in / check-out) log entry (Schema v4).</summary>
@@ -237,6 +245,18 @@ public sealed class MenuItem
     public bool IsAvailable { get; set; } = true;
     public int? KitchenPrinterId { get; set; } // Optional per-item override
     public string ImageDataUrl { get; set; } = ""; // Optional product image (Base64 data URL)
+    public List<MenuItemModifier> Modifiers { get; set; } = new();
+}
+
+/// <summary>Item modifier, size option, add-on or quick kitchen note (v2.0.0).</summary>
+public sealed class MenuItemModifier
+{
+    public int Id { get; set; }
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    /// <summary>size | addon | note</summary>
+    public string GroupType { get; set; } = "addon";
+    public decimal PriceDelta { get; set; }
 }
 
 public sealed class DiningTable
@@ -307,6 +327,13 @@ public sealed class Order
     public decimal WalletPaid { get; set; }
     public decimal ChangeGiven { get; set; }
 
+    // Coupons & Loyalty Points (v2.0.0)
+    public string CouponCode { get; set; } = "";
+    public decimal CouponDiscount { get; set; }
+    public int LoyaltyPointsEarned { get; set; }
+    public int LoyaltyPointsRedeemed { get; set; }
+    public decimal LoyaltyDiscount { get; set; }
+
     // B2B Company Invoice & ZATCA Phase 1 QR ONLY
     public bool IsB2bInvoice { get; set; }
     public string BuyerCompanyName { get; set; } = "";
@@ -358,6 +385,7 @@ public sealed class OrderItem
     public decimal UnitPrice { get; set; }
     public decimal UnitCost { get; set; }
     public decimal LineTotal { get; set; }
+    public string ModifiersSummary { get; set; } = "";
     public string Notes { get; set; } = "";
     public int? StationId { get; set; }
     public string StationNameAr { get; set; } = "";
@@ -474,6 +502,9 @@ public sealed class Customer
     public decimal CreditBalance { get; set; }
     public int OrdersCount { get; set; }
     public decimal TotalSpent { get; set; }
+    public int LoyaltyPoints { get; set; }
+    public int TotalPointsEarned { get; set; }
+    public int TotalPointsRedeemed { get; set; }
 }
 
 public sealed class CustomerFeedback
@@ -624,9 +655,51 @@ public sealed class BackupLogEntry
     public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
 }
 
+/// <summary>Discount coupon / promo code / happy-hour deal (v2.0.0).</summary>
+public sealed class Coupon
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = "";
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    /// <summary>percent | fixed</summary>
+    public string DiscountType { get; set; } = "percent";
+    public decimal DiscountValue { get; set; } = 10m;
+    public decimal MinOrderAmount { get; set; }
+    public decimal MaxDiscountAmount { get; set; }
+    public string ValidFrom { get; set; } = "";       // YYYY-MM-DD (optional)
+    public string ValidTo { get; set; } = "";         // YYYY-MM-DD (optional)
+    public string HappyHourStart { get; set; } = "";  // HH:mm (optional)
+    public string HappyHourEnd { get; set; } = "";    // HH:mm (optional)
+    public int MaxUses { get; set; }                  // 0 = unlimited
+    public int UsedCount { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class ComboMealItem
+{
+    public int MenuItemId { get; set; }
+    public string ItemNameAr { get; set; } = "";
+    public int Quantity { get; set; } = 1;
+}
+
+/// <summary>Bundled combo meal offered at a special package price (v2.0.0).</summary>
+public sealed class ComboMeal
+{
+    public int Id { get; set; }
+    public string NameAr { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string DescriptionAr { get; set; } = "";
+    public decimal ComboPrice { get; set; }
+    public decimal RegularPrice { get; set; }
+    public string ImageDataUrl { get; set; } = "";
+    public bool IsActive { get; set; } = true;
+    public List<ComboMealItem> Items { get; set; } = new();
+}
+
 public sealed class DataSnapshot
 {
-    public int SchemaVersion { get; set; } = 4;
+    public int SchemaVersion { get; set; } = 5;
     public AppSettings Settings { get; set; } = new();
     public List<CountryTaxProfile> Countries { get; set; } = new();
     public List<User> Users { get; set; } = new();
@@ -655,5 +728,7 @@ public sealed class DataSnapshot
     public List<StocktakeRecord> Stocktakes { get; set; } = new();
     public List<DailyClosure> DailyClosures { get; set; } = new();
     public List<BackupLogEntry> BackupLogs { get; set; } = new();
+    public List<Coupon> Coupons { get; set; } = new();
+    public List<ComboMeal> ComboMeals { get; set; } = new();
     public Dictionary<string, int> Sequences { get; set; } = new();
 }

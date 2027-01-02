@@ -47,7 +47,7 @@ public static class AuthService
             {
                 "pos", "car_orders", "tables", "kds", "orders", "shifts",
                 "dashboard", "reports", "menu", "inventory", "purchases",
-                "expenses", "customers", "accounting", "branches", "employees", "drivercash", "settings"
+                "expenses", "customers", "accounting", "branches", "employees", "drivercash", "promotions", "settings"
             },
             PermissionsSummaryAr: "صلاحية كاملة على جميع شاشات النظام والإعدادات والموظفين والمحاسبة",
             PermissionsSummaryEn: "Full access to all POS, ERP, Employees, Accounting & Settings"
@@ -58,7 +58,7 @@ public static class AuthService
             NameEn: "Sales / Cashier",
             Role: "cashier",
             DefaultView: "dashboard",
-            AllowedViews: new[] { "dashboard", "pos", "car_orders", "tables", "orders", "drivercash", "shifts", "customers", "menu" },
+            AllowedViews: new[] { "dashboard", "pos", "car_orders", "tables", "orders", "drivercash", "shifts", "customers", "menu", "promotions" },
             PermissionsSummaryAr: "نقطة البيع، طلبات السيارة، الطاولات، سجل الفواتير، الورديات، والعملاء",
             PermissionsSummaryEn: "POS, Car Orders, Tables, Orders, Shifts, Customers & Menu"
         ),
@@ -91,7 +91,7 @@ public static class AuthService
             AllowedViews: new[]
             {
                 "dashboard", "reports", "accounting", "purchases", "expenses",
-                "inventory", "shifts", "orders", "drivercash", "customers", "employees"
+                "inventory", "shifts", "orders", "drivercash", "customers", "employees", "promotions"
             },
             PermissionsSummaryAr: "التقارير والجرد، المحاسبة والقيود، المشتريات والمصروفات، الرواتب والحضور",
             PermissionsSummaryEn: "Reports & Stocktake, Double-Entry Accounting, Purchases, Expenses & Payroll"

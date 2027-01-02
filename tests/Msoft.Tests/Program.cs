@@ -383,8 +383,8 @@ try
         "Trial Balance & Balance Sheet remain 100% balanced after Credit Settlement, Stocktake, Daily Close & Car Orders");
 
     var dbHealthJson = System.Text.Json.JsonSerializer.Serialize(store.VerifyDatabaseIntegrity());
-    Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":4") && dbHealthJson.Contains("\"sqlServerSchemaV4Ready\":true"),
-        "Database integrity audit reports ok=true and Schema v4 compliant");
+    Assert(dbHealthJson.Contains("\"ok\":true") && dbHealthJson.Contains("\"schemaVersion\":5") && dbHealthJson.Contains("\"sqlServerSchemaV5Ready\":true"),
+        "Database integrity audit reports ok=true and Schema v5 compliant");
 
     // 17. v1.5.0: Schema v3 tables, Local PC Backup Folder (Instant + Daily Close + Restore), DB Repair & Audited Bug Fixes
     Assert(schemaSql.Contains("dbo.Categories") && schemaSql.Contains("dbo.Customers") && schemaSql.Contains("dbo.CreditPayments")
@@ -685,7 +685,7 @@ try
 
     Assert(schemaSql.Contains("dbo.Employees") && schemaSql.Contains("dbo.AttendanceRecords")
         && schemaSql.Contains("CustomerType") && schemaSql.Contains("DriverId") && schemaSql.Contains("BuyerCrNumber")
-        && store.Read(s => s.SchemaVersion == 4),
+        && store.Read(s => s.SchemaVersion == 5),
         "SQL Server Schema v4 includes dbo.Employees, dbo.AttendanceRecords, Company Customer & Delivery Driver columns");
 
     var tbFinalV170 = store.Read(AccountingService.GetTrialBalance);
@@ -766,6 +766,66 @@ try
     var bsFinalV180 = store.Read(AccountingService.GetBalanceSheet);
     Assert(tbFinalV180.IsBalanced && bsFinalV180.IsBalanced,
         "Trial Balance & Balance Sheet remain 100% balanced across all v1.8.0 driver COD tests");
+
+
+    // 23. v2.0.0: Item Modifiers, Coupons & Happy Hour, Loyalty Points Earn/Redeem/Refund & SQL Schema v5
+    var promoCoupon = store.Write(s =>
+    {
+        var cp = new Coupon { Id = MsoftStore.NextId(s, "coupon"), Code = "VIP10", NameAr = "خصم 10%", DiscountType = "percent", DiscountValue = 10m, MinOrderAmount = 20m, MaxUses = 2, IsActive = true };
+        s.Coupons.Add(cp);
+        return cp;
+    }, triggerAutoBackup: false);
+
+    var minFail = store.Read(s => OrderService.EvaluateCoupon(s, "VIP10", 10m));
+    Assert(!minFail.IsValid, "Coupon rejects orders below MinOrderAmount");
+    var validEval = store.Read(s => OrderService.EvaluateCoupon(s, "VIP10", 100m));
+    Assert(validEval.IsValid && validEval.DiscountAmount == 10.00m, "10% Coupon calculates exact discount on eligible order");
+
+    // Create loyalty customer + order with item modifier ExtraPrice + Coupon -> earns Loyalty Points!
+    var loyalCust = store.Write(s =>
+    {
+        var c = new Customer { Id = MsoftStore.NextId(s, "customer"), CustomerType = "individual", Name = "سعد الولاء", Phone = "0550009999", LoyaltyPoints = 0 };
+        s.Customers.Add(c);
+        return c;
+    }, triggerAutoBackup: false);
+
+    var modOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway", CustomerId = loyalCust.Id, CouponCode = "VIP10", PayNow = true, PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 3, ExtraPrice = 5m, ModifiersSummary = "كبير، زيادة جبن", Notes = "بدون بصل" } }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+
+    var baseItemPrice = store.Read(s => s.MenuItems.First(m => m.Id == 1).Price);
+    Assert(modOrder.Items[0].UnitPrice == baseItemPrice + 5m && modOrder.Items[0].ModifiersSummary.Contains("زيادة جبن"),
+        "Item modifiers apply ExtraPrice and persist ModifiersSummary & Notes on OrderItem");
+    Assert(modOrder.CouponCode == "VIP10" && modOrder.CouponDiscount > 0m && store.Read(s => s.Coupons.First(c => c.Code == "VIP10").UsedCount == 1),
+        "Coupon code applied to order and incremented UsedCount");
+    var ptsAfterEarn = store.Read(s => s.Customers.First(c => c.Id == loyalCust.Id).LoyaltyPoints);
+    Assert(modOrder.LoyaltyPointsEarned > 0 && ptsAfterEarn == modOrder.LoyaltyPointsEarned,
+        "Customer automatically earns Loyalty Points upon paid order");
+
+    // Ensure enough points to test redemption & refund reversal
+    store.Write(s => s.Customers.First(c => c.Id == loyalCust.Id).LoyaltyPoints = 20, triggerAutoBackup: false);
+    var redeemOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway", CustomerId = loyalCust.Id, RedeemLoyaltyPoints = 10, PayNow = true, PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 2 } }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    Assert(redeemOrder.LoyaltyPointsRedeemed == 10 && redeemOrder.LoyaltyDiscount == 5.00m,
+        "Loyalty points redeem cleanly into exact order discount (10 pts = 5.00)");
+
+    // Refunding redeemOrder restores redeemed points and reverses newly earned points!
+    store.Write(s => OrderService.RefundOrder(s, redeemOrder.Id, 1, "loyalty refund test"), triggerAutoBackup: false);
+    Assert(store.Read(s => s.Customers.First(c => c.Id == loyalCust.Id).LoyaltyPoints == 20),
+        "Refunding a loyalty order restores redeemed points and reverses earned points accurately");
+
+    Assert(schemaSql.Contains("dbo.Coupons") && schemaSql.Contains("dbo.ComboMeals") && schemaSql.Contains("LoyaltyPoints"),
+        "SQL Server Schema v5 includes dbo.Coupons, dbo.ComboMeals & LoyaltyPoints columns");
+
+    var tbFinalV200 = store.Read(AccountingService.GetTrialBalance);
+    var bsFinalV200 = store.Read(AccountingService.GetBalanceSheet);
+    Assert(tbFinalV200.IsBalanced && bsFinalV200.IsBalanced,
+        "Trial Balance & Balance Sheet remain 100% balanced across all v2.0.0 tests");
 
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;

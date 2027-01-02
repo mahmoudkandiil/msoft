@@ -68,7 +68,7 @@
             <!-- Harmonized Primary Branded Top Header -->
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=1.9.2'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🚗 ${esc(bizName)}</div>
                   <div style="font-size:0.75rem;opacity:0.92;font-weight:700">🟢 ${bi('طلبات السيارة — msoft Restaurants • اتصال مباشر بالكاشير والمطبخ', 'Car Orders — msoft Restaurants • Live Cashier & Kitchen Sync')}</div>
@@ -293,6 +293,7 @@
     const safariUrl = net.carOrdersUrl || `${baseOrigin}/?car=1`;
     const qrUrl = net.qrMenuUrl || `${baseOrigin}/?qr=T1`;
     const queueUrl = net.queueScreenUrl || `${baseOrigin}/?display=queue`;
+    const customerUrl = net.customerDisplayUrl || `${baseOrigin}/?display=customer`;
     const qrSvg = window.MsoftQr ? window.MsoftQr.toSvg(safariUrl, 148) : '';
 
     const openCnt = carOrders.filter(x => x.order.status === 'open').length;
@@ -370,6 +371,17 @@
               <div style="display:flex;gap:6px">
                 <a class="btn btn-accent btn-sm" href="?display=queue" target="_blank">${bi('فتح', 'Open')}</a>
                 <button type="button" class="btn btn-sm" data-copy-url="${esc(queueUrl)}">📋</button>
+              </div>
+            </div>
+
+            <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div style="min-width:0">
+                <div style="font-weight:800;font-size:0.88rem">🖥️ ${bi('شاشة العميل الثانية (عرض السلة المباشر)', 'Customer-Facing Dual Display')}</div>
+                <div dir="ltr" style="font-size:0.78rem;color:var(--primary);word-break:break-all">${esc(customerUrl)}</div>
+              </div>
+              <div style="display:flex;gap:6px">
+                <a class="btn btn-primary btn-sm" href="?display=customer" target="_blank">${bi('فتح', 'Open')}</a>
+                <button type="button" class="btn btn-sm" data-copy-url="${esc(customerUrl)}">📋</button>
               </div>
             </div>
 

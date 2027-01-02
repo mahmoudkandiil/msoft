@@ -461,3 +461,44 @@ IF COL_LENGTH('dbo.Orders', 'DriverCashStatus') IS NULL ALTER TABLE dbo.Orders A
 IF COL_LENGTH('dbo.Orders', 'DriverHandoverNo') IS NULL ALTER TABLE dbo.Orders ADD DriverHandoverNo NVARCHAR(40) NOT NULL DEFAULT '';
 IF COL_LENGTH('dbo.Orders', 'DriverHandoverAt') IS NULL ALTER TABLE dbo.Orders ADD DriverHandoverAt NVARCHAR(40) NULL;
 IF COL_LENGTH('dbo.Orders', 'DriverHandoverByName') IS NULL ALTER TABLE dbo.Orders ADD DriverHandoverByName NVARCHAR(120) NOT NULL DEFAULT '';
+
+-- ==================== SCHEMA v5: COUPONS, COMBO MEALS, LOYALTY & MODIFIERS (v2.0.0) ====================
+IF OBJECT_ID('dbo.Coupons', 'U') IS NULL
+CREATE TABLE dbo.Coupons (
+    Id INT NOT NULL PRIMARY KEY,
+    Code NVARCHAR(60) NOT NULL,
+    NameAr NVARCHAR(160) NOT NULL DEFAULT '',
+    NameEn NVARCHAR(160) NOT NULL DEFAULT '',
+    DiscountType NVARCHAR(20) NOT NULL DEFAULT 'percent',
+    DiscountValue DECIMAL(18,2) NOT NULL DEFAULT 0,
+    MinOrderAmount DECIMAL(18,2) NOT NULL DEFAULT 0,
+    MaxDiscountAmount DECIMAL(18,2) NOT NULL DEFAULT 0,
+    ValidFrom NVARCHAR(20) NOT NULL DEFAULT '',
+    ValidTo NVARCHAR(20) NOT NULL DEFAULT '',
+    HappyHourStart NVARCHAR(10) NOT NULL DEFAULT '',
+    HappyHourEnd NVARCHAR(10) NOT NULL DEFAULT '',
+    MaxUses INT NOT NULL DEFAULT 0,
+    UsedCount INT NOT NULL DEFAULT 0,
+    IsActive BIT NOT NULL DEFAULT 1
+);
+
+IF OBJECT_ID('dbo.ComboMeals', 'U') IS NULL
+CREATE TABLE dbo.ComboMeals (
+    Id INT NOT NULL PRIMARY KEY,
+    NameAr NVARCHAR(160) NOT NULL,
+    NameEn NVARCHAR(160) NOT NULL DEFAULT '',
+    DescriptionAr NVARCHAR(300) NOT NULL DEFAULT '',
+    ComboPrice DECIMAL(18,2) NOT NULL DEFAULT 0,
+    RegularPrice DECIMAL(18,2) NOT NULL DEFAULT 0,
+    IsActive BIT NOT NULL DEFAULT 1,
+    ItemsJson NVARCHAR(MAX) NOT NULL DEFAULT '[]'
+);
+
+IF COL_LENGTH('dbo.Customers', 'LoyaltyPoints') IS NULL ALTER TABLE dbo.Customers ADD LoyaltyPoints INT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Customers', 'TotalPointsEarned') IS NULL ALTER TABLE dbo.Customers ADD TotalPointsEarned INT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Customers', 'TotalPointsRedeemed') IS NULL ALTER TABLE dbo.Customers ADD TotalPointsRedeemed INT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Orders', 'CouponCode') IS NULL ALTER TABLE dbo.Orders ADD CouponCode NVARCHAR(60) NOT NULL DEFAULT '';
+IF COL_LENGTH('dbo.Orders', 'CouponDiscount') IS NULL ALTER TABLE dbo.Orders ADD CouponDiscount DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Orders', 'LoyaltyPointsEarned') IS NULL ALTER TABLE dbo.Orders ADD LoyaltyPointsEarned INT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Orders', 'LoyaltyPointsRedeemed') IS NULL ALTER TABLE dbo.Orders ADD LoyaltyPointsRedeemed INT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Orders', 'LoyaltyDiscount') IS NULL ALTER TABLE dbo.Orders ADD LoyaltyDiscount DECIMAL(18,2) NOT NULL DEFAULT 0;

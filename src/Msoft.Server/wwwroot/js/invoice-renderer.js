@@ -196,6 +196,7 @@
             ${order.driverName ? `<div>🛵 ${dual('السائق', 'Driver', invLang)}: <b>${esc(order.driverName)}</b>${order.driverPhone ? ` (<span dir="ltr">${esc(order.driverPhone)}</span>)` : ''}</div>` : ''}
           </div>` : ''}
 
+        ${(order.loyaltyPointsEarned > 0 || order.loyaltyPointsRedeemed > 0) ? `<div class="tr-customer" style="text-align:center">⭐ ${order.loyaltyPointsEarned > 0 ? `${dual('نقاط الولاء المكتسبة', 'Loyalty Points Earned', invLang)}: <b>+${order.loyaltyPointsEarned}</b>` : ''} ${order.loyaltyPointsRedeemed > 0 ? `• ${dual('مستبدلة', 'Redeemed', invLang)}: <b>-${order.loyaltyPointsRedeemed}</b>` : ''}</div>` : ''}
         <div class="tr-footer">
           ${dual(s.receiptFooterAr || 'شكراً لزيارتكم — msoft', s.receiptFooterEn || 'Thank you for visiting — msoft', invLang)}
         </div>

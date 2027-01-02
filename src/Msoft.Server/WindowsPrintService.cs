@@ -311,7 +311,7 @@ public static class WindowsPrintService
                 qty = i.Quantity.ToString(CultureInfo.InvariantCulture),
                 price = Fmt(i.UnitPrice),
                 total = Fmt(i.LineTotal),
-                notes = i.Notes ?? ""
+                notes = string.Join(" | ", new[] { i.ModifiersSummary, i.Notes }.Where(x => !string.IsNullOrWhiteSpace(x)))
             }).ToList()
         };
     }
@@ -343,7 +343,7 @@ public static class WindowsPrintService
             {
                 name = i.ItemNameAr,
                 qty = i.Quantity.ToString(CultureInfo.InvariantCulture),
-                notes = i.Notes ?? ""
+                notes = string.Join(" | ", new[] { i.ModifiersSummary, i.Notes }.Where(x => !string.IsNullOrWhiteSpace(x)))
             }).ToList()
         };
     }

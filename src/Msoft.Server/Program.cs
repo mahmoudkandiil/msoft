@@ -190,6 +190,10 @@ app.Use(async (ctx, next) =>
             path.StartsWith("/api/tables", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/api/shifts", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/api/backup", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/alerts", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/coupons", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/combos", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/customer-display", StringComparison.OrdinalIgnoreCase) ||
             (path.StartsWith("/api/employees", StringComparison.OrdinalIgnoreCase) && !path.Equals("/api/employees/drivers", StringComparison.OrdinalIgnoreCase));
 
         if ((!isGet && !driverAllowedWrite) || (isGet && driverBlockedRead))
@@ -269,7 +273,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "1.9.2",
+        version = "2.0.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -441,6 +445,7 @@ app.MapGet("/api/network-info", () =>
         carOrdersUrl = $"http://{ips[0]}:{port}/?car=1",
         qrMenuUrl = $"http://{ips[0]}:{port}/?qr=T1",
         queueScreenUrl = $"http://{ips[0]}:{port}/?display=queue",
+        customerDisplayUrl = $"http://{ips[0]}:{port}/?display=customer",
         carOrdersEnabled = settings.CarOrdersEnabled,
         autoPrintCarOrders = settings.AutoPrintCarOrders,
         databaseProvider = store.ActiveProvider,
@@ -691,7 +696,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v1.9.2) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.0.0) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -1184,6 +1189,7 @@ app.MapPost("/api/menu/items", (MenuItem req) =>
         if (string.IsNullOrWhiteSpace(req.Sku)) req.Sku = $"SKU-{req.Id:D4}";
         req.Price = AccountingService.Round2(Math.Max(0m, req.Price));
         if (req.KitchenPrinterId.HasValue && req.KitchenPrinterId.Value <= 0) req.KitchenPrinterId = null;
+        req.Modifiers = NormalizeModifiers(req.Modifiers);
         s.MenuItems.Add(req);
         return req;
     });
@@ -1207,6 +1213,7 @@ app.MapPut("/api/menu/items/{id:int}", (int id, MenuItem req) =>
         item.IsAvailable = req.IsAvailable;
         item.KitchenPrinterId = req.KitchenPrinterId.HasValue && req.KitchenPrinterId.Value > 0 ? req.KitchenPrinterId : null;
         if (req.ImageDataUrl is not null) item.ImageDataUrl = req.ImageDataUrl;
+        if (req.Modifiers is not null) item.Modifiers = NormalizeModifiers(req.Modifiers);
         return item;
     });
     return Results.Ok(updated);
@@ -1959,7 +1966,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v1.9.2) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.0.0) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -2728,6 +2735,376 @@ app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
     return Results.Ok(fb);
 });
 
+// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.0.0) ====================
+static List<MenuItemModifier> NormalizeModifiers(List<MenuItemModifier>? list)
+{
+    var res = new List<MenuItemModifier>();
+    if (list is null) return res;
+    int idx = 1;
+    foreach (var m in list)
+    {
+        var ar = (m.NameAr ?? "").Trim();
+        var en = (m.NameEn ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(ar) && string.IsNullOrWhiteSpace(en)) continue;
+        var gt = (m.GroupType ?? "addon").Trim().ToLowerInvariant();
+        if (gt is not ("size" or "addon" or "note")) gt = "addon";
+        res.Add(new MenuItemModifier
+        {
+            Id = idx++,
+            NameAr = string.IsNullOrWhiteSpace(ar) ? en : ar,
+            NameEn = string.IsNullOrWhiteSpace(en) ? ar : en,
+            GroupType = gt,
+            PriceDelta = AccountingService.Round2(Math.Max(0m, m.PriceDelta))
+        });
+    }
+    return res;
+}
+
+app.MapGet("/api/coupons", () =>
+    Results.Ok(store.Read(s => s.Coupons.OrderByDescending(c => c.Id).ToList())));
+
+app.MapPost("/api/coupons", (Coupon req) =>
+{
+    var code = (req.Code ?? "").Trim().ToUpperInvariant();
+    if (string.IsNullOrWhiteSpace(code))
+        return Results.BadRequest(new { error = "كود الكوبون مطلوب / Coupon code required" });
+
+    var created = store.Write(s =>
+    {
+        if (s.Coupons.Any(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"كود الكوبون ({code}) موجود بالفعل / Coupon code already exists");
+        var c = new Coupon
+        {
+            Id = MsoftStore.NextId(s, "coupon"),
+            Code = code,
+            NameAr = string.IsNullOrWhiteSpace(req.NameAr) ? code : req.NameAr.Trim(),
+            NameEn = string.IsNullOrWhiteSpace(req.NameEn) ? code : req.NameEn.Trim(),
+            DiscountType = req.DiscountType?.Equals("fixed", StringComparison.OrdinalIgnoreCase) == true ? "fixed" : "percent",
+            DiscountValue = AccountingService.Round2(Math.Max(0m, req.DiscountValue)),
+            MinOrderAmount = AccountingService.Round2(Math.Max(0m, req.MinOrderAmount)),
+            MaxDiscountAmount = AccountingService.Round2(Math.Max(0m, req.MaxDiscountAmount)),
+            ValidFrom = req.ValidFrom?.Trim() ?? "",
+            ValidTo = req.ValidTo?.Trim() ?? "",
+            HappyHourStart = req.HappyHourStart?.Trim() ?? "",
+            HappyHourEnd = req.HappyHourEnd?.Trim() ?? "",
+            MaxUses = Math.Max(0, req.MaxUses),
+            UsedCount = 0,
+            IsActive = req.IsActive
+        };
+        s.Coupons.Add(c);
+        return c;
+    });
+    return Results.Ok(created);
+});
+
+app.MapPut("/api/coupons/{id:int}", (int id, Coupon req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var c = s.Coupons.FirstOrDefault(x => x.Id == id)
+            ?? throw new InvalidOperationException("الكوبون غير موجود");
+        if (!string.IsNullOrWhiteSpace(req.Code)) c.Code = req.Code.Trim().ToUpperInvariant();
+        if (!string.IsNullOrWhiteSpace(req.NameAr)) c.NameAr = req.NameAr.Trim();
+        if (!string.IsNullOrWhiteSpace(req.NameEn)) c.NameEn = req.NameEn.Trim();
+        c.DiscountType = req.DiscountType?.Equals("fixed", StringComparison.OrdinalIgnoreCase) == true ? "fixed" : "percent";
+        c.DiscountValue = AccountingService.Round2(Math.Max(0m, req.DiscountValue));
+        c.MinOrderAmount = AccountingService.Round2(Math.Max(0m, req.MinOrderAmount));
+        c.MaxDiscountAmount = AccountingService.Round2(Math.Max(0m, req.MaxDiscountAmount));
+        c.ValidFrom = req.ValidFrom?.Trim() ?? "";
+        c.ValidTo = req.ValidTo?.Trim() ?? "";
+        c.HappyHourStart = req.HappyHourStart?.Trim() ?? "";
+        c.HappyHourEnd = req.HappyHourEnd?.Trim() ?? "";
+        c.MaxUses = Math.Max(0, req.MaxUses);
+        c.IsActive = req.IsActive;
+        return c;
+    });
+    return Results.Ok(updated);
+});
+
+app.MapPost("/api/coupons/{id:int}/delete", (int id) =>
+{
+    store.Write(s => s.Coupons.RemoveAll(c => c.Id == id));
+    return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/coupons/validate", (ValidateCouponReq req) =>
+{
+    var res = store.Read(s => OrderService.EvaluateCoupon(s, req.Code, Math.Max(0m, req.OrderGross)));
+    if (!res.IsValid)
+        return Results.BadRequest(new { valid = false, error = res.Error });
+    return Results.Ok(new { valid = true, coupon = res.Coupon, discountAmount = res.DiscountAmount });
+});
+
+app.MapGet("/api/combos", () =>
+    Results.Ok(store.Read(s => s.ComboMeals.OrderByDescending(c => c.Id).ToList())));
+
+app.MapPost("/api/combos", (ComboMeal req) =>
+{
+    var nameAr = (req.NameAr ?? "").Trim();
+    if (string.IsNullOrWhiteSpace(nameAr))
+        return Results.BadRequest(new { error = "اسم الوجبة المجمّعة مطلوب / Combo name required" });
+
+    var created = store.Write(s =>
+    {
+        var items = new List<ComboMealItem>();
+        decimal regPrice = 0m;
+        foreach (var it in req.Items ?? new())
+        {
+            var mi = s.MenuItems.FirstOrDefault(m => m.Id == it.MenuItemId);
+            if (mi is null || it.Quantity <= 0) continue;
+            items.Add(new ComboMealItem { MenuItemId = mi.Id, ItemNameAr = mi.NameAr, Quantity = it.Quantity });
+            regPrice += mi.Price * it.Quantity;
+        }
+        if (items.Count == 0)
+            throw new InvalidOperationException("أضف صنفاً واحداً على الأقل لوجبة الكومبو / Add at least one menu item");
+
+        var combo = new ComboMeal
+        {
+            Id = MsoftStore.NextId(s, "combo"),
+            NameAr = nameAr,
+            NameEn = string.IsNullOrWhiteSpace(req.NameEn) ? nameAr : req.NameEn.Trim(),
+            DescriptionAr = req.DescriptionAr?.Trim() ?? "",
+            RegularPrice = AccountingService.Round2(regPrice),
+            ComboPrice = AccountingService.Round2(Math.Max(0m, req.ComboPrice > 0 ? req.ComboPrice : regPrice)),
+            ImageDataUrl = req.ImageDataUrl ?? "",
+            IsActive = req.IsActive,
+            Items = items
+        };
+        s.ComboMeals.Add(combo);
+        return combo;
+    });
+    return Results.Ok(created);
+});
+
+app.MapPut("/api/combos/{id:int}", (int id, ComboMeal req) =>
+{
+    var updated = store.Write(s =>
+    {
+        var combo = s.ComboMeals.FirstOrDefault(c => c.Id == id)
+            ?? throw new InvalidOperationException("وجبة الكومبو غير موجودة");
+        if (!string.IsNullOrWhiteSpace(req.NameAr)) combo.NameAr = req.NameAr.Trim();
+        if (!string.IsNullOrWhiteSpace(req.NameEn)) combo.NameEn = req.NameEn.Trim();
+        combo.DescriptionAr = req.DescriptionAr?.Trim() ?? combo.DescriptionAr;
+        combo.IsActive = req.IsActive;
+        if (req.ImageDataUrl is not null) combo.ImageDataUrl = req.ImageDataUrl;
+        if (req.Items is { Count: > 0 })
+        {
+            var items = new List<ComboMealItem>();
+            decimal regPrice = 0m;
+            foreach (var it in req.Items)
+            {
+                var mi = s.MenuItems.FirstOrDefault(m => m.Id == it.MenuItemId);
+                if (mi is null || it.Quantity <= 0) continue;
+                items.Add(new ComboMealItem { MenuItemId = mi.Id, ItemNameAr = mi.NameAr, Quantity = it.Quantity });
+                regPrice += mi.Price * it.Quantity;
+            }
+            if (items.Count > 0)
+            {
+                combo.Items = items;
+                combo.RegularPrice = AccountingService.Round2(regPrice);
+            }
+        }
+        combo.ComboPrice = AccountingService.Round2(Math.Max(0m, req.ComboPrice));
+        return combo;
+    });
+    return Results.Ok(updated);
+});
+
+app.MapPost("/api/combos/{id:int}/delete", (int id) =>
+{
+    store.Write(s => s.ComboMeals.RemoveAll(c => c.Id == id));
+    return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySettingsReq req) =>
+{
+    var user = CurrentUser(ctx);
+    if (!AuthService.IsAdmin(user))
+        return Results.Json(new { error = "صلاحية قسم الإدارة مطلوبة / Management access required" }, statusCode: 403);
+
+    var saved = store.Write(s =>
+    {
+        s.Settings.LoyaltyEnabled = req.LoyaltyEnabled;
+        s.Settings.LoyaltyPointsPer10 = Math.Clamp(req.LoyaltyPointsPer10, 0m, 100m);
+        s.Settings.LoyaltyPointValue = Math.Clamp(req.LoyaltyPointValue, 0.01m, 100m);
+        s.Settings.LoyaltyMinRedeemPoints = Math.Clamp(req.LoyaltyMinRedeemPoints, 1, 10000);
+        if (req.KitchenAlertMinutes.HasValue) s.Settings.KitchenAlertMinutes = Math.Clamp(req.KitchenAlertMinutes.Value, 1, 180);
+        if (req.DriverCashAlertLimit.HasValue) s.Settings.DriverCashAlertLimit = Math.Max(0m, req.DriverCashAlertLimit.Value);
+        return s.Settings;
+    });
+    return Results.Ok(saved);
+});
+
+// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.0.0) ====================
+var customerDisplayLock = new object();
+CustomerDisplaySyncReq latestCustomerDisplay = new();
+DateTime latestCustomerDisplayAt = DateTime.UtcNow;
+
+app.MapPost("/api/customer-display/sync", (CustomerDisplaySyncReq req) =>
+{
+    lock (customerDisplayLock)
+    {
+        latestCustomerDisplay = req ?? new CustomerDisplaySyncReq();
+        latestCustomerDisplayAt = DateTime.UtcNow;
+    }
+    return Results.Ok(new { ok = true });
+});
+
+app.MapGet("/api/public/customer-display", () =>
+{
+    CustomerDisplaySyncReq live;
+    DateTime updatedAt;
+    lock (customerDisplayLock)
+    {
+        live = latestCustomerDisplay;
+        updatedAt = latestCustomerDisplayAt;
+    }
+
+    var snap = store.Read(s => new
+    {
+        brand = s.Settings.AppBrand,
+        businessNameAr = s.Settings.BusinessNameAr,
+        businessNameEn = s.Settings.BusinessNameEn,
+        businessLogoDataUrl = s.Settings.BusinessLogoDataUrl,
+        themeAccent = s.Settings.ThemeAccent,
+        currencySymbolAr = s.Settings.CurrencySymbolAr,
+        currencySymbolEn = s.Settings.CurrencySymbolEn,
+        currencyDecimals = s.Settings.CurrencyDecimals,
+        loyaltyEnabled = s.Settings.LoyaltyEnabled,
+        featuredItems = s.MenuItems
+            .Where(m => m.IsAvailable)
+            .OrderByDescending(m => !string.IsNullOrWhiteSpace(m.ImageDataUrl))
+            .Take(6)
+            .Select(m => new { m.Id, m.NameAr, m.NameEn, m.Price, m.ImageDataUrl })
+            .ToList(),
+        activeCombos = s.ComboMeals.Where(c => c.IsActive).Take(4).ToList()
+    });
+
+    return Results.Ok(new
+    {
+        store = snap,
+        live,
+        updatedAtUtc = updatedAt.ToString("O")
+    });
+});
+
+// ==================== SMART LIVE ALERTS CENTER (v2.0.0) ====================
+app.MapGet("/api/alerts", () =>
+{
+    var alerts = store.Read(s =>
+    {
+        var list = new List<object>();
+        var nowUtc = DateTime.UtcNow;
+        var kdsLimitMin = Math.Max(1, s.Settings.KitchenAlertMinutes <= 0 ? 15 : s.Settings.KitchenAlertMinutes);
+        var driverLimit = s.Settings.DriverCashAlertLimit <= 0m ? 500m : s.Settings.DriverCashAlertLimit;
+
+        // 1) Delayed Kitchen Orders
+        foreach (var ord in s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing"))
+        {
+            if (DateTime.TryParse(ord.CreatedAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
+            {
+                var mins = (int)Math.Floor((nowUtc - dt.ToUniversalTime()).TotalMinutes);
+                if (mins >= kdsLimitMin)
+                {
+                    list.Add(new
+                    {
+                        id = $"kds-{ord.Id}",
+                        type = "kitchen_delay",
+                        severity = "danger",
+                        icon = "🔥",
+                        titleAr = $"طلب متأخر في المطبخ ({ord.OrderNo})",
+                        titleEn = $"Delayed Kitchen Order ({ord.OrderNo})",
+                        detailAr = $"ينتظر منذ {mins} دقيقة (الحد المسموح {kdsLimitMin} د)",
+                        detailEn = $"Waiting for {mins} min (limit {kdsLimitMin}m)",
+                        targetView = "kds"
+                    });
+                }
+            }
+        }
+
+        // 2) Low Stock Inventory
+        var lowInv = s.Inventory.Where(i => i.Quantity <= i.ReorderLevel).ToList();
+        if (lowInv.Count > 0)
+        {
+            var sample = string.Join("، ", lowInv.Take(3).Select(i => i.NameAr));
+            list.Add(new
+            {
+                id = "low-stock",
+                type = "low_stock",
+                severity = "warning",
+                icon = "📦",
+                titleAr = $"نقص في المخزون ({lowInv.Count} صنف)",
+                titleEn = $"Low Stock Alert ({lowInv.Count} items)",
+                detailAr = sample + (lowInv.Count > 3 ? $" و {lowInv.Count - 3} أخرى" : ""),
+                detailEn = string.Join(", ", lowInv.Take(3).Select(i => string.IsNullOrWhiteSpace(i.NameEn) ? i.NameAr : i.NameEn)),
+                targetView = "inventory"
+            });
+        }
+
+        // 3) High Driver COD Cash Custody
+        var driverCash = s.Orders
+            .Where(o => o.Status == "paid" && o.DriverCashStatus == "with_driver" && o.DriverId.HasValue)
+            .GroupBy(o => new { o.DriverId, o.DriverName })
+            .Select(g => new { g.Key.DriverId, g.Key.DriverName, Total = AccountingService.Round2(g.Sum(x => x.DriverCodAmount)), Count = g.Count() })
+            .Where(x => x.Total >= driverLimit)
+            .ToList();
+        foreach (var dc in driverCash)
+        {
+            list.Add(new
+            {
+                id = $"drv-{dc.DriverId}",
+                type = "driver_cash",
+                severity = "danger",
+                icon = "🛵",
+                titleAr = $"عهدة مرتفعة لدى السائق {dc.DriverName}",
+                titleEn = $"High Cash Custody: {dc.DriverName}",
+                detailAr = $"معه {dc.Total:F2} {s.Settings.CurrencySymbolAr} ({dc.Count} فاتورة — الحد {driverLimit:F0})",
+                detailEn = $"Holding {dc.Total:F2} {s.Settings.CurrencySymbolEn} ({dc.Count} orders)",
+                targetView = "drivercash"
+            });
+        }
+
+        // 4) Unpaid Credit Balance Reminder
+        var unpaidCredit = AccountingService.Round2(s.Orders.Where(o => o.Status == "paid").Sum(o => o.RemainingCredit));
+        if (unpaidCredit > 0.01m)
+        {
+            list.Add(new
+            {
+                id = "credit-due",
+                type = "credit_due",
+                severity = "info",
+                icon = "⏳",
+                titleAr = $"فواتير آجل غير مسددة",
+                titleEn = "Outstanding Credit Invoices",
+                detailAr = $"الإجمالي المتبقي: {unpaidCredit:F2} {s.Settings.CurrencySymbolAr}",
+                detailEn = $"Remaining due: {unpaidCredit:F2} {s.Settings.CurrencySymbolEn}",
+                targetView = "orders"
+            });
+        }
+
+        // 5) Backup Error Alert
+        if (!string.IsNullOrWhiteSpace(s.Settings.LastBackupError))
+        {
+            list.Add(new
+            {
+                id = "backup-err",
+                type = "backup_error",
+                severity = "warning",
+                icon = "💾",
+                titleAr = "تنبيه النسخ الاحتياطي التلقائي",
+                titleEn = "Auto-Backup Warning",
+                detailAr = s.Settings.LastBackupError,
+                detailEn = s.Settings.LastBackupError,
+                targetView = "settings"
+            });
+        }
+
+        return list;
+    });
+
+    return Results.Ok(new { count = alerts.Count, alerts });
+});
+
 app.MapGet("/api/public/menu", () =>
     Results.Ok(store.Read(s => new
     {
@@ -3069,7 +3446,12 @@ app.MapFallbackToFile("index.html");
 // Auto-open native app window on Windows desktop when double-clicked (unless --no-browser)
 if (isInteractiveDesktop)
 {
-    app.Lifetime.ApplicationStarted.Register(() => OpenDesktopAppWindow(port, checkExistingFirst: false, waitForWindow: false, dataDir: dataDir));
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        WindowsTrayHost.Start(port, dataDir);
+        OpenDesktopAppWindow(port, checkExistingFirst: false, waitForWindow: false, dataDir: dataDir);
+    });
+    app.Lifetime.ApplicationStopping.Register(WindowsTrayHost.Stop);
 }
 
 try
@@ -3078,7 +3460,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v1.9.2 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.0.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -3111,6 +3493,25 @@ sealed record DriverHandoverReq(List<int>? OrderIds);
 sealed record AssignDriverReq(int DriverId);
 sealed record RefundReq(string? Reason, string? Pin);
 sealed record ThemeAccentReq(string? ThemeAccent);
+sealed record ValidateCouponReq(string? Code, decimal OrderGross);
+sealed record LoyaltySettingsReq(bool LoyaltyEnabled, decimal LoyaltyPointsPer10, decimal LoyaltyPointValue, int LoyaltyMinRedeemPoints, int? KitchenAlertMinutes, decimal? DriverCashAlertLimit);
+sealed record CustomerDisplayItemDto(string? NameAr, string? NameEn, int Quantity, decimal UnitPrice, decimal LineTotal, string? ModifiersSummary, string? Notes);
+sealed record CustomerDisplayPaidDto(string? OrderNo, decimal TotalAmount, decimal PaidAmount, decimal ChangeGiven, int LoyaltyPointsEarned);
+sealed class CustomerDisplaySyncReq
+{
+    public string Mode { get; set; } = "idle"; // idle | cart | paid
+    public string OrderType { get; set; } = "takeaway";
+    public string CustomerName { get; set; } = "";
+    public int CustomerLoyaltyPoints { get; set; }
+    public string CouponCode { get; set; } = "";
+    public decimal Subtotal { get; set; }
+    public decimal Discount { get; set; }
+    public decimal DeliveryFee { get; set; }
+    public decimal Tax { get; set; }
+    public decimal Total { get; set; }
+    public List<CustomerDisplayItemDto> Items { get; set; } = new();
+    public CustomerDisplayPaidDto? LastPaid { get; set; }
+}
 sealed record KdsStatusReq(string KitchenStatus);
 sealed record OpenShiftReq(decimal OpeningCash, string? Notes);
 sealed record CloseShiftReq(decimal ActualCash, string? Notes);

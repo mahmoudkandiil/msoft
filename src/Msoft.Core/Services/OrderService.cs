@@ -7,6 +7,8 @@ public sealed class OrderItemRequest
 {
     public int MenuItemId { get; set; }
     public int Quantity { get; set; } = 1;
+    public decimal ExtraPrice { get; set; }
+    public string ModifiersSummary { get; set; } = "";
     public string Notes { get; set; } = "";
 }
 
@@ -22,6 +24,8 @@ public sealed class CreateOrderRequest
     public string DeliveryProvider { get; set; } = "";
     public int? DriverId { get; set; }
     public decimal DiscountAmount { get; set; }
+    public string CouponCode { get; set; } = "";
+    public int RedeemLoyaltyPoints { get; set; }
     public decimal? DeliveryFee { get; set; }
     public bool PayNow { get; set; } = true;
     public string PaymentMethod { get; set; } = "cash"; // cash | card | split | delivery | credit | wallet
@@ -125,6 +129,42 @@ public static class OrderService
             ? req.BuyerCrNumber.Trim()
             : (isCompanyCustomer ? (selectedCustomer?.CrNumber ?? "") : "");
 
+        // Evaluate Coupon & Loyalty redemption cleanly before building order totals
+        var rawItemsGross = AccountingService.Round2(orderItems.Sum(i => i.LineTotal));
+        var manualDiscount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount));
+        string appliedCouponCode = "";
+        decimal couponDiscount = 0m;
+        Coupon? usedCoupon = null;
+        if (!string.IsNullOrWhiteSpace(req.CouponCode))
+        {
+            var eval = EvaluateCoupon(s, req.CouponCode, rawItemsGross);
+            if (!eval.IsValid)
+                throw new InvalidOperationException(eval.Error);
+            usedCoupon = eval.Coupon;
+            appliedCouponCode = eval.Coupon!.Code;
+            couponDiscount = eval.DiscountAmount;
+        }
+
+        int redeemedPoints = 0;
+        decimal loyaltyDiscount = 0m;
+        if (req.RedeemLoyaltyPoints > 0 && s.Settings.LoyaltyEnabled)
+        {
+            if (selectedCustomer is null)
+                throw new InvalidOperationException("يجب اختيار عميل لاستبدال نقاط الولاء / Select a customer to redeem loyalty points");
+            var minPts = Math.Max(1, s.Settings.LoyaltyMinRedeemPoints);
+            if (req.RedeemLoyaltyPoints < minPts)
+                throw new InvalidOperationException($"الحد الأدنى للاستبدال هو {minPts} نقطة / Minimum redemption is {minPts} points");
+            if (selectedCustomer.LoyaltyPoints < req.RedeemLoyaltyPoints)
+                throw new InvalidOperationException($"رصيد نقاط العميل ({selectedCustomer.LoyaltyPoints}) غير كافٍ / Insufficient loyalty points");
+
+            var maxAllowedDisc = Math.Max(0m, rawItemsGross - manualDiscount - couponDiscount);
+            var rawVal = AccountingService.Round2(req.RedeemLoyaltyPoints * Math.Max(0.01m, s.Settings.LoyaltyPointValue));
+            loyaltyDiscount = Math.Min(maxAllowedDisc, rawVal);
+            redeemedPoints = req.RedeemLoyaltyPoints;
+        }
+
+        var totalCombinedDiscount = AccountingService.Round2(manualDiscount + couponDiscount + loyaltyDiscount);
+
         var orderId = MsoftStore.NextId(s, "order");
         var order = new Order
         {
@@ -148,7 +188,11 @@ public static class OrderService
             DeliveryStatus = orderType == "delivery" && selectedDriver is not null ? "assigned" : "",
             Status = req.PayNow ? "paid" : "open",
             KitchenStatus = "pending",
-            DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount)),
+            DiscountAmount = totalCombinedDiscount,
+            CouponCode = appliedCouponCode,
+            CouponDiscount = couponDiscount,
+            LoyaltyPointsRedeemed = redeemedPoints,
+            LoyaltyDiscount = loyaltyDiscount,
             DeliveryFee = deliveryFee,
             TaxEnabled = taxEnabled,
             TaxInclusive = taxInclusive,
@@ -207,6 +251,15 @@ public static class OrderService
                 order.CreatedAt,
                 order.TotalAmount,
                 order.TaxAmount);
+        }
+
+        if (usedCoupon is not null)
+            usedCoupon.UsedCount++;
+
+        if (redeemedPoints > 0 && selectedCustomer is not null)
+        {
+            selectedCustomer.LoyaltyPoints = Math.Max(0, selectedCustomer.LoyaltyPoints - redeemedPoints);
+            selectedCustomer.TotalPointsRedeemed += redeemedPoints;
         }
 
         s.Orders.Add(order);
@@ -429,6 +482,16 @@ public static class OrderService
                 if (remainingCreditBeforeRefund > 0) cust.CreditBalance = AccountingService.Round2(Math.Max(0m, cust.CreditBalance - remainingCreditBeforeRefund));
                 cust.OrdersCount = Math.Max(0, cust.OrdersCount - 1);
                 cust.TotalSpent = AccountingService.Round2(Math.Max(0m, cust.TotalSpent - order.TotalAmount));
+                if (order.LoyaltyPointsEarned > 0)
+                {
+                    cust.LoyaltyPoints = Math.Max(0, cust.LoyaltyPoints - order.LoyaltyPointsEarned);
+                    cust.TotalPointsEarned = Math.Max(0, cust.TotalPointsEarned - order.LoyaltyPointsEarned);
+                }
+                if (order.LoyaltyPointsRedeemed > 0)
+                {
+                    cust.LoyaltyPoints += order.LoyaltyPointsRedeemed;
+                    cust.TotalPointsRedeemed = Math.Max(0, cust.TotalPointsRedeemed - order.LoyaltyPointsRedeemed);
+                }
             }
         }
 
@@ -549,7 +612,9 @@ public static class OrderService
             }
 
             var unitCost = CalculateItemRecipeCost(s, menuItem.Id);
-            var lineTotal = AccountingService.Round2(menuItem.Price * reqItem.Quantity);
+            var extraPrice = AccountingService.Round2(Math.Max(0m, reqItem.ExtraPrice));
+            var effectiveUnitPrice = AccountingService.Round2(menuItem.Price + extraPrice);
+            var lineTotal = AccountingService.Round2(effectiveUnitPrice * reqItem.Quantity);
 
             result.Add(new OrderItem
             {
@@ -558,10 +623,11 @@ public static class OrderService
                 ItemNameAr = menuItem.NameAr,
                 ItemNameEn = menuItem.NameEn,
                 Quantity = reqItem.Quantity,
-                UnitPrice = menuItem.Price,
+                UnitPrice = effectiveUnitPrice,
                 UnitCost = unitCost,
                 LineTotal = lineTotal,
-                Notes = reqItem.Notes ?? "",
+                ModifiersSummary = reqItem.ModifiersSummary?.Trim() ?? "",
+                Notes = reqItem.Notes?.Trim() ?? "",
                 StationId = resolvedStationId,
                 StationNameAr = resolvedStationName,
                 StationHeaderAr = resolvedStationHeader,
@@ -677,6 +743,16 @@ public static class OrderService
             {
                 cust.OrdersCount++;
                 cust.TotalSpent = AccountingService.Round2(cust.TotalSpent + total);
+                if (s.Settings.LoyaltyEnabled && s.Settings.LoyaltyPointsPer10 > 0m && total > 0m)
+                {
+                    var earned = (int)Math.Floor((total / 10m) * s.Settings.LoyaltyPointsPer10);
+                    if (earned > 0)
+                    {
+                        order.LoyaltyPointsEarned = earned;
+                        cust.LoyaltyPoints += earned;
+                        cust.TotalPointsEarned += earned;
+                    }
+                }
             }
         }
 
@@ -1286,5 +1362,49 @@ public static class OrderService
             prepaidAtCounter = AccountingService.Round2(active.Where(o => o.DriverCodAmount <= 0m && o.Status == "paid").Sum(o => o.TotalAmount)),
             orders = list
         };
+    }
+
+    // ==================== COUPONS & PROMO VALIDATION (v2.0.0) ====================
+    public sealed record CouponEvalResult(bool IsValid, string Error, Coupon? Coupon, decimal DiscountAmount);
+
+    public static CouponEvalResult EvaluateCoupon(DataSnapshot s, string? codeRaw, decimal orderGross)
+    {
+        var code = (codeRaw ?? "").Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(code))
+            return new(false, "أدخل كود الكوبون / Enter coupon code", null, 0m);
+
+        var coupon = s.Coupons.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+        if (coupon is null || !coupon.IsActive)
+            return new(false, "كود الكوبون غير صالح أو غير مفعّل / Coupon code is invalid or inactive", null, 0m);
+
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        if (!string.IsNullOrWhiteSpace(coupon.ValidFrom) && string.Compare(today, coupon.ValidFrom, StringComparison.Ordinal) < 0)
+            return new(false, $"هذا الكوبون يبدأ في {coupon.ValidFrom} / Coupon not active yet", null, 0m);
+        if (!string.IsNullOrWhiteSpace(coupon.ValidTo) && string.Compare(today, coupon.ValidTo, StringComparison.Ordinal) > 0)
+            return new(false, $"انتهت صلاحية الكوبون ({coupon.ValidTo}) / Coupon has expired", null, 0m);
+
+        if (!string.IsNullOrWhiteSpace(coupon.HappyHourStart) && !string.IsNullOrWhiteSpace(coupon.HappyHourEnd))
+        {
+            var hhmm = DateTime.Now.ToString("HH:mm");
+            if (string.Compare(hhmm, coupon.HappyHourStart, StringComparison.Ordinal) < 0 ||
+                string.Compare(hhmm, coupon.HappyHourEnd, StringComparison.Ordinal) > 0)
+                return new(false, $"هذا العرض متاح بين {coupon.HappyHourStart} و {coupon.HappyHourEnd} فقط / Happy hour window only", null, 0m);
+        }
+
+        if (coupon.MaxUses > 0 && coupon.UsedCount >= coupon.MaxUses)
+            return new(false, "تم استنفاد الحد الأقصى لاستخدام الكوبون / Coupon usage limit reached", null, 0m);
+
+        if (coupon.MinOrderAmount > 0m && orderGross + 0.009m < coupon.MinOrderAmount)
+            return new(false, $"الحد الأدنى للطلب لاستخدام الكوبون هو {coupon.MinOrderAmount:F2} / Minimum order not met", null, 0m);
+
+        decimal disc = coupon.DiscountType.Equals("fixed", StringComparison.OrdinalIgnoreCase)
+            ? AccountingService.Round2(Math.Max(0m, coupon.DiscountValue))
+            : AccountingService.Round2(orderGross * (Math.Clamp(coupon.DiscountValue, 0m, 100m) / 100m));
+
+        if (coupon.MaxDiscountAmount > 0m)
+            disc = Math.Min(disc, coupon.MaxDiscountAmount);
+
+        disc = Math.Min(orderGross, Math.Max(0m, disc));
+        return new(true, "", coupon, disc);
     }
 }
