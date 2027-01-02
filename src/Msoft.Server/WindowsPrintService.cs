@@ -304,6 +304,7 @@ public static class WindowsPrintService
             buyerCr = order.IsB2bInvoice ? (order.BuyerCrNumber ?? "") : "",
             driverName = order.DriverName ?? "",
             driverPhone = order.DriverPhone ?? "",
+            orderNotes = order.Notes ?? "",
             footer = settings.ReceiptFooterAr ?? "شكراً لزيارتكم",
             items = order.Items.Select(i => new
             {
@@ -311,7 +312,8 @@ public static class WindowsPrintService
                 qty = i.Quantity.ToString(CultureInfo.InvariantCulture),
                 price = Fmt(i.UnitPrice),
                 total = Fmt(i.LineTotal),
-                notes = string.Join(" | ", new[] { i.ModifiersSummary, i.Notes }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                modifiers = i.ModifiersSummary ?? "",
+                notes = i.Notes ?? ""
             }).ToList()
         };
     }
@@ -343,7 +345,8 @@ public static class WindowsPrintService
             {
                 name = i.ItemNameAr,
                 qty = i.Quantity.ToString(CultureInfo.InvariantCulture),
-                notes = string.Join(" | ", new[] { i.ModifiersSummary, i.Notes }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                modifiers = i.ModifiersSummary ?? "",
+                notes = i.Notes ?? ""
             }).ToList()
         };
     }
@@ -441,13 +444,12 @@ public static class WindowsPrintService
                 $fKitH  = New-Object System.Drawing.Font('Tahoma', $(if ($is58) { 11 } else { 13.5 }), [System.Drawing.FontStyle]::Bold)
                 $fKitI  = New-Object System.Drawing.Font('Tahoma', $(if ($is58) { 9.5 } else { 11 }), [System.Drawing.FontStyle]::Bold)
 
-                [float]$y = 6
+                [float]$script:y = 6
 
                 function DrawCenter([string]$txt, $font, [float]$pad = 2) {
                     if ([string]::IsNullOrWhiteSpace($txt)) { return }
-                    $rect = New-Object System.Drawing.RectangleF($margin, $y, $usableW, 200)
                     $sz = $g.MeasureString($txt, $font, [int]$usableW, $sfCenter)
-                    $g.DrawString($txt, $font, $brush, (New-Object System.Drawing.RectangleF($margin, $y, $usableW, $sz.Height + 2)), $sfCenter)
+                    $g.DrawString($txt, $font, $brush, (New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, $sz.Height + 2)), $sfCenter)
                     $script:y += $sz.Height + $pad
                 }
 
@@ -455,14 +457,14 @@ public static class WindowsPrintService
                     $h1 = $g.MeasureString($rightTxt, $font, [int]($usableW * 0.62), $sfRight).Height
                     $h2 = $g.MeasureString($leftTxt, $font, [int]($usableW * 0.38), $sfLeft).Height
                     $h = [Math]::Max($h1, $h2)
-                    $g.DrawString($rightTxt, $font, $brush, (New-Object System.Drawing.RectangleF($margin + ($usableW * 0.38), $y, $usableW * 0.62, $h + 2)), $sfRight)
-                    $g.DrawString($leftTxt, $font, $brush, (New-Object System.Drawing.RectangleF($margin, $y, $usableW * 0.38, $h + 2)), $sfLeft)
+                    $g.DrawString($rightTxt, $font, $brush, (New-Object System.Drawing.RectangleF($margin + ($usableW * 0.38), $script:y, $usableW * 0.62, $h + 2)), $sfRight)
+                    $g.DrawString($leftTxt, $font, $brush, (New-Object System.Drawing.RectangleF($margin, $script:y, $usableW * 0.38, $h + 2)), $sfLeft)
                     $script:y += $h + $pad
                 }
 
                 function DrawDash() {
                     $script:y += 3
-                    $g.DrawLine($dashPen, $margin, $y, $margin + $usableW, $y)
+                    $g.DrawLine($dashPen, $margin, $script:y, $margin + $usableW, $script:y)
                     $script:y += 5
                 }
 
@@ -478,10 +480,10 @@ public static class WindowsPrintService
                     DrawCenter ([string]$data.footer) $fBold 6
                 }
                 elseif ($data.kind -eq 'kitchen') {
-                    $hdrRect = New-Object System.Drawing.RectangleF($margin, $y, $usableW, 30)
+                    $hdrRect = New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, 30)
                     $g.FillRectangle([System.Drawing.Brushes]::Black, $hdrRect)
                     $g.DrawString([string]$data.stationHeader, $fKitH, [System.Drawing.Brushes]::White, $hdrRect, $sfCenter)
-                    $y += 34
+                    $script:y += 34
 
                     DrawRow "رقم الطلب: $($data.orderNo)" ([string]$data.orderType) $fBold 3
                     DrawCenter ([string]$data.dateStr) $fSub 3
@@ -493,13 +495,19 @@ public static class WindowsPrintService
                     foreach ($it in $data.items) {
                         $line = "$($it.qty)x   $($it.name)"
                         $sz = $g.MeasureString($line, $fKitI, [int]$usableW, $sfRight)
-                        $g.DrawString($line, $fKitI, $brush, (New-Object System.Drawing.RectangleF($margin, $y, $usableW, $sz.Height + 2)), $sfRight)
-                        $y += $sz.Height + 3
+                        $g.DrawString($line, $fKitI, $brush, (New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, $sz.Height + 2)), $sfRight)
+                        $script:y += $sz.Height + 3
+                        if (-not [string]::IsNullOrWhiteSpace($it.modifiers)) {
+                            $modTxt = "   ↳ $($it.modifiers)"
+                            $msz = $g.MeasureString($modTxt, $fBold, [int]$usableW, $sfRight)
+                            $g.DrawString($modTxt, $fBold, $brush, (New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, $msz.Height + 2)), $sfRight)
+                            $script:y += $msz.Height + 2
+                        }
                         if (-not [string]::IsNullOrWhiteSpace($it.notes)) {
                             $noteTxt = "   * ملاحظة: $($it.notes)"
                             $nsz = $g.MeasureString($noteTxt, $fBold, [int]$usableW, $sfRight)
-                            $g.DrawString($noteTxt, $fBold, $brush, (New-Object System.Drawing.RectangleF($margin, $y, $usableW, $nsz.Height + 2)), $sfRight)
-                            $y += $nsz.Height + 3
+                            $g.DrawString($noteTxt, $fBold, $brush, (New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, $nsz.Height + 2)), $sfRight)
+                            $script:y += $nsz.Height + 3
                         }
                         DrawDash
                     }
@@ -520,8 +528,8 @@ public static class WindowsPrintService
                             $iw = [int]($img.Width * $ratio)
                             $ih = [int]($img.Height * $ratio)
                             $ix = [int]($margin + (($usableW - $iw) / 2))
-                            $g.DrawImage($img, $ix, [int]$y, $iw, $ih)
-                            $y += $ih + 4
+                            $g.DrawImage($img, $ix, [int]$script:y, $iw, $ih)
+                            $script:y += $ih + 4
                             $img.Dispose()
                             $ms.Dispose()
                         } catch {}
@@ -534,11 +542,11 @@ public static class WindowsPrintService
                     if (-not [string]::IsNullOrWhiteSpace($data.vatNumber)) { DrawCenter "$($data.taxIdLabel): $($data.vatNumber)" $fSub 1 }
                     if (-not [string]::IsNullOrWhiteSpace($data.crNumber)) { DrawCenter "س.ت: $($data.crNumber)" $fSub 2 }
 
-                    $y += 2
-                    $titleRect = New-Object System.Drawing.RectangleF($margin, $y, $usableW, 22)
-                    $g.DrawRectangle($solidPen, $margin, $y, $usableW, 22)
+                    $script:y += 2
+                    $titleRect = New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, 22)
+                    $g.DrawRectangle($solidPen, $margin, $script:y, $usableW, 22)
                     $g.DrawString([string]$data.invoiceTitle, $fBold, $brush, $titleRect, $sfCenter)
-                    $y += 26
+                    $script:y += 26
 
                     DrawRow "رقم الفاتورة: $($data.orderNo)" ([string]$data.orderType) $fSub 1
                     DrawRow "التاريخ: $($data.dateStr)" ([string]$data.paymentMethod) $fSub 2
@@ -554,22 +562,39 @@ public static class WindowsPrintService
                     $xQty   = $xPrice + $wPrice
                     $xItem  = $xQty + $wQty
 
-                    $g.DrawString('الصنف', $fBold, $brush, (New-Object System.Drawing.RectangleF($xItem, $y, $wItem, 16)), $sfRight)
-                    $g.DrawString('ك', $fBold, $brush, (New-Object System.Drawing.RectangleF($xQty, $y, $wQty, 16)), $sfCenter)
-                    $g.DrawString('سعر', $fBold, $brush, (New-Object System.Drawing.RectangleF($xPrice, $y, $wPrice, 16)), $sfCenter)
-                    $g.DrawString('إجمالي', $fBold, $brush, (New-Object System.Drawing.RectangleF($xTot, $y, $wTot, 16)), $sfLeft)
-                    $y += 16
-                    $g.DrawLine($solidPen, $margin, $y, $margin + $usableW, $y)
-                    $y += 4
+                    $g.DrawString('الصنف', $fBold, $brush, (New-Object System.Drawing.RectangleF($xItem, $script:y, $wItem, 16)), $sfRight)
+                    $g.DrawString('ك', $fBold, $brush, (New-Object System.Drawing.RectangleF($xQty, $script:y, $wQty, 16)), $sfCenter)
+                    $g.DrawString('سعر', $fBold, $brush, (New-Object System.Drawing.RectangleF($xPrice, $script:y, $wPrice, 16)), $sfCenter)
+                    $g.DrawString('إجمالي', $fBold, $brush, (New-Object System.Drawing.RectangleF($xTot, $script:y, $wTot, 16)), $sfLeft)
+                    $script:y += 16
+                    $g.DrawLine($solidPen, $margin, $script:y, $margin + $usableW, $script:y)
+                    $script:y += 4
 
                     foreach ($it in $data.items) {
                         $sz = $g.MeasureString([string]$it.name, $fSub, [int]$wItem, $sfRight)
                         $rh = [Math]::Max(15, $sz.Height)
-                        $g.DrawString([string]$it.name, $fSub, $brush, (New-Object System.Drawing.RectangleF($xItem, $y, $wItem, $rh + 2)), $sfRight)
-                        $g.DrawString([string]$it.qty, $fSub, $brush, (New-Object System.Drawing.RectangleF($xQty, $y, $wQty, $rh + 2)), $sfCenter)
-                        $g.DrawString([string]$it.price, $fSub, $brush, (New-Object System.Drawing.RectangleF($xPrice, $y, $wPrice, $rh + 2)), $sfCenter)
-                        $g.DrawString([string]$it.total, $fBold, $brush, (New-Object System.Drawing.RectangleF($xTot, $y, $wTot, $rh + 2)), $sfLeft)
-                        $y += $rh + 3
+                        $g.DrawString([string]$it.name, $fSub, $brush, (New-Object System.Drawing.RectangleF($xItem, $script:y, $wItem, $rh + 2)), $sfRight)
+                        $g.DrawString([string]$it.qty, $fSub, $brush, (New-Object System.Drawing.RectangleF($xQty, $script:y, $wQty, $rh + 2)), $sfCenter)
+                        $g.DrawString([string]$it.price, $fSub, $brush, (New-Object System.Drawing.RectangleF($xPrice, $script:y, $wPrice, $rh + 2)), $sfCenter)
+                        $g.DrawString([string]$it.total, $fBold, $brush, (New-Object System.Drawing.RectangleF($xTot, $script:y, $wTot, $rh + 2)), $sfLeft)
+                        $script:y += $rh + 2
+                        if (-not [string]::IsNullOrWhiteSpace($it.modifiers)) {
+                            $modTxt = "↳ $($it.modifiers)"
+                            $msz = $g.MeasureString($modTxt, $fBold, [int]$usableW, $sfRight)
+                            $g.DrawString($modTxt, $fBold, $brush, (New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, $msz.Height + 2)), $sfRight)
+                            $script:y += $msz.Height + 2
+                        }
+                        if (-not [string]::IsNullOrWhiteSpace($it.notes)) {
+                            $noteTxt = "ملاحظة: $($it.notes)"
+                            $nsz = $g.MeasureString($noteTxt, $fSub, [int]$usableW, $sfRight)
+                            $g.DrawString($noteTxt, $fSub, $brush, (New-Object System.Drawing.RectangleF($margin, $script:y, $usableW, $nsz.Height + 2)), $sfRight)
+                            $script:y += $nsz.Height + 2
+                        }
+                    }
+
+                    if (-not [string]::IsNullOrWhiteSpace($data.orderNotes)) {
+                        DrawDash
+                        DrawCenter "ملاحظات الطلب: $($data.orderNotes)" $fBold 2
                     }
 
                     DrawDash
@@ -585,12 +610,11 @@ public static class WindowsPrintService
                         DrawRow "$($data.taxName) ($($data.taxRate)% - $incLabel)" "$($data.taxAmount) $($data.currency)" $fSub 2
                     }
 
-                    $y += 2
-                    $totRect = New-Object System.Drawing.RectangleF($margin, $y, $usableW, 28)
-                    $g.DrawRectangle($solidPen, $margin, $y, $usableW, 28)
-                    $g.DrawString('الإجمالي النهائي', $fTotal, $brush, (New-Object System.Drawing.RectangleF($margin + ($usableW * 0.48), $y + 4, $usableW * 0.50, 22)), $sfRight)
-                    $g.DrawString("$($data.total) $($data.currency)", $fTotal, $brush, (New-Object System.Drawing.RectangleF($margin + 4, $y + 4, $usableW * 0.46, 22)), $sfLeft)
-                    $y += 33
+                    $script:y += 2
+                    $g.DrawRectangle($solidPen, $margin, $script:y, $usableW, 28)
+                    $g.DrawString('الإجمالي النهائي', $fTotal, $brush, (New-Object System.Drawing.RectangleF($margin + ($usableW * 0.48), $script:y + 4, $usableW * 0.50, 22)), $sfRight)
+                    $g.DrawString("$($data.total) $($data.currency)", $fTotal, $brush, (New-Object System.Drawing.RectangleF($margin + 4, $script:y + 4, $usableW * 0.46, 22)), $sfLeft)
+                    $script:y += 33
 
                     if (-not [string]::IsNullOrWhiteSpace($data.buyerCompany) -or -not [string]::IsNullOrWhiteSpace($data.customerName) -or -not [string]::IsNullOrWhiteSpace($data.driverName)) {
                         DrawDash

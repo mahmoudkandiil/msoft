@@ -292,7 +292,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "2.2.0",
+        version = "2.2.1",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -480,7 +480,7 @@ app.MapGet("/api/network-info", () =>
     });
 });
 
-// ==================== BUILT-IN CLOUDFLARE TUNNEL REMOTE ACCESS (v2.2.0) ====================
+// ==================== BUILT-IN CLOUDFLARE TUNNEL REMOTE ACCESS (v2.2.1) ====================
 app.MapGet("/api/remote-tunnel/status", () =>
     Results.Ok(tunnelService.GetStatus(store.Read(s => s.Settings))));
 
@@ -781,7 +781,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.2.0) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.2.1) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -2156,7 +2156,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.2.0) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.2.1) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -2925,7 +2925,7 @@ app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
     return Results.Ok(fb);
 });
 
-// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.2.0) ====================
+// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.2.1) ====================
 static List<MenuItemModifier> NormalizeModifiers(List<MenuItemModifier>? list)
 {
     var res = new List<MenuItemModifier>();
@@ -3126,7 +3126,7 @@ app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySetting
     return Results.Ok(saved);
 });
 
-// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.2.0) ====================
+// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.2.1) ====================
 var customerDisplayLock = new object();
 CustomerDisplaySyncReq latestCustomerDisplay = new();
 DateTime latestCustomerDisplayAt = DateTime.UtcNow;
@@ -3179,7 +3179,7 @@ app.MapGet("/api/public/customer-display", () =>
     });
 });
 
-// ==================== SMART LIVE ALERTS CENTER (v2.2.0) ====================
+// ==================== SMART LIVE ALERTS CENTER (v2.2.1) ====================
 app.MapGet("/api/alerts", () =>
 {
     var alerts = store.Read(s =>
@@ -3675,7 +3675,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.2.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.2.1 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 

@@ -133,9 +133,10 @@
         };
       });
       document.getElementById('btn-mod-add-cart').onclick = () => {
+        const noteVal = (document.getElementById('mod-custom-note')?.value ?? customNote).trim();
         const summary = picked.map(m => pick(m.nameAr, m.nameEn)).join('، ');
         closeModal();
-        pushLineToCart(item, addonExtra, summary, customNote.trim(), overrideUnit);
+        pushLineToCart(item, addonExtra, summary, noteVal, overrideUnit);
       };
     };
     drawModModal();
@@ -1109,8 +1110,14 @@
                 ${tickets.map(tk => `
                   <div style="background:var(--surface-alt);padding:8px;border-radius:8px;margin-bottom:8px">
                     <div style="font-size:0.78rem;font-weight:800;color:var(--primary)">🖨️ ${esc(tk.stationNameAr)}</div>
-                    ${tk.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}</div>`).join('')}
+                    ${tk.items.map(i => `
+                      <div style="padding:3px 0;border-bottom:1px dashed var(--border)">
+                        <div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}</div>
+                        ${i.modifiersSummary ? `<div style="font-size:0.78rem;color:var(--primary);font-weight:800;margin-inline-start:12px">↳ ${esc(i.modifiersSummary)}</div>` : ''}
+                        ${i.notes ? `<div style="font-size:0.76rem;color:var(--warning);font-weight:800;margin-inline-start:12px">📝 ${esc(i.notes)}</div>` : ''}
+                      </div>`).join('')}
                   </div>`).join('')}
+                ${order.notes ? `<div style="font-size:0.78rem;font-weight:700;color:var(--warning);margin-bottom:6px">📝 ${esc(order.notes)}</div>` : ''}
                 <div style="display:flex;gap:6px;margin-top:8px">
                   ${order.kitchenStatus === 'pending' ? `<button class="btn btn-primary btn-sm" data-kds="${order.id}" data-st="preparing">${esc(t('startPrep'))}</button>` : ''}
                   ${order.kitchenStatus !== 'ready' ? `<button class="btn btn-success btn-sm" data-kds="${order.id}" data-st="ready">${esc(t('markReady'))}</button>` : ''}
@@ -1232,7 +1239,24 @@
     host.querySelectorAll('[data-view-ord]').forEach(b => {
       b.onclick = () => {
         const o = orders.find(x => x.id === Number(b.dataset.viewOrd));
-        if (o) showReceiptModal({ order: o, kitchenTickets: [], isReprintView: true });
+        if (!o) return;
+        const groupsMap = new Map();
+        for (const it of (o.items || [])) {
+          const k = `${it.stationId || 0}|${it.stationNameAr || 'المطبخ الرئيسي'}|${it.stationDeviceName || ''}`;
+          if (!groupsMap.has(k)) {
+            groupsMap.set(k, {
+              stationId: it.stationId || null,
+              stationNameAr: it.stationNameAr || 'المطبخ الرئيسي',
+              stationHeaderAr: it.stationHeaderAr || it.stationNameAr || 'إيصال مطبخ',
+              deviceName: it.stationDeviceName || '',
+              paperWidth: it.stationPaperWidth || '80mm',
+              copies: it.stationCopies || 1,
+              items: []
+            });
+          }
+          groupsMap.get(k).items.push(it);
+        }
+        showReceiptModal({ order: o, kitchenTickets: Array.from(groupsMap.values()), isReprintView: true });
       };
     });
     host.querySelectorAll('[data-settle-cr]').forEach(b => {

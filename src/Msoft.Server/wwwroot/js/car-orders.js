@@ -68,7 +68,7 @@
             <!-- Harmonized Primary Branded Top Header -->
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.1'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🚗 ${esc(bizName)}</div>
                   <div style="font-size:0.75rem;opacity:0.92;font-weight:700">🟢 ${bi('طلبات السيارة — msoft Restaurants • إرسال فوري إلى الكاشير', 'Car Orders — msoft Restaurants • Instant Sync to Cashier')}</div>
@@ -461,7 +461,8 @@
                        <div><b>${bi('السيارة', 'Vehicle')}:</b> ${esc(order.carModelColor || '—')}</div>`}
                 </div>
                 <div style="font-size:0.84rem;margin-bottom:8px">
-                  ${(order.items || []).map(i => `<div><b>${i.quantity} ×</b> ${esc(i.itemNameAr)}${i.modifiersSummary ? ` <span style="color:var(--primary)">(${esc(i.modifiersSummary)})</span>` : ''}</div>`).join('')}
+                  ${(order.items || []).map(i => `<div><b>${i.quantity} ×</b> ${esc(i.itemNameAr)}${i.modifiersSummary ? ` <span style="color:var(--primary);font-weight:700">(${esc(i.modifiersSummary)})</span>` : ''}${i.notes ? ` <span style="color:var(--warning);font-weight:700">📝 ${esc(i.notes)}</span>` : ''}</div>`).join('')}
+                  ${order.notes ? `<div style="margin-top:4px;font-size:0.78rem;color:var(--warning);font-weight:700">📝 ${esc(order.notes)}</div>` : ''}
                 </div>
                 <div style="font-weight:900;font-size:1.05rem;color:var(--primary);margin-bottom:10px">${fmt(order.totalAmount)}</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">

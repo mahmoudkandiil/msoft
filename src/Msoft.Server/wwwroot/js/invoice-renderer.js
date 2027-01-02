@@ -156,7 +156,8 @@
                 <tr>
                   <td class="col-item">
                     <div class="tr-item-name">${dual(i.itemNameAr, i.itemNameEn, invLang)}</div>
-                    ${i.notes ? `<div class="tr-item-note">↳ ${esc(i.notes)}</div>` : ''}
+                    ${i.modifiersSummary ? `<div class="tr-item-mod">↳ ${esc(i.modifiersSummary)}</div>` : ''}
+                    ${i.notes ? `<div class="tr-item-note">📝 ${esc(i.notes)}</div>` : ''}
                   </td>
                   <td class="col-qty inv-num">${i.quantity}</td>
                   <td class="col-price inv-num">${fn(unitP)}</td>
@@ -165,6 +166,8 @@
             }).join('')}
           </tbody>
         </table>
+
+        ${order.notes ? `<div class="tr-order-note">📝 ${dual('ملاحظات الطلب', 'Order Notes', invLang)}: <b>${esc(order.notes)}</b></div>` : ''}
 
         <!-- SUMMARY & GRAND TOTAL -->
         <div class="tr-totals">
@@ -238,10 +241,12 @@
               <span class="ks-qty">${i.quantity} ×</span>
               <div class="ks-name">
                 <b>${esc(i.itemNameAr || i.itemNameEn)}</b>
+                ${i.modifiersSummary ? `<div class="ks-mod">↳ ${esc(i.modifiersSummary)}</div>` : ''}
                 ${i.notes ? `<div class="ks-note">⚠️ ${esc(i.notes)}</div>` : ''}
               </div>
             </div>`).join('')}
         </div>
+        ${order.notes ? `<div class="ks-order-note">📝 ملاحظة الطلب: <b>${esc(order.notes)}</b></div>` : ''}
         <div class="ks-divider"></div>
         <div class="ks-footer">
           <span>إجمالي القطع: <b>${totalQty}</b></span>

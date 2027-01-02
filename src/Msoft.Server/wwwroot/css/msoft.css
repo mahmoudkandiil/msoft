@@ -639,7 +639,9 @@ table.data-table th {
 .tr-table .col-price { text-align: end; width: 52px; }
 .tr-table .col-total { text-align: end; width: 60px; }
 .tr-item-name { font-weight: 700; color: #000; }
-.tr-item-note { font-size: 0.7rem; color: #333; margin-top: 1px; }
+.tr-item-mod { font-size: 0.72rem; font-weight: 800; color: #111; margin-top: 2px; }
+.tr-item-note { font-size: 0.7rem; font-weight: 700; color: #333; margin-top: 1px; }
+.tr-order-note { font-size: 0.74rem; padding: 4px 6px; margin: 4px 0 6px; border: 1px dashed #333; border-radius: 4px; background: #fafafa; }
 .inv-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tr-totals { font-size: 0.8rem; padding-top: 4px; }
 .tr-muted { font-size: 0.74rem; color: #333; }
@@ -673,7 +675,9 @@ table.data-table th {
   border: 1.5px solid #000; border-radius: 5px; padding: 1px 4px;
 }
 .ks-name { flex: 1; font-size: 0.95rem; line-height: 1.3; }
+.ks-mod { font-size: 0.84rem; font-weight: 800; color: #000; margin-top: 3px; }
 .ks-note { font-size: 0.8rem; font-weight: 800; margin-top: 2px; }
+.ks-order-note { font-size: 0.82rem; margin-top: 8px; padding: 5px 7px; border: 1.5px dashed #000; border-radius: 4px; }
 .ks-footer { display: flex; justify-content: space-between; font-size: 0.78rem; font-weight: 700; }
 
 .inv-row {

@@ -711,7 +711,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.2.1'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
           <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -1081,7 +1081,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.2.1'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
               <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
@@ -1212,7 +1212,7 @@
           <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.2.1'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
                   <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
@@ -1405,7 +1405,7 @@
           <div style="min-height:100vh;background:var(--bg);color:var(--text)">
             <header class="public-header" style="padding:16px 24px">
               <div style="display:flex;align-items:center;gap:14px">
-                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.2.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.2.1'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
                   <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
@@ -1476,21 +1476,26 @@
     .thermal-receipt { width: ${pageW}; margin: 0 auto; padding: 3mm 2.5mm; color: #000; font-size: ${is58 ? '10.5px' : '12px'}; line-height: 1.4; }
     .tr-header { text-align: center; padding-bottom: 6px; border-bottom: 1.5px dashed #000; margin-bottom: 6px; }
     .tr-logo { max-width: 96px; max-height: 44px; object-fit: contain; display: block; margin: 0 auto 4px; }
-    .tr-biz-ar { font-size: ${is58 ? '13.5px' : '15.5px'}; font-weight: 900; }
-    .tr-biz-en { font-size: 11px; font-weight: 700; margin-top: 1px; }
+    .tr-biz-ar, .tr-shop-name { font-size: ${is58 ? '13.5px' : '15.5px'}; font-weight: 900; }
+    .tr-biz-en, .tr-sub { font-size: 11px; font-weight: 700; margin-top: 1px; }
+    .tr-tax-ids { font-size: 10px; margin-top: 3px; }
     .tr-contact { font-size: 10.5px; margin-top: 2px; }
     .tr-title-pill { display: inline-block; margin-top: 5px; padding: 3px 10px; border: 1.5px solid #000; border-radius: 4px; font-weight: 900; font-size: 11.5px; }
     .tr-meta { font-size: 10.5px; padding-bottom: 6px; border-bottom: 1px dashed #000; margin-bottom: 6px; }
-    .tr-meta > div { display: flex; justify-content: space-between; gap: 6px; padding: 1px 0; }
+    .tr-meta > div, .inv-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 1px 0; }
+    .tr-car-box { border: 1.5px solid #000; border-radius: 4px; padding: 4px 6px; margin-bottom: 6px; text-align: center; font-size: 10.5px; }
     .tr-table { width: 100%; border-collapse: collapse; font-size: ${is58 ? '10px' : '11.5px'}; margin-bottom: 6px; }
     .tr-table th { border-bottom: 1.5px solid #000; padding: 3px 2px; font-weight: 900; text-align: start; }
     .tr-table td { border-bottom: 1px dotted #666; padding: 4px 2px; vertical-align: top; }
-    .tr-col-qty, .tr-col-price { text-align: center !important; white-space: nowrap; }
-    .tr-col-total { text-align: end !important; white-space: nowrap; font-weight: 800; }
-    .tr-item-note { font-size: 9.5px; color: #333; }
+    .tr-col-qty, .tr-col-price, .col-qty, .col-price { text-align: center !important; white-space: nowrap; }
+    .tr-col-total, .col-total { text-align: end !important; white-space: nowrap; font-weight: 800; }
+    .tr-item-name { font-weight: 800; color: #000; }
+    .tr-item-mod { font-size: ${is58 ? '9.5px' : '10.5px'}; font-weight: 800; color: #000; margin-top: 2px; }
+    .tr-item-note { font-size: 9.5px; font-weight: 700; color: #222; margin-top: 1px; }
+    .tr-order-note { font-size: 10px; padding: 4px 6px; margin: 4px 0 6px; border: 1px dashed #000; }
     .tr-totals { padding-top: 4px; border-top: 1px dashed #000; font-size: 11px; }
     .tr-tot-row { display: flex; justify-content: space-between; padding: 2px 0; }
-    .tr-grand { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; padding: 6px 8px; border: 2px solid #000; font-size: ${is58 ? '13px' : '14.5px'}; font-weight: 900; }
+    .tr-grand, .tr-grand-total { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; padding: 6px 8px; border: 2px solid #000; font-size: ${is58 ? '13px' : '14.5px'}; font-weight: 900; }
     .tr-customer { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #000; font-size: 10.5px; }
     .tr-customer > div { display: flex; justify-content: space-between; padding: 1px 0; }
     .tr-footer { text-align: center; margin-top: 8px; padding-top: 6px; border-top: 1px dashed #000; font-size: 11px; font-weight: 800; }
@@ -1498,11 +1503,18 @@
     .tr-qr svg, .tr-qr img, .tr-qr canvas { max-width: 116px; max-height: 116px; margin: 0 auto; }
     .kitchen-slip { width: ${pageW}; margin: 0 auto; padding: 3mm 2.5mm; color: #000; }
     .ks-banner { background: #000; color: #fff; text-align: center; padding: 6px; font-size: ${is58 ? '13px' : '15px'}; font-weight: 900; border-radius: 3px; }
+    .ks-order-no { text-align: center; font-size: ${is58 ? '14px' : '16px'}; font-weight: 900; margin: 4px 0; }
     .ks-sub { text-align: center; font-size: 10.5px; margin: 4px 0 6px; }
     .ks-meta { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 800; padding-bottom: 5px; border-bottom: 1.5px dashed #000; margin-bottom: 6px; }
-    .ks-item { padding: 5px 0; border-bottom: 1px dashed #555; font-size: ${is58 ? '12.5px' : '14px'}; font-weight: 900; }
-    .ks-qty { display: inline-block; min-width: 28px; padding: 1px 5px; border: 1.5px solid #000; text-align: center; margin-inline-end: 6px; }
-    .ks-note { margin-top: 3px; font-size: 11px; font-weight: 700; }
+    .ks-divider { border-top: 1.5px dashed #000; margin: 6px 0; }
+    .ks-items { display: block; }
+    .ks-item, .ks-item-row { display: flex; align-items: flex-start; gap: 6px; padding: 5px 0; border-bottom: 1px dashed #555; font-size: ${is58 ? '12px' : '13.5px'}; font-weight: 900; }
+    .ks-qty { display: inline-block; min-width: 30px; padding: 1px 5px; border: 1.5px solid #000; text-align: center; flex-shrink: 0; }
+    .ks-name { flex: 1; line-height: 1.35; }
+    .ks-mod { margin-top: 2px; font-size: ${is58 ? '10.5px' : '12px'}; font-weight: 800; color: #000; }
+    .ks-note { margin-top: 2px; font-size: 11px; font-weight: 800; }
+    .ks-order-note { margin-top: 6px; padding: 4px 6px; border: 1.5px dashed #000; font-size: 11px; font-weight: 800; }
+    .ks-footer { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 800; }
   </style>
 </head>
 <body>${innerHtml}</body>
@@ -1534,7 +1546,7 @@
     const kitchenHtmlBlocks = tickets.map(tk =>
       window.MsoftInvoice.renderKitchenTicketHtml
         ? window.MsoftInvoice.renderKitchenTicketHtml(order, tk, s)
-        : `<div class="kitchen-slip"><div class="ks-banner">${esc(tk.stationHeaderAr || tk.stationNameAr)}</div>${tk.items.map(i => `<div class="ks-item"><span class="ks-qty">${i.quantity}x</span>${esc(pick(i.itemNameAr, i.itemNameEn))}</div>`).join('')}</div>`
+        : `<div class="kitchen-slip"><div class="ks-banner">${esc(tk.stationHeaderAr || tk.stationNameAr)}</div>${tk.items.map(i => `<div class="ks-item"><span class="ks-qty">${i.quantity}x</span><div>${esc(pick(i.itemNameAr, i.itemNameEn))}${i.modifiersSummary ? `<div class="ks-mod">↳ ${esc(i.modifiersSummary)}</div>` : ''}${i.notes ? `<div class="ks-note">⚠️ ${esc(i.notes)}</div>` : ''}</div></div>`).join('')}</div>`
     );
 
     const directJobs = (printResult && printResult.jobs || []).filter(j => j.printedDirect);
