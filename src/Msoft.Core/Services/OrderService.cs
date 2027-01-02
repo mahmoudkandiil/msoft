@@ -365,7 +365,11 @@ public static class OrderService
         }
 
         RecalculateShift(s, openShift);
-        return new OrderActionResult(order, new List<KitchenTicketGroup>());
+        // Car orders (and any open non-dine-in orders not yet sent to kitchen printers) emit kitchen tickets upon settlement
+        var kitchenTickets = !order.PrintedKitchen && order.OrderType != "dine_in"
+            ? GroupKitchenTickets(order.Items)
+            : new List<KitchenTicketGroup>();
+        return new OrderActionResult(order, kitchenTickets);
     }
 
     public static Order RefundOrder(DataSnapshot s, int orderId, int userId, string reason = "")

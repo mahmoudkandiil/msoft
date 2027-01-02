@@ -68,10 +68,10 @@
             <!-- Harmonized Primary Branded Top Header -->
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🚗 ${esc(bizName)}</div>
-                  <div style="font-size:0.75rem;opacity:0.92;font-weight:700">🟢 ${bi('طلبات السيارة — msoft Restaurants • اتصال مباشر بالكاشير والمطبخ', 'Car Orders — msoft Restaurants • Live Cashier & Kitchen Sync')}</div>
+                  <div style="font-size:0.75rem;opacity:0.92;font-weight:700">🟢 ${bi('طلبات السيارة — msoft Restaurants • إرسال فوري إلى الكاشير', 'Car Orders — msoft Restaurants • Instant Sync to Cashier')}</div>
                 </div>
               </div>
               <button class="btn btn-sm" id="car-lang-btn" style="background:rgba(255,255,255,0.18);color:#fff;border-color:rgba(255,255,255,0.32);flex-shrink:0">${isEn() ? 'عربي' : 'EN'}</button>
@@ -81,10 +81,12 @@
               ${carState.lastSent ? `
                 <div class="card" style="margin-bottom:14px;border:2px solid var(--success);background:var(--success-soft)">
                   <div style="font-weight:900;font-size:1.08rem;color:var(--success);margin-bottom:4px">
-                    ✅ ${bi(`تم إرسال طلب السيارة ${carState.lastSent.order.orderNo} بنجاح!`, `Car Order ${carState.lastSent.order.orderNo} Sent!`)}
+                    ✅ ${bi(`تم إرسال طلبك رقم ${carState.lastSent.order.orderNo} بنجاح!`, `Your Order ${carState.lastSent.order.orderNo} Was Sent!`)}
                   </div>
                   <div style="font-size:0.88rem;margin-bottom:10px;color:var(--text)">
-                    🖨️ ${bi('تم إرسال الطلب إلى الكاشير والمطبخ في وقت واحد.', 'Sent simultaneously to Cashier & Kitchen!')}
+                    ${carState.lastSent.order.status === 'paid'
+                      ? `🚗 ${bi('تم إرسال طلبك المدفوع إلى الكاشير والمطبخ للتحضير فوراً.', 'Your paid order has been sent to the Cashier & Kitchen for immediate preparation.')}`
+                      : `🧾 ${bi('تم إرسال طلبك إلى الكاشير بنجاح — يرجى إتمام الدفع عند الكاشير لبدء التحضير.', 'Your order was sent to the Cashier — please complete payment at the Cashier to begin preparation.')}`}
                     ${carState.lastSent.order.carPlate ? ` • <span class="badge badge-primary">${esc(carState.lastSent.order.carPlate)}</span>` : ''}
                     • <b>${fmtCar(carState.lastSent.order.totalAmount)}</b>
                   </div>
@@ -168,7 +170,7 @@
                   <span style="font-size:1.2rem;font-weight:900;color:var(--primary)">${fmtCar(totals.total)}</span>
                 </div>
                 <button type="button" class="btn btn-primary btn-lg" id="btn-car-submit" style="width:100%" ${itemCount === 0 || carState.submitting ? 'disabled' : ''}>
-                  🖨️ ${bi('إرسال طلب السيارة للكاشير والمطبخ', 'Send Car Order to Cashier & Kitchen')}
+                  🚗 ${bi('إرسال الطلب إلى الكاشير', 'Send Order to Cashier')}
                 </button>
               </div>
             </div>
@@ -262,7 +264,10 @@
             carState.carPlate = '';
             carState.carModelColor = '';
             carState.notes = '';
-            toast(bi('تم إرسال طلب السيارة إلى الكاشير والمطبخ بنجاح!', 'Car order sent to Cashier & Kitchen!'), 'success');
+            const isPaid = res?.order?.status === 'paid';
+            toast(isPaid
+              ? bi('✅ تم إرسال طلبك المدفوع إلى الكاشير والمطبخ للتحضير!', '✅ Paid car order sent to Cashier & Kitchen!')
+              : bi('✅ تم إرسال طلبك إلى الكاشير بنجاح!', '✅ Your car order was sent to the Cashier!'), 'success');
           } catch (err) {
             toast(err.message, 'error');
           } finally {
@@ -297,6 +302,7 @@
     const qrSvg = window.MsoftQr ? window.MsoftQr.toSvg(safariUrl, 148) : '';
 
     const openCnt = carOrders.filter(x => x.order.status === 'open').length;
+    state.unpaidCarCount = openCnt;
     const paidCnt = carOrders.filter(x => x.order.status === 'paid').length;
     const totalSales = carOrders.filter(x => x.order.status !== 'refunded' && x.order.status !== 'void').reduce((a, x) => a + Number(x.order.totalAmount || 0), 0);
     const filteredCars = carOrders.filter(x => {
@@ -336,7 +342,7 @@
           <div style="flex:1;min-width:220px">
             <div class="card-title" style="margin-bottom:6px">🚗 ${bi('رابط طلبات السيارة عبر الشبكة (IP / LAN)', 'Car Orders Link Over Local IP / Wi-Fi')}</div>
             <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px">
-              ${bi('افتح الرابط من أي جوال أو iPad على نفس شبكة الواي فاي — كل طلب سيارة يُرسل يظهر هنا ويُطبع تلقائياً للمطبخ والكاشير.', 'Open from any phone or iPad on the same Wi-Fi — orders sync live and print to Cashier & Kitchen.')}
+              ${bi('افتح الرابط من أي جوال على نفس الواي فاي (بدون طباعة عند العميل) — يصل الطلب فوراً للكاشير مع إشعار صوتي ومرئي، وإذا كان مدفوعاً يُطبع تلقائياً للكاشير والمطبخ (وغير المدفوع يُطبع فور السداد).', 'Open on any phone on Wi-Fi (no printing on customer phone) — arrives at Cashier with live alert; paid orders auto-print to Cashier & Kitchen, unpaid orders print automatically upon settlement.')}
             </p>
             <div style="padding:9px 12px;border-radius:10px;background:var(--primary-soft);border:1px solid var(--primary);direction:ltr;font-weight:800;color:var(--primary);margin-bottom:10px;word-break:break-all;font-size:0.86rem">
               ${esc(safariUrl)}
@@ -445,15 +451,21 @@
     host.querySelectorAll('[data-car-pay]').forEach(b => {
       b.onclick = async () => {
         try {
-          const found = carOrders.find(x => x.order.id === Number(b.dataset.carPay));
+          const orderId = Number(b.dataset.carPay);
+          const found = carOrders.find(x => x.order.id === orderId);
           const pm = b.dataset.carPm || 'cash';
           const amt = found ? found.order.totalAmount : 0;
-          const res = await api(`/api/orders/${b.dataset.carPay}/pay`, {
+          const res = await api(`/api/orders/${orderId}/pay`, {
             method: 'POST',
             body: { paymentMethod: pm, cashPaid: pm === 'cash' ? amt : 0, cardPaid: pm === 'card' ? amt : 0 }
           });
           state.lastOrderResult = res;
-          toast(bi('تم تحصيل فاتورة السيارة بنجاح! (المعاينة يدوية)', 'Car order settled! (Manual preview)'), 'success');
+          if (window.MsoftApp.dismissCarNotification) window.MsoftApp.dismissCarNotification(orderId);
+          state.unpaidCarCount = Math.max(0, (state.unpaidCarCount || 1) - 1);
+          if (window.MsoftApp.autoPrintOrderOnCashierPc) {
+            window.MsoftApp.autoPrintOrderOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null, true);
+          }
+          toast(bi('✅ تم تحصيل فاتورة السيارة وإرسالها للطابعات (الكاشير والمطبخ)!', '✅ Car order paid & sent to Cashier + Kitchen printers!'), 'success');
           render();
         } catch (err) { toast(err.message, 'error'); }
       };

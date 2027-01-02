@@ -273,7 +273,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "2.0.0",
+        version = "2.0.1",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -696,7 +696,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.0.0) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.0.1) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -1499,20 +1499,23 @@ app.MapPost("/api/orders/{id:int}/pay", (HttpContext ctx, int id, SettleOrderReq
     var user = CurrentUser(ctx);
     var res = store.Write(s => OrderService.SettleOpenOrder(s, id, req, user.Id));
     var settings = store.Read(s => s.Settings);
+    var needKitchen = !res.Order.PrintedKitchen && res.KitchenTickets.Count > 0;
     var printResult = WindowsPrintService.DispatchOrderPrint(
         res.Order,
         res.KitchenTickets,
         settings,
         includeReceipt: true,
-        includeKitchen: false,
+        includeKitchen: needKitchen,
         forcePrint: false);
 
-    if (printResult.ReceiptPrintedDirect)
+    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
     {
         store.Write(s =>
         {
             var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
-            if (ord is not null) ord.PrintedCashier = true;
+            if (ord is null) return;
+            if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
+            if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
         }, triggerAutoBackup: false);
     }
 
@@ -1966,7 +1969,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.0.0) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.0.1) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -2735,7 +2738,7 @@ app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
     return Results.Ok(fb);
 });
 
-// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.0.0) ====================
+// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.0.1) ====================
 static List<MenuItemModifier> NormalizeModifiers(List<MenuItemModifier>? list)
 {
     var res = new List<MenuItemModifier>();
@@ -2935,7 +2938,7 @@ app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySetting
     return Results.Ok(saved);
 });
 
-// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.0.0) ====================
+// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.0.1) ====================
 var customerDisplayLock = new object();
 CustomerDisplaySyncReq latestCustomerDisplay = new();
 DateTime latestCustomerDisplayAt = DateTime.UtcNow;
@@ -2988,7 +2991,7 @@ app.MapGet("/api/public/customer-display", () =>
     });
 });
 
-// ==================== SMART LIVE ALERTS CENTER (v2.0.0) ====================
+// ==================== SMART LIVE ALERTS CENTER (v2.0.1) ====================
 app.MapGet("/api/alerts", () =>
 {
     var alerts = store.Read(s =>
@@ -3061,6 +3064,24 @@ app.MapGet("/api/alerts", () =>
                 detailAr = $"معه {dc.Total:F2} {s.Settings.CurrencySymbolAr} ({dc.Count} فاتورة — الحد {driverLimit:F0})",
                 detailEn = $"Holding {dc.Total:F2} {s.Settings.CurrencySymbolEn} ({dc.Count} orders)",
                 targetView = "drivercash"
+            });
+        }
+
+        // 3b) Unpaid Car Orders Waiting at Cashier
+        var openCarOrders = s.Orders.Where(o => o.OrderType == "car" && o.Status == "open").ToList();
+        if (openCarOrders.Count > 0)
+        {
+            list.Add(new
+            {
+                id = "car-open",
+                type = "car_order",
+                severity = "warning",
+                icon = "🚗",
+                titleAr = $"طلبات سيارة بانتظار التحصيل ({openCarOrders.Count})",
+                titleEn = $"Unpaid Car Orders Waiting ({openCarOrders.Count})",
+                detailAr = string.Join("، ", openCarOrders.Take(3).Select(o => $"{o.OrderNo} ({(string.IsNullOrWhiteSpace(o.CarPlate) ? "سيارة" : o.CarPlate)})")),
+                detailEn = string.Join(", ", openCarOrders.Take(3).Select(o => o.OrderNo)),
+                targetView = "cars"
             });
         }
 
@@ -3158,7 +3179,9 @@ app.MapPost("/api/public/car-order", (CarOrderReq req) =>
 
     var settings = store.Read(s => s.Settings);
     OrderPrintDispatchResult? printResult = null;
-    if (settings.AutoPrintCarOrders)
+    // Auto-route to Cashier & Kitchen printers ONLY when the Car Order is ALREADY PAID!
+    // Unpaid Car Orders go straight to the Cashier PC with a live notification & print once paid.
+    if (req.PayNow && settings.AutoPrintCarOrders)
     {
         printResult = WindowsPrintService.DispatchOrderPrint(
             res.Order,
@@ -3166,7 +3189,7 @@ app.MapPost("/api/public/car-order", (CarOrderReq req) =>
             settings,
             includeReceipt: true,
             includeKitchen: true,
-            forcePrint: true);
+            forcePrint: false);
 
         if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
         {
@@ -3178,20 +3201,18 @@ app.MapPost("/api/public/car-order", (CarOrderReq req) =>
                     if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
                     if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
                 }
-                if (printResult.ReceiptPrintedDirect && (printResult.KitchenPrintedDirect || res.KitchenTickets.Count == 0))
-                {
-                    var pj = s.PrintJobs.LastOrDefault(p => p.OrderId == res.Order.Id && p.Status == "pending");
-                    if (pj is not null)
-                    {
-                        pj.Status = "printed";
-                        pj.PrintedAt = DateTime.UtcNow.ToString("O");
-                    }
-                }
             }, triggerAutoBackup: false);
         }
     }
 
-    return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
+    // Do NOT return print payloads or trigger printing on the customer mobile page;
+    // the Cashier PC receives the pending PrintJob notification automatically.
+    return Results.Ok(new
+    {
+        order = res.Order,
+        sentToCashier = true,
+        autoPrinted = req.PayNow && printResult is not null && (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+    });
 });
 
 app.MapGet("/api/car-orders", () =>
@@ -3232,7 +3253,7 @@ app.MapPost("/api/print-queue/{id:int}/ack", (int id) =>
         pj.Status = "printed";
         pj.PrintedAt = DateTime.UtcNow.ToString("O");
         var ord = s.Orders.FirstOrDefault(o => o.Id == pj.OrderId);
-        if (ord is not null)
+        if (ord is not null && ord.Status == "paid")
         {
             if (pj.PrintCashier) ord.PrintedCashier = true;
             if (pj.PrintKitchen) ord.PrintedKitchen = true;
@@ -3460,7 +3481,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.0.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.0.1 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 

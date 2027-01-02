@@ -31,6 +31,8 @@
     coupons: [],
     combos: [],
     alertsCount: 0,
+    unpaidCarCount: 0,
+    carNotifications: [],
     posCouponCode: '',
     posCouponDiscount: 0,
   };
@@ -225,7 +227,8 @@
   }
 
   async function refreshCoreData() {
-    const [settings, network, countries, menu, tables, printers, customers, shiftRes, drivers, departments, combos, alertsRes] = await Promise.all([
+    const canSeeCars = state.user && state.user.department !== 'driver' && state.user.department !== 'kitchen';
+    const [settings, network, countries, menu, tables, printers, customers, shiftRes, drivers, departments, combos, alertsRes, carList] = await Promise.all([
       api('/api/settings'),
       api('/api/network-info'),
       api('/api/countries'),
@@ -238,6 +241,7 @@
       api('/api/departments').catch(() => []),
       api('/api/combos').catch(() => []),
       api('/api/alerts').catch(() => ({ count: 0, alerts: [] })),
+      canSeeCars ? api('/api/car-orders').catch(() => []) : Promise.resolve([]),
     ]);
     state.settings = settings;
     if (settings && settings.themeAccent) {
@@ -257,6 +261,7 @@
     state.departments = departments || [];
     state.combos = combos || [];
     state.alertsCount = Number(alertsRes?.count || 0);
+    state.unpaidCarCount = Array.isArray(carList) ? carList.filter(x => x.order?.status === 'open').length : 0;
   }
 
   async function refreshMenuData() {
@@ -294,6 +299,168 @@
     });
   }
 
+  function playCashierChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const notes = [880, 1174.66];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const t0 = ctx.currentTime + idx * 0.14;
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.16, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.24);
+      });
+      setTimeout(() => { try { ctx.close(); } catch { } }, 700);
+    } catch { }
+  }
+
+  function autoPrintOrderOnCashierPc(order, kitchenTickets = [], printResult = null, isCarOrder = false) {
+    if (!order || order.status !== 'paid') return false;
+    const s = state.settings || {};
+    if (isCarOrder && s.autoPrintCarOrders === false) return false;
+    if (!window.MsoftInvoice) return false;
+    const tickets = Array.isArray(kitchenTickets) ? kitchenTickets : [];
+    const needReceipt = printResult
+      ? !!printResult.needsBrowserReceiptPrint
+      : (s.autoPrintReceipt !== false && !order.printedCashier);
+    const needKitchen = printResult
+      ? (!!printResult.needsBrowserKitchenPrint && tickets.length > 0)
+      : (s.autoPrintKitchen !== false && tickets.length > 0 && !order.printedKitchen);
+    const parts = [];
+    if (needReceipt) parts.push(window.MsoftInvoice.renderCountryInvoiceHtml(order, s));
+    if (needKitchen) {
+      tickets.forEach(tk => {
+        if (window.MsoftInvoice.renderKitchenTicketHtml) {
+          parts.push(window.MsoftInvoice.renderKitchenTicketHtml(order, tk, s));
+        }
+      });
+    }
+    if (parts.length === 0) return false;
+    const paperW = s.receiptPaperWidth === '58mm' ? '58mm' : '80mm';
+    printThermalHtml(parts.join('<div class="print-page-break"></div>'), paperW);
+    return true;
+  }
+
+  function dismissCarNotification(orderId) {
+    state.carNotifications = (state.carNotifications || []).filter(n => n.order?.id !== Number(orderId));
+    renderCarNotificationBanner();
+  }
+
+  function updateSidebarCarBadge() {
+    const btn = document.querySelector('[data-view="cars"]');
+    if (!btn) return;
+    let badge = btn.querySelector('.msoft-car-badge');
+    if (state.unpaidCarCount > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'badge badge-danger msoft-car-badge';
+        badge.style.marginInlineStart = 'auto';
+        badge.style.fontSize = '0.72rem';
+        badge.style.padding = '2px 7px';
+        btn.appendChild(badge);
+      }
+      badge.textContent = String(state.unpaidCarCount);
+    } else if (badge) {
+      badge.remove();
+    }
+  }
+
+  function renderCarNotificationBanner() {
+    let stack = document.getElementById('msoft-car-alert-stack');
+    const list = (state.user && Array.isArray(state.carNotifications)) ? state.carNotifications.slice(0, 4) : [];
+    if (list.length === 0) {
+      if (stack) stack.remove();
+      return;
+    }
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.id = 'msoft-car-alert-stack';
+      stack.style.cssText = 'position:fixed;bottom:18px;inset-inline-end:18px;z-index:9998;display:flex;flex-direction:column;gap:10px;max-width:420px;width:calc(100vw - 32px);pointer-events:none;';
+      document.body.appendChild(stack);
+    }
+    const isEn = state.lang === 'en';
+    const bi = (ar, en) => (isEn ? en : ar);
+    stack.innerHTML = list.map(entry => {
+      const o = entry.order;
+      const isPaid = o.status === 'paid';
+      const borderCol = isPaid ? 'var(--success)' : 'var(--warning)';
+      const statusHtml = isPaid
+        ? `<span class="badge badge-success" style="font-size:0.78rem">✅ ${bi('مدفوع — أُرسل تلقائياً لطابعات الكاشير والمطبخ', 'Paid — Auto-sent to Cashier & Kitchen Printers')}</span>`
+        : `<span class="badge badge-warning" style="font-size:0.78rem">⏳ ${bi('بانتظار التحصيل عند الكاشير (يُطبع فور الدفع)', 'Awaiting Payment at Cashier (Prints Upon Settlement)')}</span>`;
+      return `
+        <div class="card" data-car-banner-id="${o.id}" style="pointer-events:auto;margin:0;padding:13px 14px;border:2px solid ${borderCol};box-shadow:0 14px 36px rgba(15,23,42,0.22);background:var(--surface);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <div style="font-weight:900;font-size:0.98rem;color:var(--primary)">🔔 🚗 ${bi('طلب سيارة جديد', 'New Car Order')} • ${esc(o.orderNo)}</div>
+            <button type="button" class="btn btn-sm" data-car-alert-close="${o.id}" style="padding:2px 8px">✕</button>
+          </div>
+          <div style="font-size:0.84rem;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            ${o.carPlate ? `<span class="badge badge-primary">🚘 ${esc(o.carPlate)}</span>` : ''}
+            ${o.carModelColor ? `<span style="color:var(--text-muted)">${esc(o.carModelColor)}</span>` : ''}
+            ${o.carLane ? `<span class="badge">${bi(`مسار ${o.carLane}`, `Lane ${o.carLane}`)}</span>` : ''}
+            <strong style="margin-inline-start:auto;font-size:0.98rem;color:var(--primary)">${fmt(o.totalAmount)}</strong>
+          </div>
+          <div style="margin-bottom:9px">${statusHtml}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${!isPaid ? `<button type="button" class="btn btn-success btn-sm" data-car-alert-pay="${o.id}" data-car-alert-pm="cash">💵 ${bi('تحصيل نقدي وطباعة', 'Pay Cash & Print')}</button>` : ''}
+            ${!isPaid ? `<button type="button" class="btn btn-accent btn-sm" data-car-alert-pay="${o.id}" data-car-alert-pm="card">💳 ${bi('تحصيل شبكة وطباعة', 'Pay Card & Print')}</button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" data-car-alert-open="${o.id}">🚗 ${bi('فتح طلبات السيارة', 'Car Orders')}</button>
+            <button type="button" class="btn btn-sm" data-car-alert-preview="${o.id}">🧾 ${bi('معاينة', 'Preview')}</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    stack.querySelectorAll('[data-car-alert-close]').forEach(btn => {
+      btn.onclick = () => dismissCarNotification(btn.dataset.carAlertClose);
+    });
+    stack.querySelectorAll('[data-car-alert-open]').forEach(btn => {
+      btn.onclick = () => {
+        dismissCarNotification(btn.dataset.carAlertOpen);
+        state.view = 'cars';
+        render();
+      };
+    });
+    stack.querySelectorAll('[data-car-alert-preview]').forEach(btn => {
+      btn.onclick = () => {
+        const entry = state.carNotifications.find(x => x.order.id === Number(btn.dataset.carAlertPreview));
+        if (entry) showReceiptModal({ order: entry.order, kitchenTickets: entry.kitchenTickets || [], isReprintView: true });
+      };
+    });
+    stack.querySelectorAll('[data-car-alert-pay]').forEach(btn => {
+      btn.onclick = async () => {
+        const orderId = Number(btn.dataset.carAlertPay);
+        const pm = btn.dataset.carAlertPm || 'cash';
+        const entry = state.carNotifications.find(x => x.order.id === orderId);
+        const amt = entry ? Number(entry.order.totalAmount || 0) : 0;
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/orders/${orderId}/pay`, {
+            method: 'POST',
+            body: { paymentMethod: pm, cashPaid: pm === 'cash' ? amt : 0, cardPaid: pm === 'card' ? amt : 0 }
+          });
+          state.lastOrderResult = res;
+          dismissCarNotification(orderId);
+          state.unpaidCarCount = Math.max(0, (state.unpaidCarCount || 1) - 1);
+          updateSidebarCarBadge();
+          autoPrintOrderOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null, true);
+          toast(bi('✅ تم تحصيل فاتورة السيارة وإرسالها لطابعات الكاشير والمطبخ!', '✅ Car order paid & routed to Cashier + Kitchen printers!'), 'success');
+          render();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message, 'error');
+        }
+      };
+    });
+  }
+
   let printPollerTimer = null;
   let printPollBusy = false;
 
@@ -305,17 +472,47 @@
       try {
         const pending = await api('/api/print-queue/pending');
         if (Array.isArray(pending) && pending.length > 0) {
-          const item = pending[0];
-          await api(`/api/print-queue/${item.job.id}/ack`, { method: 'POST' });
-          state.lastOrderResult = { order: item.order, kitchenTickets: item.kitchenTickets || [], dualPrint: true };
+          let anyUnpaid = false;
+          for (const item of pending) {
+            await api(`/api/print-queue/${item.job.id}/ack`, { method: 'POST' });
+            const o = item.order;
+            const tickets = item.kitchenTickets || [];
+            state.lastOrderResult = { order: o, kitchenTickets: tickets, dualPrint: o.status === 'paid' };
+            if (o.status !== 'paid') anyUnpaid = true;
+            // Deduplicate and prepend to live Cashier notification banner stack
+            state.carNotifications = [
+              { order: o, kitchenTickets: tickets, receivedAt: Date.now() },
+              ...(state.carNotifications || []).filter(n => n.order?.id !== o.id)
+            ].slice(0, 6);
+
+            // Auto-print on Cashier PC ONLY if the Car Order is already PAID (never for unpaid!)
+            if (o.status === 'paid') {
+              autoPrintOrderOnCashierPc(o, tickets, null, true);
+            }
+          }
+          playCashierChime();
+          if (anyUnpaid) {
+            try {
+              const carList = await api('/api/car-orders');
+              state.unpaidCarCount = Array.isArray(carList) ? carList.filter(x => x.order?.status === 'open').length : state.unpaidCarCount + 1;
+            } catch {
+              state.unpaidCarCount = (state.unpaidCarCount || 0) + 1;
+            }
+            updateSidebarCarBadge();
+          }
+          renderCarNotificationBanner();
+          const first = pending[0].order;
+          const isPaid = first.status === 'paid';
           toast(state.lang === 'en'
-            ? `🚗 New Car Order ${item.order.orderNo} arrived!`
-            : `🚗 وصل طلب سيارة جديد ${item.order.orderNo}${item.order.carPlate ? ` (${item.order.carPlate})` : ''}!`, 'success');
+            ? (isPaid ? `🚗 Paid Car Order ${first.orderNo} — Sent to Printers!` : `🔔🚗 New Car Order ${first.orderNo} at Cashier (Unpaid)`)
+            : (isPaid
+                ? `🚗 وصل طلب سيارة مدفوع ${first.orderNo} — تم الإرسال التلقائي للطابعات!`
+                : `🔔🚗 وصل طلب سيارة جديد ${first.orderNo}${first.carPlate ? ` (${first.carPlate})` : ''} — بانتظار التحصيل!`), 'success');
           if (state.view === 'cars' || state.view === 'kds') render();
         }
       } catch { }
       finally { printPollBusy = false; }
-    }, 3000);
+    }, 2500);
   }
 
   async function init() {
@@ -416,6 +613,9 @@
     try { await api('/api/auth/logout', { method: 'POST' }); } catch { }
     state.token = '';
     state.user = null;
+    state.carNotifications = [];
+    state.unpaidCarCount = 0;
+    renderCarNotificationBanner();
     localStorage.removeItem('msoft_token');
     render();
   }
@@ -431,7 +631,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
           <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -659,7 +859,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
               <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
@@ -671,6 +871,7 @@
               ${g.items.map(it => `
                 <button class="nav-item ${state.view === it.id ? 'active' : ''}" data-view="${it.id}">
                   <span>${it.icon}</span><span>${esc(it.label)}</span>
+                  ${it.id === 'cars' && state.unpaidCarCount > 0 ? `<span class="badge badge-danger msoft-car-badge" style="margin-inline-start:auto;font-size:0.72rem;padding:2px 7px">${state.unpaidCarCount}</span>` : ''}
                 </button>`).join('')}
             `).join('')}
           </nav>
@@ -743,6 +944,7 @@
     } else {
       host.innerHTML = `<div class="card">...</div>`;
     }
+    renderCarNotificationBanner();
   }
 
   // ==================== PUBLIC QR SELF-ORDER MENU (?qr=T1) ====================
@@ -786,7 +988,7 @@
           <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
                   <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
@@ -949,7 +1151,7 @@
           <div style="min-height:100vh;background:var(--bg);color:var(--text)">
             <header class="public-header" style="padding:16px 24px">
               <div style="display:flex;align-items:center;gap:14px">
-                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.0.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
                   <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
@@ -1186,6 +1388,9 @@
     refreshMenuData,
     render,
     printThermalHtml,
+    autoPrintOrderOnCashierPc,
+    dismissCarNotification,
+    renderCarNotificationBanner,
     showReceiptModal,
     init,
   };

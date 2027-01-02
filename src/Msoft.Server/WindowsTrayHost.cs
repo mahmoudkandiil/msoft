@@ -36,7 +36,7 @@ public static class WindowsTrayHost
                 } else {
                     try { $tray.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon('{{EscapePs(exePath)}}') } catch { $tray.Icon = [System.Drawing.SystemIcons]::Application }
                 }
-                $tray.Text = 'msoft Restaurants v2.0.0 (:{{port}})'
+                $tray.Text = 'msoft Restaurants v2.0.1 (:{{port}})'
                 $tray.Visible = $true
 
                 $menu = New-Object System.Windows.Forms.ContextMenuStrip
