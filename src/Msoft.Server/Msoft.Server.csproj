@@ -1,19 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <NativeDesktop Condition="'$(NativeDesktop)' == '' AND '$(RuntimeIdentifier)' == 'win-x64'">true</NativeDesktop>
+    <TargetFramework Condition="'$(NativeDesktop)' == 'true'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(NativeDesktop)' != 'true'">net10.0</TargetFramework>
+    <UseWindowsForms Condition="'$(NativeDesktop)' == 'true'">true</UseWindowsForms>
+    <EnableWindowsTargeting Condition="'$(NativeDesktop)' == 'true'">true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>Msoft.Server</RootNamespace>
     <AssemblyName>msoft</AssemblyName>
-    <Version>2.2.3</Version>
-    <Product>msoft</Product>
+    <Version>2.3.0</Version>
+    <Product>msoft Restaurants</Product>
     <Company>msoft</Company>
     <EnableSqlServer Condition="'$(EnableSqlServer)' == ''">false</EnableSqlServer>
-    <OutputType Condition="'$(HideConsole)' == 'true' OR '$(RuntimeIdentifier)' == 'win-x64'">WinExe</OutputType>
+    <DefineConstants Condition="'$(NativeDesktop)' == 'true'">$(DefineConstants);MSOFT_NATIVE_DESKTOP</DefineConstants>
+    <OutputType Condition="'$(NativeDesktop)' == 'true' OR '$(HideConsole)' == 'true' OR '$(RuntimeIdentifier)' == 'win-x64'">WinExe</OutputType>
     <ApplicationIcon>..\..\installer\icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Msoft.Core\Msoft.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(NativeDesktop)' == 'true'">
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
 </Project>

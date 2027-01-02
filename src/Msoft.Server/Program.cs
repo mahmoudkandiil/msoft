@@ -9,7 +9,15 @@ using Msoft.Core.Models;
 using Msoft.Core.Services;
 using Msoft.Server;
 
-var builder = WebApplication.CreateBuilder(args);
+var bundledWwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+var builder = Directory.Exists(bundledWwwroot)
+    ? WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        Args = args,
+        ContentRootPath = AppContext.BaseDirectory,
+        WebRootPath = bundledWwwroot
+    })
+    : WebApplication.CreateBuilder(args);
 
 var port = int.TryParse(Environment.GetEnvironmentVariable("MSOFT_PORT"), out var envPort)
     ? envPort
@@ -18,7 +26,9 @@ var port = int.TryParse(Environment.GetEnvironmentVariable("MSOFT_PORT"), out va
 var dataDir = Environment.GetEnvironmentVariable("MSOFT_DATA_DIR")
     ?? Path.Combine(AppContext.BaseDirectory, "data");
 
+#if !MSOFT_NATIVE_DESKTOP
 static void OpenDesktopAppWindow(int listenPort, bool checkExistingFirst, bool waitForWindow, string dataDir) => DesktopWindowLauncher.OpenOrFocusMaximized(listenPort, checkExistingFirst, waitForWindow, dataDir);
+#endif
 
 Mutex? singleInstanceMutex = null;
 var isInteractiveDesktop = OperatingSystem.IsWindows() && !args.Contains("--no-browser", StringComparer.OrdinalIgnoreCase);
@@ -27,7 +37,11 @@ if (isInteractiveDesktop)
     singleInstanceMutex = new Mutex(true, $@"Local\MsoftPosServer_{port}", out var createdNew);
     if (!createdNew)
     {
+#if MSOFT_NATIVE_DESKTOP
+        NativeDesktopHost.TryActivateRunningInstance(port);
+#else
         OpenDesktopAppWindow(port, checkExistingFirst: true, waitForWindow: true, dataDir: dataDir);
+#endif
         return;
     }
 }
@@ -74,7 +88,21 @@ app.Lifetime.ApplicationStarted.Register(() =>
 
 app.UseCors();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var name = ctx.File.Name;
+        if (name.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".css", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.Context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            ctx.Context.Response.Headers.Pragma = "no-cache";
+            ctx.Context.Response.Headers.Expires = "0";
+        }
+    }
+});
 
 // Global JSON error wrapper for business rule exceptions
 app.Use(async (ctx, next) =>
@@ -292,7 +320,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "2.2.3",
+        version = "2.3.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -480,7 +508,7 @@ app.MapGet("/api/network-info", () =>
     });
 });
 
-// ==================== BUILT-IN CLOUDFLARE TUNNEL REMOTE ACCESS (v2.2.3) ====================
+// ==================== BUILT-IN CLOUDFLARE TUNNEL REMOTE ACCESS (v2.3.0) ====================
 app.MapGet("/api/remote-tunnel/status", () =>
     Results.Ok(tunnelService.GetStatus(store.Read(s => s.Settings))));
 
@@ -781,7 +809,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.2.3) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.3.0) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -2190,7 +2218,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.2.3) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.3.0) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -2959,7 +2987,7 @@ app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
     return Results.Ok(fb);
 });
 
-// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.2.3) ====================
+// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.3.0) ====================
 static List<MenuItemModifier> NormalizeModifiers(List<MenuItemModifier>? list)
 {
     var res = new List<MenuItemModifier>();
@@ -3160,7 +3188,7 @@ app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySetting
     return Results.Ok(saved);
 });
 
-// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.2.3) ====================
+// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.3.0) ====================
 var customerDisplayLock = new object();
 CustomerDisplaySyncReq latestCustomerDisplay = new();
 DateTime latestCustomerDisplayAt = DateTime.UtcNow;
@@ -3213,7 +3241,7 @@ app.MapGet("/api/public/customer-display", () =>
     });
 });
 
-// ==================== SMART LIVE ALERTS CENTER (v2.2.3) ====================
+// ==================== SMART LIVE ALERTS CENTER (v2.3.0) ====================
 app.MapGet("/api/alerts", () =>
 {
     var alerts = store.Read(s =>
@@ -3692,7 +3720,8 @@ app.MapPost("/api/backup/restore", async (HttpContext ctx) =>
 // SPA fallback
 app.MapFallbackToFile("index.html");
 
-// Auto-open native app window on Windows desktop when double-clicked (unless --no-browser)
+// Native standalone Windows Desktop host (no external browser!) or headless/non-Windows server
+#if !MSOFT_NATIVE_DESKTOP
 if (isInteractiveDesktop)
 {
     app.Lifetime.ApplicationStarted.Register(() =>
@@ -3702,6 +3731,7 @@ if (isInteractiveDesktop)
     });
     app.Lifetime.ApplicationStopping.Register(WindowsTrayHost.Stop);
 }
+#endif
 
 try
 {
@@ -3709,14 +3739,21 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.2.3 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.3.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
 Console.WriteLine($"[msoft .NET 10] Server listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider})");
 try
 {
+#if MSOFT_NATIVE_DESKTOP
+    if (isInteractiveDesktop)
+        NativeDesktopHost.RunDesktopApp(app, port, dataDir);
+    else
+        app.Run();
+#else
     app.Run();
+#endif
 }
 finally
 {
