@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g. v2.3.0)'
+        description: 'Release tag (e.g. v2.3.1)'
         required: false
-        default: 'v2.3.0'
+        default: 'v2.3.1'
 
 permissions:
   contents: write
@@ -55,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-2.3.0-win-x64.zip -Force
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-2.3.1-win-x64.zip -Force
 
       - name: Build Windows Installer (NSIS)
         shell: pwsh
@@ -72,33 +72,33 @@ jobs:
         with:
           name: msoft-windows-release
           path: |
-            release/Msoft-Setup-2.3.0.exe
-            release/Msoft-2.3.0-win-x64.zip
+            release/Msoft-Setup-2.3.1.exe
+            release/Msoft-2.3.1-win-x64.zip
 
       - name: Publish GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
           make_latest: true
-          name: "msoft Restaurants v2.3.0 — برنامج سطح مكتب ويندوز مستقل بالكامل (بدون متصفح) + شاشة مطبخ KDS ومعاينة وطباعة نسخة المطبخ + Cloudflare Tunnel"
+          name: "msoft Restaurants v2.3.1 — برنامج سطح مكتب ويندوز مستقل بالكامل (بدون متصفح) + شاشة مطبخ KDS ومعاينة وطباعة نسخة المطبخ + Cloudflare Tunnel"
           body: |
-            ## 🎉 msoft Restaurants v2.3.0 (.NET 10 Native Desktop + SQL Server Schema v5)
+            ## 🎉 msoft Restaurants v2.3.1 (.NET 10 Native Desktop + SQL Server Schema v5)
 
-            ### 🖥️ جديد الإصدار v2.3.0 — برنامج سطح مكتب ويندوز مستقل بالكامل (بدون متصفح!)
+            ### 🖥️ جديد الإصدار v2.3.1 — برنامج سطح مكتب ويندوز مستقل بالكامل (بدون متصفح!)
             - **تطبيق ويندوز حقيقي مستقل (`msoft.exe`):** يفتح مباشرة في نافذة ويندوز أصلية مستقلة بملء الشاشة مع أيقونة البرنامج وأيقونة شريط المهام بجانب الساعة — **لا يفتح Microsoft Edge ولا Chrome ولا أي نافذة متصفح إطلاقاً!**
             - **وداعاً للشاشة البيضاء:** شاشة ترحيب وتحميل أصلية فورية أثناء تشغيل المحرك وقاعدة البيانات + منع الكاش القديم عند الترقية + نافذة تشخيص وإعادة محاولة تلقائية إذا حدث أي تعثر.
             - **نوافذ مستقلة لشاشة العميل الثانية وشاشة الانتظار:** تفتح كنافذة برنامج أصلية مستقلة دون الحاجة للمتصفح، مع إبقاء روابط الشبكة المحلية (`LAN`) وطلبات السيارة (`Safari`) و**Cloudflare Tunnel** شغالة في الخلفية بكل كفاءة.
             - **فحص وتثبيت تلقائي لمكوّن العرض (WebView2 Runtime)** داخل المثبّت عند الحاجة فقط (مثبّت مسبقاً على ويندوز 11 وويندوز 10 الحديث).
 
-            ### 🔥 أهم المميزات المدمجة في v2.3.0
+            ### 🔥 أهم المميزات المدمجة في v2.3.1
             - **شاشة مطبخ (KDS) بتفاصيل الطلب الكاملة قبل الطباعة + معاينة وطباعة نسخة المطبخ** (كل المحطات أو محطة محددة).
             - **🌍 تشغيل عن بُعد عبر الإنترنت (Cloudflare Tunnel مدمج):** رابط HTTPS مجاني فوري أو دومين ثابت بضغطة زر.
             - **🧾 فواتير مبيعات 80mm وإيصالات مطبخ مطوّرة:** الحجم بجانب اسم الصنف بنفس حجم الخط (`شاورما دجاج - وسط`)، الإضافات والملاحظات تحته، وبيانات الأفراد (الاسم + الهاتف + العنوان) والشركات (الرقم الضريبي + العنوان الوطني).
             - **📏 مقاسات بأسعار مباشرة + 🚗 طلبات السيارة ومنيو QR بموافقة الكاشير + 🛵 عهدة السائقين (1104) + 📊 داشبورد البورصة + 20 دولة عربية.**
 
             ### 📦 ملفات التحميل
-            - **`Msoft-Setup-2.3.0.exe`** — مثبّت ويندوز الرسمي (Windows 10 / 11 x64).
-            - **`Msoft-2.3.0-win-x64.zip`** — النسخة المحمولة الجاهزة للتشغيل مباشرة بدون تثبيت.
+            - **`Msoft-Setup-2.3.1.exe`** — مثبّت ويندوز الرسمي (Windows 10 / 11 x64).
+            - **`Msoft-2.3.1-win-x64.zip`** — النسخة المحمولة الجاهزة للتشغيل مباشرة بدون تثبيت.
           files: |
-            release/Msoft-Setup-2.3.0.exe
-            release/Msoft-2.3.0-win-x64.zip
+            release/Msoft-Setup-2.3.1.exe
+            release/Msoft-2.3.1-win-x64.zip

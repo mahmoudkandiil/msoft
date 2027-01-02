@@ -237,7 +237,7 @@ public static class NativeDesktopHost
             };
             var lblTitle = new Label
             {
-                Text = "msoft Restaurants v2.3.0",
+                Text = "msoft Restaurants v2.3.1",
                 Font = new Font("Segoe UI", 18, FontStyle.Bold),
                 ForeColor = Color.FromArgb(5, 150, 105),
                 AutoSize = true,
@@ -379,7 +379,7 @@ public static class NativeDesktopHost
             _trayIcon = new NotifyIcon
             {
                 Icon = Icon,
-                Text = $"msoft Restaurants v2.3.0 (:{_port})",
+                Text = $"msoft Restaurants v2.3.1 (:{_port})",
                 ContextMenuStrip = trayMenu,
                 Visible = true
             };

@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Msoft.Server</RootNamespace>
     <AssemblyName>msoft</AssemblyName>
-    <Version>2.3.0</Version>
+    <Version>2.3.1</Version>
     <Product>msoft Restaurants</Product>
     <Company>msoft</Company>
     <EnableSqlServer Condition="'$(EnableSqlServer)' == ''">false</EnableSqlServer>

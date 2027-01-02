@@ -711,7 +711,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.3.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.3.1'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
           <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -1059,7 +1059,6 @@
           { id: 'employees', label: bi('الموظفين والحضور', 'Employees & Attendance'), icon: '🪪' },
           { id: 'accounting', label: t('navAccounting'), icon: '⚖️' },
           { id: 'branches', label: t('navBranches'), icon: '🏢' },
-          { id: 'settings', label: t('navSettings'), icon: '⚙️' },
         ]
       }
     ];
@@ -1081,7 +1080,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.3.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.3.1'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
               <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
@@ -1098,11 +1097,14 @@
             `).join('')}
           </nav>
           <div class="sidebar-footer">
-            <div>
-              <div style="font-weight:700;font-size:0.86rem">${esc(pick(state.user.nameAr, state.user.nameEn))}</div>
-              <div style="font-size:0.74rem;color:var(--sidebar-muted)">ID #${state.user.id} • ${esc(userDeptLabel)}</div>
+            <div style="min-width:0;overflow:hidden">
+              <div style="font-weight:700;font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pick(state.user.nameAr, state.user.nameEn))}</div>
+              <div style="font-size:0.74rem;color:var(--sidebar-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">ID #${state.user.id} • ${esc(userDeptLabel)}</div>
             </div>
-            <button class="btn btn-sm" id="btn-logout">${esc(t('logout'))}</button>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+              ${canAccess('settings') ? `<button type="button" class="btn btn-sm ${state.view === 'settings' ? 'btn-primary' : ''}" id="btn-sidebar-settings" title="${esc(t('navSettings'))}" aria-label="${esc(t('navSettings'))}" style="padding:6px 8px;font-size:0.98rem;line-height:1">⚙️</button>` : ''}
+              <button class="btn btn-sm" id="btn-logout">${esc(t('logout'))}</button>
+            </div>
           </div>
         </aside>
 
@@ -1137,6 +1139,9 @@
 
     root.querySelectorAll('[data-view]').forEach(btn => {
       btn.onclick = () => { state.view = btn.dataset.view; render(); };
+    });
+    document.getElementById('btn-sidebar-settings')?.addEventListener('click', () => {
+      if (canAccess('settings')) { state.view = 'settings'; render(); }
     });
     document.getElementById('btn-logout').onclick = logout;
     document.getElementById('btn-topbar-remote')?.addEventListener('click', openQuickRemoteModal);
@@ -1212,7 +1217,7 @@
           <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.3.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.3.1'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
                   <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
@@ -1406,7 +1411,7 @@
           <div style="min-height:100vh;background:var(--bg);color:var(--text)">
             <header class="public-header" style="padding:16px 24px">
               <div style="display:flex;align-items:center;gap:14px">
-                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.3.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.3.1'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
                   <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
