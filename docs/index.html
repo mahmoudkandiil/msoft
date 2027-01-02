@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>msoft Restaurants v2.2.2 — نظام إدارة ومحاسبة المطاعم والكافيهات (.NET 10 &amp; SQL Server)</title>
-  <meta name="description" content="تحميل برنامج msoft Restaurants v2.2.2 المجاني لإدارة ومحاسبة المطاعم والكافيهات على .NET 10 و SQL Server — نقطة بيع بالصور، الموظفين والحضور بالـ ID، حساب السائق والدفع عند التوصيل، المرتجع بالرقم السري للإدارة، طلبات السيارة عبر Safari، وفواتير 80mm لـ 20 دولة عربية." />
-  <meta name="keywords" content="msoft Restaurants, msoft, برنامج كاشير مطاعم, نظام مطاعم مجاني, محاسبة مطاعم, توصيل وسائقين, طلبات السيارة, .NET 10, SQL Server, فاتورة 80mm, جرد المخزون, POS" />
+  <meta name="description" content="تحميل برنامج msoft Restaurants v2.2.2 المجاني لإدارة ومحاسبة المطاعم والكافيهات على .NET 10 و SQL Server — تشغيل عن بُعد عبر الإنترنت بـ Cloudflare Tunnel، فواتير 80mm مع الحجم بجانب الاسم والعنوان الوطني للشركات، مقاسات وإضافات، طلبات السيارة بموافقة الكاشير، حساب السائقين، و20 دولة عربية." />
+  <meta name="keywords" content="msoft Restaurants, msoft, برنامج كاشير مطاعم, نظام مطاعم مجاني, Cloudflare Tunnel, تشغيل كاشير عن بعد, محاسبة مطاعم, العنوان الوطني, فاتورة 80mm, طلبات السيارة, .NET 10, SQL Server, POS" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://mahmoudkandiil.github.io/msoft/" />
   <link rel="icon" type="image/png" href="logo.png?v=2.2.2" />
@@ -15,9 +15,9 @@
 
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://mahmoudkandiil.github.io/msoft/" />
-  <meta property="og:title" content="msoft Restaurants v2.2.2 — نظام إدارة ومحاسبة المطاعم الكامل مجاناً" />
-  <meta property="og:description" content="نقطة بيع احترافية بالصور، الموظفين والحضور بالـ ID، حساب السائقين والدفع عند الاستلام، المرتجع بالرقم السري، طلبات السيارة Safari، وطباعة 80mm لـ 20 دولة عربية." />
-  <meta property="og:image" content="https://mahmoudkandiil.github.io/msoft/screenshots/pos-with-photos.png?v=2.2.2" />
+  <meta property="og:title" content="msoft Restaurants v2.2.2 — نظام إدارة المطاعم والكافيهات مع Cloudflare Tunnel عن بُعد" />
+  <meta property="og:description" content="تشغيل عن بُعد عبر Cloudflare Tunnel بضغطة زر، فاتورة 80mm وإيصال مطبخ بالحجم بجانب الاسم والعنوان الوطني للشركات، مقاسات وإضافات، طلبات السيارة بموافقة الكاشير، وحساب السائقين." />
+  <meta property="og:image" content="https://mahmoudkandiil.github.io/msoft/screenshots/dashboard-live.png?v=2.2.2" />
 
   <script type="application/ld+json">
   {
@@ -91,63 +91,68 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      min-height: 66px;
+      gap: 10px;
+      min-height: 64px;
       flex-wrap: nowrap;
       padding: 6px 0;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 9px;
       font-weight: 900;
-      font-size: 1.16rem;
+      font-size: 1.04rem;
       letter-spacing: -0.01em;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .brand img {
-      width: 42px;
-      height: 42px;
-      border-radius: 11px;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
       object-fit: contain;
       background: #fff;
       padding: 3px;
       border: 1.5px solid var(--border);
       box-shadow: var(--shadow-sm);
+      flex-shrink: 0;
     }
     .brand-tag {
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-weight: 800;
       color: var(--primary);
       background: var(--primary-soft);
-      padding: 2px 8px;
+      padding: 2px 7px;
       border-radius: 99px;
-      margin-inline-start: 4px;
+      margin-inline-start: 2px;
+      white-space: nowrap;
     }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 15px;
+      gap: 12px;
       font-weight: 700;
       white-space: nowrap;
-      font-size: 0.92rem;
+      font-size: 0.85rem;
       color: var(--ink-soft);
     }
     .nav-links a:hover { color: var(--primary); }
-    .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .nav-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
 
     /* Swatches */
     .accent-bar {
       display: flex;
       align-items: center;
-      gap: 5px;
-      padding: 4px 8px;
+      gap: 4px;
+      padding: 4px 7px;
       border-radius: 99px;
       background: var(--surface-soft);
       border: 1px solid var(--border);
+      flex-shrink: 0;
     }
     .swatch {
-      width: 15px;
-      height: 15px;
+      width: 14px;
+      height: 14px;
       border-radius: 50%;
       border: 2px solid transparent;
       cursor: pointer;
@@ -631,6 +636,134 @@
       gap: 12px;
     }
 
+    /* ==================== NEW v2.2.2 ENHANCEMENTS ==================== */
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 99px;
+      background: var(--primary-soft);
+      border: 1px solid rgba(5, 150, 105, 0.22);
+      color: var(--primary);
+      font-size: 0.82rem;
+      font-weight: 800;
+      margin-bottom: 14px;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--primary);
+      box-shadow: 0 0 0 0 var(--primary);
+      animation: msoft-pulse 1.8s infinite;
+      flex-shrink: 0;
+    }
+    @keyframes msoft-pulse {
+      0% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(5, 150, 105, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0); }
+    }
+    .hero-chips {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 16px 0 4px;
+    }
+    .hero-chip {
+      padding: 5px 12px;
+      border-radius: 99px;
+      background: #fff;
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: var(--ink-soft);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .arch-card {
+      background: #fff;
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 22px;
+      box-shadow: var(--shadow-sm);
+      position: relative;
+      transition: transform 0.16s, border-color 0.16s, box-shadow 0.16s;
+    }
+    .arch-card:hover { transform: translateY(-3px); border-color: var(--primary); box-shadow: var(--shadow-md); }
+    .arch-card.featured { border-color: var(--primary); background: linear-gradient(180deg, var(--surface-soft) 0%, #fff 60%); }
+    .arch-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.76rem;
+      font-weight: 900;
+      color: var(--primary);
+      background: var(--primary-soft);
+      padding: 4px 10px;
+      border-radius: 99px;
+      margin-bottom: 12px;
+    }
+    .arch-card h3 { font-size: 1.08rem; font-weight: 900; margin-bottom: 8px; color: var(--ink); }
+    .arch-card p { font-size: 0.89rem; color: var(--muted); line-height: 1.65; }
+
+    .demo-mode-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .rp-item-mod { font-size: 0.7rem; font-weight: 800; color: #111; margin-top: 1px; }
+    .rp-item-note { font-size: 0.68rem; color: #334155; }
+    .rp-cust-box {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      background: #f8fafc;
+      font-size: 0.73rem;
+      line-height: 1.5;
+    }
+    .rp-cust-title {
+      font-weight: 900;
+      border-bottom: 1px dashed #94a3b8;
+      padding-bottom: 2px;
+      margin-bottom: 4px;
+    }
+
+    .faq-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .faq-item {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+    }
+    .faq-item summary {
+      cursor: pointer;
+      font-weight: 900;
+      font-size: 0.96rem;
+      color: var(--ink);
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .faq-item summary::after { content: '＋'; color: var(--primary); font-weight: 900; font-size: 1.1rem; }
+    .faq-item[open] summary::after { content: '−'; }
+    .faq-item p { margin-top: 10px; font-size: 0.88rem; color: var(--muted); line-height: 1.65; }
+
     /* ==================== FOOTER ==================== */
     footer {
       border-top: 1px solid var(--border);
@@ -640,13 +773,27 @@
       color: var(--muted);
     }
 
-    @media (max-width: 960px) {
+    @media (max-width: 1120px) {
       .nav-links { display: none; }
+    }
+    @media (max-width: 960px) {
       .phone-float { display: none; }
       .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+      .arch-grid, .faq-grid { grid-template-columns: 1fr; }
       .spotlight, .country-demo { grid-template-columns: 1fr; }
       .spotlight.reverse .spot-media { order: 0; }
       .shots-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .container { padding: 0 12px; }
+      .nav-inner { gap: 6px; min-height: 58px; }
+      .accent-bar, .brand-tag { display: none; }
+      .brand { font-size: 0.88rem; gap: 6px; }
+      .brand img { width: 30px; height: 30px; border-radius: 8px; }
+      .nav-actions { gap: 5px; }
+      .btn-sm { padding: 5px 8px; font-size: 0.74rem; gap: 4px; }
+      .hero { padding: 32px 0 44px; }
+      .hero-pill { font-size: 0.75rem; padding: 6px 12px; }
     }
   </style>
 </head>
@@ -662,11 +809,12 @@
       </a>
 
       <nav class="nav-links" aria-label="Main navigation">
+        <a href="#remote" data-i18n="navRemote">التشغيل عن بُعد</a>
         <a href="#gallery" data-i18n="navGallery">صور البرنامج</a>
         <a href="#spotlights" data-i18n="navNew">جديد v2.2.2</a>
         <a href="#features" data-i18n="navFeatures">المميزات</a>
-        <a href="#countries" data-i18n="navCountries">الدول العربية</a>
-        <a href="#download" data-i18n="navDownload">التحميل</a>
+        <a href="#countries" data-i18n="navCountries">الفاتورة 80mm</a>
+        <a href="#faq" data-i18n="navFaq">الأسئلة</a>
       </nav>
 
       <div class="nav-actions">
@@ -682,10 +830,14 @@
     <section class="hero">
       <div class="container">
         <div class="hero-top">
-          <div class="hero-kicker" data-i18n="heroKicker">.NET 10 • SQL Server Schema v5 • مجاني ومفتوح المصدر لويندوز</div>
+          <div class="hero-pill">
+            <span class="pulse-dot"></span>
+            <span data-i18n="heroPill">جديد v2.2.2 — تشغيل عن بُعد مدمج عبر Cloudflare Tunnel + فواتير 80mm مطوّرة</span>
+          </div>
+          <div class="hero-kicker" data-i18n="heroKicker">.NET 10 • SQL Server Schema v5 • مجاني بالكامل لويندوز</div>
           <h1 data-i18n="heroTitle">نظام إدارة ومحاسبة المطاعم والكافيهات — <em>msoft Restaurants</em></h1>
           <p class="hero-sub" data-i18n="heroSub">
-            نقطة بيع سريعة بصور الأصناف، قسم موظفين وحضور بالـ ID، حساب مستقل للسائقين والدفع عند التوصيل، مرتجع محمي بالرقم السري للإدارة، طلبات السيارة عبر Safari، ومحاسبة مزدوجة كاملة لـ 20 دولة عربية.
+            نقطة بيع احترافية بالصور والمقاسات، تشغيل عن بُعد عبر الإنترنت بـ Cloudflare Tunnel بضغطة زر، فواتير 80mm وإيصالات مطبخ بالحجم بجانب الاسم والعنوان الوطني للشركات، طلبات السيارة ومنيو QR بموافقة الكاشير، وحساب مستقل للسائقين لـ 20 دولة عربية.
           </p>
           <div class="hero-cta">
             <a class="btn btn-primary btn-lg" id="hero-dl-exe" href="https://github.com/mahmoudkandiil/msoft/releases/download/v2.2.2/Msoft-Setup-2.2.2.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
@@ -694,8 +846,16 @@
           </div>
           <div class="hero-meta">
             <span>✅ Windows 10 / 11 (x64)</span>
-            <span>✅ <span data-i18n="metaLocal">يعمل محلياً بدون إنترنت + Server / Client</span></span>
+            <span>✅ <span data-i18n="metaLocal">محلي بدون إنترنت + Server / Client + تشغيل عن بُعد Cloudflare</span></span>
             <span id="live-dl-count">⬇️ GitHub Release v2.2.2</span>
+          </div>
+          <div class="hero-chips">
+            <span class="hero-chip" data-i18n="chip1">🌍 Cloudflare Tunnel مدمج</span>
+            <span class="hero-chip" data-i18n="chip2">📏 الحجم بجانب الاسم + الإضافات</span>
+            <span class="hero-chip" data-i18n="chip3">🏢 العنوان الوطني والضريبي</span>
+            <span class="hero-chip" data-i18n="chip4">🚗 طلبات السيارة بموافقة الكاشير</span>
+            <span class="hero-chip" data-i18n="chip5">🛵 عهدة وتحصيل السائقين</span>
+            <span class="hero-chip" data-i18n="chip6">💾 نسخ احتياطي فوري</span>
           </div>
         </div>
 
@@ -704,7 +864,7 @@
           <div class="browser-frame" data-open-shot="dashboard">
             <div class="browser-bar">
               <div class="browser-dots"><span></span><span></span><span></span></div>
-              <div class="browser-url">msoft Restaurants v2.2.2 — POS &amp; ERP</div>
+              <div class="browser-url">msoft Restaurants v2.2.2 — POS, Cloudflare Remote &amp; Accounting ERP</div>
               <div style="font-size:0.75rem;font-weight:800;color:var(--primary)" data-i18n="clickZoom">اضغط للتكبير 🔍</div>
             </div>
             <img class="browser-img" src="screenshots/dashboard-live.png?v=2.2.2" alt="داشبورد المبيعات المباشر بتصميم البورصة في msoft Restaurants v2.2.2" />
@@ -726,8 +886,8 @@
           <div class="metric-lbl" data-i18n="mCountries">دولة عربية بالضريبة والعملة</div>
         </div>
         <div>
-          <div class="metric-val">8</div>
-          <div class="metric-lbl" data-i18n="mColors">ألوان هوية متناسقة عبر الشبكة</div>
+          <div class="metric-val">3</div>
+          <div class="metric-lbl" data-i18n="mModes">أوضاع تشغيل: محلي / LAN / إنترنت</div>
         </div>
         <div>
           <div class="metric-val">6</div>
@@ -735,7 +895,120 @@
         </div>
         <div>
           <div class="metric-val">100%</div>
-          <div class="metric-lbl" data-i18n="mFree">مجاني بالكامل • SQL Server &amp; .NET 10</div>
+          <div class="metric-lbl" data-i18n="mFree">مجاني بالكامل • .NET 10 &amp; SQL Server</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-CARD WORKFLOW / ARCHITECTURE SECTION -->
+    <section class="section" id="remote">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="archTitle">🌐 مرونة تشغيل كاملة — داخل المحل وعبر الإنترنت بضغطة زر</h2>
+          <p data-i18n="archSub">يعمل msoft Restaurants بسرعة فائقة بدون إنترنت داخل المحل، ومع ذلك يمكنك فتحه ومتابعته والبيع منه عن بُعد عبر Cloudflare Tunnel في أي وقت.</p>
+        </div>
+        <div class="arch-grid">
+          <article class="arch-card">
+            <span class="arch-step" data-i18n="ar1Step">1 • داخل المحل (Offline + LAN)</span>
+            <h3 data-i18n="ar1Title">🖥️ كاشير محلي + ربط عدة أجهزة (Server / Client)</h3>
+            <p data-i18n="ar1Desc">يعمل 100% بدون إنترنت على قاعدة بيانات SQL Server / LocalDB مع تشغيل صامت في شريط مهام ويندوز، وربط أي عدد من الأجهزة والتابلت على نفس شبكة الواي فاي وتوجيه مباشر لطابعات المطبخ.</p>
+          </article>
+          <article class="arch-card featured">
+            <span class="arch-step" data-i18n="ar2Step">2 • عن بُعد عبر الإنترنت (جديد v2.2)</span>
+            <h3 data-i18n="ar2Title">🌍 Cloudflare Tunnel مدمج داخل البرنامج</h3>
+            <p data-i18n="ar2Desc">من زر «🌍 عن بُعد» في الشريط العلوي شغّل رابط HTTPS مشفّر مجاني فوري (trycloudflare.com) أو اربط دومينك الثابت بـ Token بدون فتح منافذ راوتر أو أي أوامر سوداء — مع طباعة فورية في مطبخ المحل!</p>
+          </article>
+          <article class="arch-card">
+            <span class="arch-step" data-i18n="ar3Step">3 • طلبات العملاء والموظفين</span>
+            <h3 data-i18n="ar3Title">🚗 طلبات السيارة ومنيو QR بموافقة الكاشير</h3>
+            <p data-i18n="ar3Desc">طلبات العملاء من الجوال (سيارة أو QR طاولات) تصل للكاشير أولاً بإشعار صوتي للموافقة والتحصيل بدون طباعة عند العميل، بينما طلبات الموظفين عبر رابط السيرفر تذهب للمطبخ تلقائياً مباشرة.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SPOTLIGHT SECTIONS FOR v2.2.2 HIGHLIGHTS -->
+    <section class="section section-soft" id="spotlights">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="secSpotTitle">🚀 ما الجديد في الإصدار v2.2.2؟</h2>
+          <p data-i18n="secSpotSub">أقوى تحديثات msoft Restaurants: تشغيل عن بُعد مدمج عبر Cloudflare، فواتير 80mm وإيصالات مطبخ بالحجم بجانب الاسم والعنوان الوطني، ومقاسات بأسعار دقيقة.</p>
+        </div>
+
+        <!-- Spotlight 1: Built-in Cloudflare Tunnel Remote Access -->
+        <div class="spotlight">
+          <div class="spot-copy">
+            <span class="spot-tag" data-i18n="sp1Tag">🌍 التشغيل عن بُعد عبر الإنترنت (Cloudflare Tunnel)</span>
+            <h3 data-i18n="sp1Title">شغّل مطعمك وتابع المبيعات عن بُعد من أي مكان في العالم بضغطة زر</h3>
+            <p data-i18n="sp1Desc">
+              دمجنا محرك Cloudflare Tunnel رسمياً داخل msoft Restaurants — بدون أوامر CMD، بدون فتح منافذ راوتر، وبحماية HTTPS كاملة مع تسجيل دخول الموظفين برقم ID والرقم السري.
+            </p>
+            <ul class="check-list">
+              <li><span class="check-dot">✓</span><span data-i18n="sp1b1">وضع الرابط المجاني الفوري (بدون حساب) + وضع الدومين الثابت عبر Tunnel Token</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp1b2">تنزيل صامت تلقائي لمحرك cloudflared + خيار التشغيل التلقائي عند فتح البرنامج</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp1b3">باركود QR ونسخ فوري لجميع الروابط مع طباعة طلبات الموظفين عن بُعد في مطبخ المحل تلقائياً</span></li>
+            </ul>
+          </div>
+          <div class="spot-media" data-open-shot="cloudflare">
+            <img src="screenshots/cloudflare-remote.png?v=2.2.2" alt="شاشة التشغيل والوصول عن بُعد عبر Cloudflare Tunnel في msoft Restaurants" loading="lazy" />
+          </div>
+        </div>
+
+        <!-- Spotlight 2: Upgraded 80mm Sales Invoice + Multi-Station Kitchen Tickets -->
+        <div class="spotlight reverse">
+          <div class="spot-copy">
+            <span class="spot-tag" data-i18n="sp2Tag">🧾🔥 فاتورة المبيعات 80mm + إيصالات المطبخ المطوّرة</span>
+            <h3 data-i18n="sp2Title">الحجم بجانب اسم الصنف بنفس حجم الخط + العنوان الوطني للشركات</h3>
+            <p data-i18n="sp2Desc">
+              صُممت الفاتورة الحرارية وإيصالات المطبخ لسرعة القراءة داخل ضغط العمل: يظهر الحجم مباشرة بجانب اسم الصنف (مثل «شاورما دجاج عربي - وسط») وتظهر الإضافات والملاحظات بوضوح أسفله.
+            </p>
+            <ul class="check-list">
+              <li><span class="check-dot">✓</span><span data-i18n="sp2b1">توزيع تلقائي على طابعات المطبخ الفرعية (الشاورما، المشويات، العصائر) مع الحجم والإضافات والملاحظات</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp2b2">للعميل الفرد: يظهر الاسم + رقم الهاتف + العنوان • وللشركات: اسم الشركة + الرقم الضريبي + العنوان الوطني</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp2b3">طباعة حرارية مباشرة صامتة على طابعات ويندوز 80mm/58mm + معاينة وإعادة طباعة من سجل الفواتير</span></li>
+            </ul>
+          </div>
+          <div class="spot-media" data-open-shot="invoice">
+            <img src="screenshots/legal-invoice-logo.png?v=2.2.2" alt="فاتورة المبيعات 80mm وإيصالات المطبخ الثلاثة مع الحجم بجانب الاسم والإضافات" loading="lazy" />
+          </div>
+        </div>
+
+        <!-- Spotlight 3: Sizes, Add-ons & Quick Kitchen Notes -->
+        <div class="spotlight">
+          <div class="spot-copy">
+            <span class="spot-tag" data-i18n="sp3Tag">📏🧀 المقاسات بأسعار مباشرة + الإضافات وملاحظات المطبخ</span>
+            <h3 data-i18n="sp3Title">عدد غير محدود من المقاسات (صغير / وسط / كبير / جامبو) مع إضافات فورية</h3>
+            <p data-i18n="sp3Desc">
+              عند اختيار المقاس يُحتسب سعر المقاس المختار مباشرة بدون تراكم فوق السعر الأساسي، بينما الإضافات الاختيارية (ثوم، جبن، صوص) تُضاف فوق سعر المقاس بدقة تامة.
+            </p>
+            <ul class="check-list">
+              <li><span class="check-dot">✓</span><span data-i18n="sp3b1">ملاحظات سريعة بضغطة زر (بدون مخلل، سبايسي حار) + ملاحظة نصية حرة للمطبخ</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp3b2">تظهر المقاسات والإضافات والملاحظات في السلة، شاشة العميل، شاشة المطبخ KDS، والفواتير</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp3b3">التحكم بتفعيل أو إغلاق العروض والكوبونات ونقاط الولاء من الإعدادات + رقم جوال العميل وقت الدفع</span></li>
+            </ul>
+          </div>
+          <div class="spot-media" data-open-shot="pos_modifiers">
+            <img src="screenshots/pos-modifiers-modal.png?v=2.2.2" alt="نافذة اختيار المقاسات والإضافات وملاحظات المطبخ في نقطة البيع" loading="lazy" />
+          </div>
+        </div>
+
+        <!-- Spotlight 4: Car Orders Approval Queue + Isolated Driver Cash -->
+        <div class="spotlight reverse">
+          <div class="spot-copy">
+            <span class="spot-tag" data-i18n="sp4Tag">🚗🛵 طلبات السيارة بموافقة الكاشير + حساب السائقين</span>
+            <h3 data-i18n="sp4Title">تحكم كامل بطلبات السيارة ومنيو QR وعهدة السائقين عند التوصيل</h3>
+            <p data-i18n="sp4Desc">
+              طلبات السيارة ومنيو الطاولات تصل أولاً للكاشير بإشعار صوتي للموافقة أو التحصيل (بدون طباعة عند العميل)، بينما السائق يملك حساباً معزولاً يرى فيه طلباته فقط ومبالغ «الدفع عند الاستلام» حتى تسليمها للكاشير.
+            </p>
+            <ul class="check-list">
+              <li><span class="check-dot">✓</span><span data-i18n="sp4b1">موافقة وإرسال للمطبخ أو تحصيل فوري (نقدي/شبكة) بضغطة، وإرسال مباشر لطلبات الموظفين عبر الرابط</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp4b2">خيار دفع «الدفع عند الاستلام (السائق)» بترحيل آلي لحساب عهدة السائق (1104) وقيد مزدوج متوازن</span></li>
+              <li><span class="check-dot">✓</span><span data-i18n="sp4b3">إغلاق يومية شامل مع بدء رصيد الوردية الجديدة من 0 ونسخ احتياطي تلقائي على الجهاز</span></li>
+            </ul>
+          </div>
+          <div class="spot-media" data-open-shot="cars">
+            <img src="screenshots/car-orders-lan.png?v=2.2.2" alt="مركز طلبات السيارة وروابط الشبكة المحلية والوصول عن بُعد" loading="lazy" />
+          </div>
         </div>
       </div>
     </section>
@@ -745,7 +1018,7 @@
       <div class="container">
         <div class="sec-head">
           <h2 data-i18n="secGalleryTitle">📸 صور حقيقية من داخل msoft Restaurants v2.2.2</h2>
-          <p data-i18n="secGallerySub">تصفّح جميع شاشات النظام بالصور الحقيقية المحدّثة — اضغط على أي صورة لعرضها بالحجم الكامل.</p>
+          <p data-i18n="secGallerySub">تصفّح جميع شاشات النظام بالصور الحقيقية الملتقطة من الإصدار v2.2.2 — اضغط على أي صورة لعرضها بالحجم الكامل.</p>
         </div>
 
         <div class="gallery-tabs" id="gallery-tabs"></div>
@@ -753,75 +1026,8 @@
       </div>
     </section>
 
-    <!-- SPOTLIGHT SECTIONS FOR v2.2.2 HIGHLIGHTS -->
-    <section class="section section-soft" id="spotlights">
-      <div class="container">
-        <div class="sec-head">
-          <h2 data-i18n="secSpotTitle">🚀 ما الجديد في الإصدار v2.2.2؟</h2>
-          <p data-i18n="secSpotSub">تطوير كامل لحركة التوصيل والسائقين، حماية المرتجعات، وسرعة الكاشير مع توحيد الألوان على جميع أجهزة الشبكة.</p>
-        </div>
-
-        <!-- Spotlight 1: Driver Cash & Isolated Account -->
-        <div class="spotlight">
-          <div class="spot-copy">
-            <span class="spot-tag" data-i18n="sp1Tag">🛵 التوصيل وعهدة السائقين</span>
-            <h3 data-i18n="sp1Title">حساب مستقل لكل سائق + الدفع عند الاستلام + تحصيل الكاشير</h3>
-            <p data-i18n="sp1Desc">
-              عند دخول السائق برقم الـ ID الخاص به يرى فقط الفواتير التي كُلّف بها أو عمل عليها، مع ملخص واضح للمبالغ التي ما زالت معه وما سُلّم للكاشير.
-            </p>
-            <ul class="check-list">
-              <li><span class="check-dot">✓</span><span data-i18n="sp1b1">خيار دفع «الدفع عند الاستلام (السائق)» يرحّل المبلغ تلقائياً لعهدة السائق (حساب 1104)</span></li>
-              <li><span class="check-dot">✓</span><span data-i18n="sp1b2">عزل تام لحساب السائق: لا يرى فواتير الصالة أو باقي السائقين أو تقارير المحل</span></li>
-              <li><span class="check-dot">✓</span><span data-i18n="sp1b3">استلام الكاشير للنقدية من السائق (كلياً أو لفواتير محددة) بقيد محاسبي مزدوج متوازن</span></li>
-            </ul>
-          </div>
-          <div class="spot-media" data-open-shot="drivercash">
-            <img src="screenshots/driver-cash.png?v=2.2.2" alt="شاشة تحصيل السائقين والدفع عند الاستلام" loading="lazy" />
-          </div>
-        </div>
-
-        <!-- Spotlight 2: Built-in Cloudflare Tunnel Remote Access & Car Orders / LAN Hub -->
-        <div class="spotlight reverse">
-          <div class="spot-copy">
-            <span class="spot-tag" data-i18n="sp2Tag">🌍 التشغيل عن بُعد (Cloudflare Tunnel) + طلبات السيارة</span>
-            <h3 data-i18n="sp2Title">شغّل البرنامج عن بُعد عبر الإنترنت بضغطة زر — مع طلبات السيارة والمنيو QR</h3>
-            <p data-i18n="sp2Desc">
-              دمج كامل لخدمة Cloudflare Tunnel داخل البرنامج (رابط مجاني فوري أو دومين ثابت) لتشغيل الكاشير ومتابعة المبيعات من أي مكان في العالم، مع طلبات السيارة وموافقة الكاشير والربط المباشر بالمطبخ.
-            </p>
-            <ul class="check-list">
-              <li><span class="check-dot">✓</span><span data-i18n="sp2b1">تشغيل وإيقاف نفق Cloudflare HTTPS من داخل البرنامج بدون أوامر أو إعداد راوتر</span></li>
-              <li><span class="check-dot">✓</span><span data-i18n="sp2b2">طلبات السيارة ومنيو QR تصل للكاشير أولاً للموافقة، وطلبات الموظفين تذهب للمطبخ مباشرة</span></li>
-              <li><span class="check-dot">✓</span><span data-i18n="sp2b3">رمز QR جاهز للروابط المحلية وعن بُعد مع طباعة فورية على طابعات المطعم</span></li>
-            </ul>
-          </div>
-          <div class="spot-media" data-open-shot="cars">
-            <img src="screenshots/car-orders-lan.png?v=2.2.2" alt="شاشة طلبات السيارة والوصول عن بُعد عبر Cloudflare" loading="lazy" />
-          </div>
-        </div>
-
-        <!-- Spotlight 3: Menu Cards & Customers Directory -->
-        <div class="spotlight">
-          <div class="spot-copy">
-            <span class="spot-tag" data-i18n="sp3Tag">🍔 المينو المرئي + دليل العملاء والأفراد والشركات</span>
-            <h3 data-i18n="sp3Title">إدارة سريعة للأصناف بالصور وتوزيع الطابعات الفرعية</h3>
-            <p data-i18n="sp3Desc">
-              تبديل فوري بين عرض البطاقات المرئية بالصور والجدول، مع ربط كل تصنيف بطابعته الفرعية (مشويات، شاورما، مشروبات) وإيقاف أو تفعيل أي صنف بضغطة واحدة.
-            </p>
-            <ul class="check-list">
-              <li><span class="check-dot">✓</span><span data-i18n="sp3b1">استيراد وتصدير Excel / CSV وإضافة المنتجات بصورة أو بدون صورة</span></li>
-              <li><span class="check-dot">✓</span><span data-i18n="sp3b2">المرتجع محمي لقسم الإدارة فقط مع تأكيد إلزامي بالرقم السري</span></li>
-              <li><span class="check-dot">✓</span><span data-i18n="sp3b3">معاينة الفاتورة يدوية بعد السداد لسرعة البيع المتواصل دون نوافذ منبثقة</span></li>
-            </ul>
-          </div>
-          <div class="spot-media" data-open-shot="menu">
-            <img src="screenshots/menu-catalog.png?v=2.2.2" alt="شاشة قائمة الأصناف والمينو بالصور" loading="lazy" />
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- ALL FEATURES GRID -->
-    <section class="section" id="features">
+    <section class="section section-soft" id="features">
       <div class="container">
         <div class="sec-head">
           <h2 data-i18n="secFeatTitle">✨ كل خصائص msoft Restaurants في منظومة واحدة</h2>
@@ -831,17 +1037,18 @@
       </div>
     </section>
 
-    <!-- INTERACTIVE 20 ARAB COUNTRIES DEMO -->
-    <section class="section section-soft" id="countries">
+    <!-- INTERACTIVE 20 ARAB COUNTRIES + INDIVIDUAL vs COMPANY 80MM RECEIPT DEMO -->
+    <section class="section" id="countries">
       <div class="container">
         <div class="sec-head">
-          <h2 data-i18n="secCountryTitle">🌍 20 دولة عربية — فواتير 80mm نظيفة بالضريبة والعملة</h2>
-          <p data-i18n="secCountrySub">اختر دولتك من الإعدادات فيتحول النظام تلقائياً لعملتها ونسبة ضريبتها (شامل أو غير شامل الضريبة) مع فاتورة حرارية احترافية مقاس 80mm.</p>
+          <h2 data-i18n="secCountryTitle">🌍 20 دولة عربية — جرّب فاتورة 80mm مباشرة (أفراد وشركات)</h2>
+          <p data-i18n="secCountrySub">اختر الدولة ونوع العميل (فرد أو شركة بالعنوان الوطني) لمشاهدة شكل الفاتورة الحرارية 80mm مع الحجم بجانب اسم الصنف والإضافات تحته.</p>
         </div>
 
         <div class="country-demo">
           <div>
             <div class="country-tabs" id="country-tabs"></div>
+            <div class="demo-mode-bar" id="receipt-mode-bar"></div>
             <div id="country-details"></div>
           </div>
           <div>
@@ -851,12 +1058,23 @@
       </div>
     </section>
 
+    <!-- FAQ & SYSTEM REQUIREMENTS -->
+    <section class="section section-soft" id="faq">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="faqTitle">❓ الأسئلة الشائعة ومتطلبات التشغيل</h2>
+          <p data-i18n="faqSub">كل ما تحتاج معرفته قبل التثبيت والبدء بالعمل على msoft Restaurants.</p>
+        </div>
+        <div class="faq-grid" id="faq-grid"></div>
+      </div>
+    </section>
+
     <!-- DOWNLOAD CTA -->
     <section class="section" id="download">
       <div class="container">
         <div class="dl-banner">
           <h2 data-i18n="dlTitle">ابدأ العمل على msoft Restaurants v2.2.2 الآن مجاناً</h2>
-          <p data-i18n="dlSub">تثبيت خلال دقيقة واحدة على Windows 10/11 بدون اشتراكات شهرية — يعمل محلياً مع معالج إعداد أول مرة ونسخ احتياطي تلقائي على جهازك.</p>
+          <p data-i18n="dlSub">تثبيت خلال دقيقة واحدة على Windows 10/11 بدون اشتراكات شهرية — يعمل محلياً وعن بُعد عبر Cloudflare مع معالج إعداد أول مرة ونسخ احتياطي تلقائي على جهازك.</p>
           <div class="dl-actions">
             <a class="btn btn-white btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v2.2.2/Msoft-Setup-2.2.2.exe" data-i18n="ctaExe">⬇️ تحميل المثبّت لويندوز (EXE)</a>
             <a class="btn btn-outline-white btn-lg" href="https://github.com/mahmoudkandiil/msoft/releases/download/v2.2.2/Msoft-2.2.2-win-x64.zip" data-i18n="ctaZip">📦 النسخة المحمولة (ZIP)</a>
@@ -869,7 +1087,7 @@
 
   <footer>
     <div class="container">
-      <p><strong>msoft Restaurants v2.2.2</strong> — .NET 10 &amp; SQL Server Schema v5 Restaurant POS, Delivery Drivers, Auto-Backup &amp; Accounting ERP • <a href="https://github.com/mahmoudkandiil/msoft" target="_blank" rel="noopener" style="color:var(--primary);font-weight:800">GitHub</a></p>
+      <p><strong>msoft Restaurants v2.2.2</strong> — .NET 10 &amp; SQL Server Schema v5 • Built-in Cloudflare Tunnel • 80mm POS &amp; Accounting ERP • <a href="https://github.com/mahmoudkandiil/msoft" target="_blank" rel="noopener" style="color:var(--primary);font-weight:800">GitHub</a></p>
     </div>
   </footer>
 
@@ -906,22 +1124,31 @@
 
     const SHOTS = [
       {
-        id: 'customer_display', cat: 'pos',
-        src: 'screenshots/customer-display.png?v=2.2.2',
-        catAr: 'شاشة العميل الثانية', catEn: 'Customer Dual Display',
-        arT: 'شاشة العميل الثانية لعرض السلة والإضافات والكومبو لحظياً',
-        enT: 'Customer-Facing Dual Display (Live Cart, Modifiers & Combos)',
-        arD: 'تُفتح على شاشة ثانية أو تابلت أمام العميل لعرض أصناف سلّته لحظة بلحظة والإجمالي والباقي، وعروض المطعم وقت الانتظار.',
-        enD: 'Runs on a second screen or tablet facing the customer showing live items, modifiers, total, change due, and idle promos.'
+        id: 'cloudflare', cat: 'remote',
+        src: 'screenshots/cloudflare-remote.png?v=2.2.2',
+        catAr: 'التشغيل عن بُعد (جديد)', catEn: 'Remote Access (New)',
+        arT: 'التشغيل والوصول عن بُعد عبر الإنترنت (Cloudflare Tunnel مدمج)',
+        enT: 'Built-in Cloudflare Tunnel Remote Internet Access',
+        arD: 'شغّل رابط HTTPS مشفّر مجاني فوري (trycloudflare.com) أو دومين ثابت بـ Token بضغطة زر مع تشغيل تلقائي وQR وطباعة في مطبخ المحل.',
+        enD: 'Start a free instant HTTPS URL (trycloudflare.com) or permanent custom domain Token in one click with auto-start, QR codes, and remote kitchen printing.'
       },
       {
-        id: 'promotions', cat: 'finance',
-        src: 'screenshots/promotions-loyalty.png?v=2.2.2',
-        catAr: 'العروض والولاء', catEn: 'Promotions & Loyalty',
-        arT: 'الكوبونات وساعات السعادة ووجبات الكومبو ونقاط الولاء والتنبيهات',
-        enT: 'Coupons, Happy Hour, Combo Meals, Loyalty Points & Alerts',
-        arD: 'إدارة أكواد الخصم والوجبات المجمّعة وإعدادات نقاط الولاء للعملاء وجرس التنبيهات الذكية للمطبخ والمخزون وعهدة السائقين.',
-        enD: 'Manage promo codes, bundled combo meals, customer loyalty points, and smart operational alert thresholds.'
+        id: 'invoice', cat: 'finance',
+        src: 'screenshots/legal-invoice-logo.png?v=2.2.2',
+        catAr: 'الفواتير والمطبخ (جديد)', catEn: 'Invoices & Kitchen (New)',
+        arT: 'فاتورة المبيعات 80mm + 3 إيصالات مطبخ (الحجم بجانب الاسم + الإضافات)',
+        enT: '80mm Sales Invoice + Multi-Station Kitchen Tickets (Inline Size + Add-ons)',
+        arD: 'يظهر الحجم مباشرة بجانب اسم الصنف بنفس حجم الخط (شاورما دجاج عربي - وسط) مع الإضافات والملاحظات تحته وبيانات الشركة/الفرد في الأسفل.',
+        enD: 'Size displays inline beside item name in matching font (e.g. Arabic Chicken Shawarma - Medium), add-ons & notes cleanly underneath, plus company National Address or individual details.'
+      },
+      {
+        id: 'pos_modifiers', cat: 'pos',
+        src: 'screenshots/pos-modifiers-modal.png?v=2.2.2',
+        catAr: 'المقاسات والإضافات (جديد)', catEn: 'Sizes & Add-ons (New)',
+        arT: 'اختيار المقاسات بأسعار مباشرة (صغير/وسط/كبير/جامبو) + الإضافات والملاحظات',
+        enT: 'Direct-Price Sizes (Small/Medium/Large/Jumbo), Add-ons & Kitchen Notes',
+        arD: 'سعر المقاس المختار يحل محل السعر الأساسي مباشرة مع إضافة أسعار الإضافات الاختيارية وملاحظات سريعة ويدوية للمطبخ.',
+        enD: 'Selected size replaces base item price directly while optional paid add-ons and quick/custom kitchen notes attach cleanly.'
       },
       {
         id: 'dashboard', cat: 'finance',
@@ -929,53 +1156,71 @@
         catAr: 'لوحة القيادة (البورصة)', catEn: 'Live Dashboard',
         arT: 'داشبورد المبيعات المباشر بتصميم البورصة (يومي / شهري / سنوي)',
         enT: 'Live Stock-Market Style Sales Dashboard (Daily / Monthly / Yearly)',
-        arD: 'شاشة البداية فور فتح البرنامج: شريط تيكر بنسب النمو، إجمالي المبيعات الحالية واليومية والشهرية والسنوية، منحنى بياني تفاعلي، الأكثر مبيعاً، ومخطط دائري للتوزيع.',
+        arD: 'شاشة البداية فور فتح البرنامج: شريط تيكر بنسب النمو، إجمالي المبيعات الحالية واليومية والشهرية والسنوية، منحنى بياني تفاعلي، الأكثر مبيعاً، ومخطط دائري.',
         enD: 'First screen on launch: live growth ticker, Current/Daily/Monthly/Yearly totals, interactive SVG trend chart, Top Sellers leaderboard, and sales mix donut.'
+      },
+      {
+        id: 'cars', cat: 'remote',
+        src: 'screenshots/car-orders-lan.png?v=2.2.2',
+        catAr: 'السيارة والشبكة (محدّث)', catEn: 'Car Orders & LAN (Updated)',
+        arT: 'مركز طلبات السيارة بموافقة الكاشير + روابط الشبكة المحلية وعن بُعد',
+        enT: 'Car Orders Approval Hub + Local IP & Cloudflare Remote Links',
+        arD: 'طلبات السيارة ومنيو QR تصل بإشعار صوتي للكاشير للموافقة والتحصيل، مع زر تشغيل Cloudflare عن بُعد ورابط الموظفين المباشر للمطبخ.',
+        enD: 'Customer Car & QR Menu orders alert the Cashier for approval/payment, alongside direct staff-to-kitchen LAN URL and Cloudflare Remote activation.'
       },
       {
         id: 'pos', cat: 'pos',
         src: 'screenshots/pos-with-photos.png?v=2.2.2',
         catAr: 'نقطة البيع', catEn: 'Point of Sale',
-        arT: 'شاشة نقطة البيع (POS) بصور الأصناف والضريبة الفورية',
-        enT: 'POS Register with Dish Photos & Live Tax Calculation',
-        arD: 'سلة طلبات ثابتة، توصيل بالسائقين والعملاء، طباعة حرارية صامتة، ومعاينة فاتورة يدوية بضغطة واحدة.',
-        enD: 'Always-pinned checkout cart, delivery driver & customer picker, silent thermal printing, and manual invoice preview.'
+        arT: 'شاشة نقطة البيع (POS) بصور الأصناف والمقاسات والضريبة الفورية',
+        enT: 'POS Register with Dish Photos, Sizes & Live Tax Calculation',
+        arD: 'سلة طلبات ثابتة تعرض الحجم بجانب الاسم والإضافات، كوبونات الخصم، توصيل بالسائقين والعملاء، ومعاينة يدوية سريعة.',
+        enD: 'Always-pinned checkout cart showing inline sizes & add-ons, promo coupons, delivery driver & customer picker, and manual invoice preview.'
+      },
+      {
+        id: 'safari_mobile', cat: 'remote',
+        src: 'screenshots/safari-car-mobile.png?v=2.2.2',
+        catAr: 'تطبيق الجوال (Safari)', catEn: 'Safari Mobile App',
+        arT: 'صفحة طلبات السيارة عبر Safari على الجوال (متناسقة مع لون النظام)',
+        enT: 'Mobile Safari Car Orders Page (Synced Accent Theme)',
+        arD: 'تعمل على أي iPhone أو iPad على الشبكة المحلية أو عبر Cloudflare بدون طباعة عند العميل وتصل فوراً للكاشير للموافقة.',
+        enD: 'Runs on any iPhone or iPad over Wi-Fi or Cloudflare Tunnel silently (no customer print dialog) and alerts the Cashier for approval.'
+      },
+      {
+        id: 'customer_display', cat: 'pos',
+        src: 'screenshots/customer-display.png?v=2.2.2',
+        catAr: 'شاشة العميل الثانية', catEn: 'Customer Dual Display',
+        arT: 'شاشة العميل الثانية لعرض السلة والمقاسات والإضافات والكومبو لحظياً',
+        enT: 'Customer-Facing Dual Display (Live Cart, Sizes & Combos)',
+        arD: 'تُفتح على شاشة ثانية أو تابلت أمام العميل لعرض أصناف سلّته لحظة بلحظة والإجمالي والباقي، وعروض المطعم وقت الانتظار.',
+        enD: 'Runs on a second screen or tablet facing the customer showing live items, sizes, add-ons, total, change due, and idle promos.'
+      },
+      {
+        id: 'promotions', cat: 'finance',
+        src: 'screenshots/promotions-loyalty.png?v=2.2.2',
+        catAr: 'العروض والولاء', catEn: 'Promotions & Loyalty',
+        arT: 'الكوبونات وساعات السعادة ووجبات الكومبو ونقاط الولاء والتنبيهات',
+        enT: 'Coupons, Happy Hour, Combo Meals, Loyalty Points & Alerts',
+        arD: 'إدارة أكواد الخصم والوجبات المجمّعة وتفعيل/إغلاق العروض والولاء من الإعدادات مع رقم جوال العميل وقت الدفع.',
+        enD: 'Manage promo codes, combo meals, Settings enable/disable toggles for promotions & loyalty, and checkout phone loyalty lookup.'
       },
       {
         id: 'menu', cat: 'pos',
         src: 'screenshots/menu-catalog.png?v=2.2.2',
         catAr: 'المينو والطابعات', catEn: 'Menu & Sub-Printers',
-        arT: 'إدارة المينو والتصنيفات بالبطاقات المرئية وتوزيع الطابعات',
+        arT: 'إدارة المينو والتصنيفات بالبطاقات المرئية وتوزيع الطابعات الفرعية',
         enT: 'Visual Menu Cards, Categories & Sub-Printer Routing',
         arD: 'عرض بطاقات بالصور أو جدول، بحث فوري، إيقاف/تفعيل أي صنف بضغطة، واستيراد وتصدير Excel/CSV.',
         enD: 'Switch between visual photo cards and table view, instant search, 1-click availability toggle, and Excel/CSV import/export.'
       },
       {
-        id: 'drivercash', cat: 'delivery',
+        id: 'drivercash', cat: 'mgmt',
         src: 'screenshots/driver-cash.png?v=2.2.2',
         catAr: 'السائقين والتوصيل', catEn: 'Delivery & Drivers',
         arT: 'تحصيل السائقين (الدفع عند الاستلام) وعهدة النقدية',
         enT: 'Driver Cash Handover (Cash on Delivery Custody)',
         arD: 'متابعة المبالغ الموجودة مع كل سائق وما سُلّم للكاشير، مع استلام كلي أو لفواتير محددة بقيد محاسبي تلقائي.',
         enD: 'Track pending COD amounts per driver vs handed-over cash, with full or partial invoice receipt and automatic double-entry GL.'
-      },
-      {
-        id: 'cars', cat: 'delivery',
-        src: 'screenshots/car-orders-lan.png?v=2.2.2',
-        catAr: 'الشبكة والسيارة', catEn: 'Car Orders & LAN',
-        arT: 'مركز طلبات السيارة وروابط الشبكة المحلية (IP / QR / TV)',
-        enT: 'Car Orders Control Center & Local IP Links Hub',
-        arD: 'رمز QR جاهز لـ Safari، روابط منيو الطاولات وشاشة أرقام الطلبات TV، وتحصيل نقدي أو شبكة فورياً.',
-        enD: 'Ready-to-scan Safari QR code, QR table menu & Queue TV LAN links, plus live incoming car order cards.'
-      },
-      {
-        id: 'safari_mobile', cat: 'delivery',
-        src: 'screenshots/safari-car-mobile.png?v=2.2.2',
-        catAr: 'تطبيق الجوال (Safari)', catEn: 'Safari Mobile App',
-        arT: 'صفحة طلبات السيارة عبر Safari على الجوال (متناسقة مع لون النظام)',
-        enT: 'Mobile Safari Car Orders Page (Synced Accent Theme)',
-        arD: 'تعمل على أي iPhone أو iPad على نفس شبكة الواي فاي وتطبع مباشرة عند الكاشير والمطبخ في وقت واحد.',
-        enD: 'Runs on any iPhone or iPad on the same Wi-Fi, syncing store accent colors and printing to Cashier & Kitchen.'
       },
       {
         id: 'employees', cat: 'mgmt',
@@ -990,19 +1235,10 @@
         id: 'customers', cat: 'mgmt',
         src: 'screenshots/customers-b2b.png?v=2.2.2',
         catAr: 'العملاء والشركات', catEn: 'Customers & B2B',
-        arT: 'دليل العملاء (أفراد وشركات) والمحافظ والآجل',
-        enT: 'Customers Directory (Individuals & Companies), Wallets & Credit',
-        arD: 'بحث فوري وفلاتر أفراد/شركات/آجل، بيانات ضريبية وسجل تجاري للشركات، شحن محفظة مخصص، وسداد آجل.',
-        enD: 'Instant search & filters, company VAT/CR commercial records, custom wallet top-up, and full/partial credit settlement.'
-      },
-      {
-        id: 'invoice', cat: 'finance',
-        src: 'screenshots/legal-invoice-logo.png?v=2.2.2',
-        catAr: 'الفواتير والمرتجع', catEn: 'Invoices & Refunds',
-        arT: 'فاتورة مبيعات 80mm احترافية + مرتجع محمي بالرقم السري',
-        enT: 'Clean Pro 80mm Thermal Invoice + Admin PIN Refunds',
-        arD: 'فاتورة حرارية نظيفة باللوجو وبيانات المحل وجدول الأصناف وبيانات العميل/السيارة، مع حماية كاملة للمرتجع.',
-        enD: 'Clean 80mm thermal sales invoice with logo, itemized table & car/customer details, paired with PIN-protected admin refunds.'
+        arT: 'دليل العملاء (أفراد وشركات بالعنوان الوطني) والمحافظ والآجل',
+        enT: 'Customers Directory (Individuals & Companies + National Address)',
+        arD: 'بحث فوري وفلاتر أفراد/شركات/آجل، بيانات ضريبية وعنوان وطني وسجل تجاري للشركات، شحن محفظة، وسداد آجل.',
+        enD: 'Instant search & filters, company Tax ID, National Address & CR records, custom wallet top-up, and full/partial credit settlement.'
       },
       {
         id: 'reports', cat: 'finance',
@@ -1025,106 +1261,175 @@
     ];
 
     const FEATURES = [
-      { icon: '🍔', arT: 'الإضافات والمقاسات + الكوبونات ووجبات الكومبو', enT: 'Item Modifiers & Sizes + Coupons & Combo Meals', arD: 'مقاسات (صغير/وسط/كبير)، إضافات بأسعارها، وملاحظات سريعة للمطبخ، مع كوبونات خصم وساعات سعادة ووجبات كومبو بسعر خاص.', enD: 'Configurable sizes, paid add-ons & quick kitchen notes, plus promo coupons, happy hours, and bundled combo meals.' },
-      { icon: '🖥️', arT: 'شاشة العميل الثانية + نقاط الولاء + واتساب بضغطة زر', enT: 'Customer Dual Display + Loyalty Points + 1-Click WhatsApp', arD: 'شاشة عرض مباشرة أمام العميل (?display=customer)، كسب واستبدال نقاط الولاء تلقائياً، وإرسال الفاتورة وعنوان التوصيل عبر واتساب.', enD: 'Live customer-facing display, automatic loyalty points earn/redeem, and 1-click WhatsApp receipts & driver dispatch.' },
-      { icon: '🔔', arT: 'أيقونة ويندوز بجانب الساعة + مركز التنبيهات الذكية', enT: 'Windows System Tray + Smart Live Alerts Center', arD: 'أيقونة دائمة في شريط مهام ويندوز للفتح بملء الشاشة أو الإغلاق الآمن، مع جرس تنبيهات فوري لتأخر المطبخ ونقص المخزون وعهدة السائقين.', enD: 'Native Windows System Tray icon for instant open/safe exit, plus real-time alerts for delayed kitchen orders, low stock & driver cash.' },
-      { icon: '📈', arT: 'داشبورد مباشر بتصميم البورصة فور فتح البرنامج', enT: 'Stock-Market Style Live Dashboard on Launch', arD: 'شريط تيكر مباشر بنسب النمو (▲ / ▼)، بطاقات إجمالي المبيعات الحالية واليومية والشهرية والسنوية، رسم بياني تفاعلي (ساعة بساعة / يوم بيوم / 12 شهراً)، والأكثر مبيعاً بالصور.', enD: 'Live growth ticker, Current/Daily/Monthly/Yearly sales KPI cards, interactive hourly/daily/monthly stock curve, Top Sellers with photos, and sales mix donut.' },
-      { icon: '🛵', arT: 'حساب السائق المستقل + الدفع عند التوصيل', enT: 'Isolated Driver Account + Cash on Delivery', arD: 'السائق يرى فقط فواتيره المسندة إليه وحساب المبالغ التي معه وما سُلّم للكاشير، مع شاشة تحصيل السائقين للكاشير والإدارة.', enD: 'Drivers only see their assigned orders and COD balance (with driver vs handed over), paired with a Cashier Handover screen.' },
-      { icon: '🔐', arT: 'المرتجع للإدارة فقط مع تأكيد بالرقم السري', enT: 'Admin-Only Refunds with PIN Confirmation', arD: 'منع أي موظف من عمل مرتجع؛ متاح لحساب الإدارة فقط مع نافذة إلزامية لإدخال الرقم السري الصحيح قبل عكس القيد والمخزون.', enD: 'Refunds are strictly locked to Management department with mandatory PIN verification before reversing GL & inventory.' },
-      { icon: '🧾', arT: 'معاينة يدوية بعد الدفع + طباعة 80mm تلقائية', enT: 'Manual Post-Pay Preview + Direct 80mm Printing', arD: 'لا تنبثق نافذة معاينة بعد السداد لتسريع الكاشير، مع زر «معاينة آخر فاتورة» وطباعة حرارية صامتة تلقائية أو يدوية.', enD: 'No interrupting popup after payment for faster checkout, 1-click "Preview Last Invoice" button, plus silent direct Windows printing.' },
-      { icon: '🪪', arT: 'الموظفين والحضور بالـ ID وكلمة سر مرنة (1–8 أرقام)', enT: 'Employees & Attendance with ID + 1–8 Digit PIN', arD: 'المدير الرئيسي ID #1 ثم #2، #3... تسجيل الدخول بالـ ID والرقم السري، 6 أقسام بصلاحيات تلقائية، وحضور وانصراف بساعات العمل.', enD: 'Main Admin is ID #1, sequential employee IDs, 1–8 digit PINs, 6 auto-permission departments, and attendance clock-in/out.' },
-      { icon: '🔀', arT: '3 أوضاع ذكية لطابعات المطبخ والفرعية', enT: '3-Mode Kitchen & Sub-Printer Routing', arD: 'طابعة كاشير واحدة، أو طابعة مطبخ واحدة لكل الأصناف، أو طابعات فرعية (مشويات/شاورما/مشروبات) كل طابعة تطبع تصنيفها فقط.', enD: 'Route to Cashier Printer (1 ticket), Single Kitchen Printer (1 ticket), or multiple Category Sub-Printers simultaneously.' },
-      { icon: '🚗', arT: 'طلبات السيارة عبر Safari + روابط الـ IP الموحّدة', enT: 'Safari Car Orders + Synced LAN/IP Screens', arD: 'صفحة طلبات السيارة على الجوال، منيو QR للطاولات، وشاشة أرقام الطلبات TV — كلها تتناسق تلقائياً مع لون النظام المختار.', enD: 'Mobile Safari Car Orders, QR Table Menu, and Pickup Queue TV — all dynamically matching your chosen store accent theme.' },
+      { icon: '🌍', arT: 'تشغيل عن بُعد عبر الإنترنت مدمج (Cloudflare Tunnel)', enT: 'Built-in Cloudflare Tunnel Remote Access', arD: 'شغّل رابط HTTPS مشفّر مجاني فوري أو دومين ثابت بـ Token من داخل البرنامج بضغطة زر مع تنزيل تلقائي صامت وباركود QR وطباعة في مطبخ المحل.', enD: 'Launch a free instant HTTPS URL or custom domain Token right inside the app with silent auto-download, QR codes, and remote kitchen printing.' },
+      { icon: '🧾', arT: 'فاتورة 80mm وإيصال مطبخ بالحجم بجانب الاسم + العنوان الوطني', enT: '80mm Sales & Kitchen Receipts: Inline Size + National Address', arD: 'يظهر الحجم مباشرة بجانب اسم الصنف بنفس حجم الخط (شاورما دجاج - وسط) والإضافات تحته، مع الاسم/الهاتف/العنوان للفرد والرقم الضريبي والعنوان الوطني للشركات.', enD: 'Size appears inline beside item name in matching font with add-ons below, plus Individual (Name/Phone/Address) vs Company (Tax ID & National Address).' },
+      { icon: '✅', arT: 'موافقة الكاشير لطلبات السيارة والمنيو + إرسال مباشر للموظفين', enT: 'Cashier Approval for Car/QR + Direct Staff Kitchen Routing', arD: 'طلبات العملاء من الجوال تصل للكاشير أولاً بإشعار صوتي للموافقة والتحصيل بدون طباعة عند العميل، بينما طلبات الموظفين عبر الرابط تذهب للمطبخ تلقائياً.', enD: 'Customer mobile Car & QR orders alert the Cashier for approval (silent on customer phone); staff orders over LAN/Tunnel route straight to Kitchen.' },
+      { icon: '📏', arT: 'مقاسات غير محدودة بأسعار مباشرة + إضافات وملاحظات المطبخ', enT: 'Unlimited Direct-Price Sizes + Paid Add-ons & Notes', arD: 'أضف أي عدد من المقاسات (صغير/وسط/كبير/جامبو) بسعر المقاس مباشرة بدون تراكم، مع إضافات اختيارية وملاحظات سريعة ويدوية للمطبخ.', enD: 'Add unlimited sizes (Small/Medium/Large/Jumbo) with direct price replacement, paid add-ons, and quick/custom kitchen notes.' },
+      { icon: '📈', arT: 'داشبورد مباشر بتصميم البورصة فور فتح البرنامج', enT: 'Stock-Market Style Live Dashboard on Launch', arD: 'شريط تيكر مباشر بنسب النمو (▲ / ▼)، إجمالي المبيعات الحالية واليومية والشهرية والسنوية، رسم بياني تفاعلي، والأكثر مبيعاً بالصور.', enD: 'Live growth ticker, Current/Daily/Monthly/Yearly sales KPI cards, interactive hourly/daily/monthly stock curve, Top Sellers with photos, and donut chart.' },
+      { icon: '🎟️', arT: 'تفعيل/إغلاق العروض والولاء + رقم الجوال وقت الدفع', enT: 'Settings Promotions/Loyalty Toggles + Checkout Phone Lookup', arD: 'تحكم بتفعيل أو إغلاق الكوبونات ونقاط الولاء من الإعدادات مع شرح المعادلة، وأدخل رقم جوال العميل وقت الدفع للتسجيل التلقائي وكسب/استبدال النقاط.', enD: 'Toggle Promotions & Loyalty on/off in Settings with live formula preview, and enter customer phone at payment for auto-registration & points.' },
+      { icon: '🖥️', arT: 'شاشة العميل الثانية + واتساب بضغطة زر', enT: 'Customer Dual Display + 1-Click WhatsApp Receipts', arD: 'شاشة عرض مباشرة أمام العميل (?display=customer) لعرض السلّة والإجمالي والباقي، وإرسال الفاتورة وتفاصيل التوصيل للسائق عبر واتساب مباشرة.', enD: 'Live customer-facing second display (?display=customer) showing live cart & change due, plus 1-click WhatsApp customer & driver messages.' },
+      { icon: '🛵', arT: 'حساب السائق المستقل + الدفع عند التوصيل (COD)', enT: 'Isolated Driver Account + Cash on Delivery Custody', arD: 'السائق يرى فقط فواتيره المسندة إليه وحساب المبالغ التي معه وما سُلّم للكاشير، مع شاشة تحصيل السائقين بقيد محاسبي مزدوج (حساب 1104).', enD: 'Drivers only see their assigned orders and COD balance (with driver vs handed over), paired with a Cashier Handover screen (GL 1104).' },
+      { icon: '🔐', arT: 'المرتجع للإدارة فقط مع تأكيد إلزامي بالرقم السري', enT: 'Admin-Only Refunds with Mandatory PIN Verification', arD: 'منع أي موظف من عمل مرتجع؛ متاح لحساب الإدارة فقط مع نافذة إلزامية لإدخال الرقم السري الصحيح قبل عكس القيد والمخزون ونقاط الولاء.', enD: 'Refunds are strictly locked to Management department with mandatory PIN verification before reversing GL, inventory & loyalty points.' },
+      { icon: '🪪', arT: 'الموظفين والحضور بالـ ID وكلمة سر مرنة (1–8 أرقام)', enT: 'Employees & Attendance with ID + 1–8 Digit PIN', arD: 'المدير الرئيسي ID #1 ثم #2، #3... تسجيل الدخول بالـ ID والرقم السري، 6 أقسام بصلاحيات تلقائية، وحضور وانصراف بحساب ساعات العمل.', enD: 'Main Admin is ID #1, sequential employee IDs, flexible 1–8 digit PINs, 6 auto-permission departments, and attendance clock-in/out.' },
+      { icon: '🔀', arT: '3 أوضاع ذكية لطابعات المطبخ والفرعية (80mm/58mm)', enT: '3-Mode Kitchen & Sub-Printer Thermal Routing', arD: 'طابعة كاشير واحدة، أو طابعة مطبخ واحدة لكل الأصناف، أو طابعات فرعية (مشويات/شاورما/مشروبات) كل طابعة تطبع تصنيفها فقط بصمت كامل.', enD: 'Route to Cashier Printer, Single Kitchen Printer, or unlimited Category Sub-Printers simultaneously with silent Windows direct printing.' },
       { icon: '💾', arT: 'نسخ احتياطي تلقائي على جهازك (فوري + إغلاق اليوم)', enT: 'Auto Local PC Backup (Instant + Daily Close)', arD: 'اختر أي مجلد على الكمبيوتر أو USB ليحفظ النظام نسخة فورية بعد كل عملية ونسخة دائمة عند كل إغلاق يوم مع استعادة بضغطة.', enD: 'Pick any folder on PC or USB to save instant backups after operations plus permanent daily-close snapshots with 1-click restore.' },
-      { icon: '⚖️', arT: 'محاسبة مزدوجة كاملة + SQL Server Schema v5', enT: 'Full Double-Entry ERP + SQL Server Schema v5', arD: 'دليل حسابات، قيود آلية، ميزان مراجعة وميزانية عمومية متوازنة، جرد فعلي، سداد آجل، وإغلاق يومية شامل بتقرير Z.', enD: 'Chart of accounts, balanced Trial Balance & Balance Sheet, physical stocktake, credit settlement, and Z-Report daily close.' },
-      { icon: '🖥️', arT: 'وضع Server / Client + تشغيل صامت بدون شاشة سوداء', enT: 'Server / Client LAN Mode + Silent Windows Tray', arD: 'اربط أكثر من جهاز كاشير على نفس قاعدة البيانات في الشبكة المحلية، مع تشغيل صامت في شريط المهام بدون نافذة أوامر.', enD: 'Connect multiple cashier PCs over LAN to one database, launching silently in the Windows tray with no console window.' },
+      { icon: '🔔', arT: 'أيقونة ويندوز بجانب الساعة + مركز التنبيهات الذكية', enT: 'Windows System Tray + Smart Live Alerts Center', arD: 'تشغيل صامت بدون شاشة سوداء مع أيقونة دائمة بجانب الساعة للفتح بملء الشاشة أو الإغلاق الآمن، وجرس تنبيهات للمطبخ والمخزون والسائقين.', enD: 'Silent launch with zero console window, native Windows System Tray icon, and live alerts for delayed kitchen orders, low stock & driver cash.' },
+      { icon: '⚖️', arT: 'محاسبة مزدوجة كاملة + SQL Server Schema v5', enT: 'Full Double-Entry ERP + SQL Server Schema v5', arD: 'دليل حسابات، قيود آلية، ميزان مراجعة وميزانية عمومية متوازنة، جرد فعلي، سداد آجل، وإغلاق يومية شامل بتقرير Z ورصيد وردية يبدأ من 0.', enD: 'Chart of accounts, balanced Trial Balance & Balance Sheet, physical stocktake, credit settlement, Z-Report daily close, and 0-default opening shift.' },
+    ];
+
+    const FAQS = [
+      {
+        arQ: 'هل برنامج msoft Restaurants مجاني بالكامل بدون اشتراكات؟',
+        enQ: 'Is msoft Restaurants 100% free with no monthly subscriptions?',
+        arA: 'نعم، البرنامج مجاني ومفتوح المصدر بالكامل على GitHub بدون أي اشتراكات شهرية أو حدود لعدد الفواتير أو الأصناف أو الطابعات.',
+        enA: 'Yes! msoft Restaurants is 100% free and open-source on GitHub with no monthly fees or limits on invoices, menu items, or printers.'
+      },
+      {
+        arQ: 'كيف يعمل التشغيل عن بُعد عبر Cloudflare Tunnel؟ وهل يحتاج حساباً مدفوعاً؟',
+        enQ: 'How does built-in Cloudflare Tunnel work? Do I need a paid account?',
+        arA: 'لا يحتاج أي اشتراك! من زر «🌍 عن بُعد» داخل البرنامج يمكنك اختيار «الرابط المجاني الفوري» ليُولّد لك رابط HTTPS آمن خلال ثوانٍ بدون إنشاء حساب، أو استخدام دومينك الثابت مجاناً عبر Cloudflare Zero Trust Tunnel Token.',
+        enA: 'No paid account needed! Click "🌍 Remote" inside the app to start a free instant HTTPS Quick Tunnel in seconds (zero signup), or paste a free Cloudflare Zero Trust Tunnel Token for your own permanent custom domain.'
+      },
+      {
+        arQ: 'هل يعمل البرنامج بدون إنترنت داخل المحل؟',
+        enQ: 'Does it work offline inside the restaurant?',
+        arA: 'نعم 100%! يعمل محلياً بسرعة فائقة بدون إنترنت على جهاز الكاشير وعلى الشبكة المحلية (Server / Client)، والإنترنت مطلوب فقط إذا رغبت بتشغيل الوصول عن بُعد عبر Cloudflare.',
+        enA: 'Yes, 100% offline-first! All POS, printing, KDS, and LAN Server/Client features work without internet. Internet is only needed when you turn on Cloudflare Remote Access.'
+      },
+      {
+        arQ: 'هل يدعم طابعات الكاشير والمطبخ الحرارية 80mm و 58mm؟',
+        enQ: 'Does it support 80mm and 58mm thermal receipt & kitchen printers?',
+        arA: 'نعم! يدعم الطباعة الحرارية المباشرة الصامتة على جميع طابعات ويندوز 80mm و 58mm مع توزيع تلقائي للأصناف على عدة طابعات مطبخ فرعية (مشويات، شاورما، مشروبات) وإظهار الحجم بجانب الاسم والإضافات والملاحظات.',
+        enA: 'Yes! Direct silent Windows thermal printing works on all 80mm & 58mm printers with automatic multi-station kitchen routing and inline Size + Add-ons + Notes.'
+      },
+      {
+        arQ: 'ما هي متطلبات تشغيل البرنامج على ويندوز؟',
+        enQ: 'What are the Windows system requirements?',
+        arA: 'أي جهاز يعمل بنظام Windows 10 أو Windows 11 (64-bit). المثبّت (EXE) مدمج به بيئة التشغيل .NET 10 بالكامل (Self-Contained) ولا يتطلب تثبيت أي حزم إضافية.',
+        enA: 'Any Windows 10 or Windows 11 (64-bit) PC. Both the EXE installer and portable ZIP are fully self-contained with .NET 10 included — no extra runtime required.'
+      },
+      {
+        arQ: 'كيف أضمن عدم ضياع بياناتي وفواتيري؟',
+        enQ: 'How are my database and invoices protected against data loss?',
+        arA: 'يدعم البرنامج SQL Server / LocalDB بالإضافة إلى ميزة النسخ الاحتياطي التلقائي المحلي: اختر أي مجلد على جهازك أو فلاش USB لحفظ نسخة فورية بعد كل عملية ونسخة دائمة عند كل إغلاق يوم مع استعادة بضغطة زر.',
+        enA: 'Supports SQL Server / LocalDB plus Built-in Auto PC Backup: pick any folder or USB drive to save instant backups after operations and permanent snapshots on every daily close.'
+      }
     ];
 
     const COUNTRIES = {
-      SA: { tabAr: '🇸🇦 السعودية (15%)', tabEn: '🇸🇦 Saudi Arabia (15%)', currAr: 'ر.س', currEn: 'SAR', rate: 15, titleAr: 'فاتورة ضريبية مبسطة', titleEn: 'Simplified Tax Invoice', vat: '310245896300003', cr: '1010456789', qr: true },
-      EG: { tabAr: '🇪🇬 مصر (14%)', tabEn: '🇪🇬 Egypt (14%)', currAr: 'ج.م', currEn: 'EGP', rate: 14, titleAr: 'فاتورة مبيعات ضريبية', titleEn: 'Tax Sales Invoice', vat: '100-452-889', cr: '784512', qr: false },
-      AE: { tabAr: '🇦🇪 الإمارات (5%)', tabEn: '🇦🇪 UAE (5%)', currAr: 'د.إ', currEn: 'AED', rate: 5, titleAr: 'فاتورة ضريبية مبسطة', titleEn: 'Simplified Tax Invoice', vat: '100458963200003', cr: 'CN-204581', qr: false },
-      KW: { tabAr: '🇰🇼 الكويت (0%)', tabEn: '🇰🇼 Kuwait (0%)', currAr: 'د.ك', currEn: 'KWD', rate: 0, titleAr: 'فاتورة مبيعات', titleEn: 'Sales Invoice', vat: '—', cr: '451290', qr: false },
-      QA: { tabAr: '🇶🇦 قطر (0%)', tabEn: '🇶🇦 Qatar (0%)', currAr: 'ر.ق', currEn: 'QAR', rate: 0, titleAr: 'فاتورة مبيعات', titleEn: 'Sales Invoice', vat: '—', cr: '98541', qr: false },
-      JO: { tabAr: '🇯🇴 الأردن (16%)', tabEn: '🇯🇴 Jordan (16%)', currAr: 'د.أ', currEn: 'JOD', rate: 16, titleAr: 'فاتورة ضريبة مبيعات', titleEn: 'Sales Tax Invoice', vat: '19845621', cr: '321654', qr: false },
+      SA: { tabAr: '🇸🇦 السعودية (15%)', tabEn: '🇸🇦 Saudi Arabia (15%)', currAr: 'ر.س', currEn: 'SAR', rate: 15, titleAr: 'فاتورة ضريبية مبسطة', titleEn: 'Simplified Tax Invoice', b2bTitleAr: 'فاتورة ضريبية', b2bTitleEn: 'Tax Invoice', vat: '310245896300003', cr: '1010456789', qr: true },
+      EG: { tabAr: '🇪🇬 مصر (14%)', tabEn: '🇪🇬 Egypt (14%)', currAr: 'ج.م', currEn: 'EGP', rate: 14, titleAr: 'فاتورة مبيعات ضريبية', titleEn: 'Tax Sales Invoice', b2bTitleAr: 'فاتورة ضريبية شركات', b2bTitleEn: 'B2B Tax Invoice', vat: '100-452-889', cr: '784512', qr: false },
+      AE: { tabAr: '🇦🇪 الإمارات (5%)', tabEn: '🇦🇪 UAE (5%)', currAr: 'د.إ', currEn: 'AED', rate: 5, titleAr: 'فاتورة ضريبية مبسطة', titleEn: 'Simplified Tax Invoice', b2bTitleAr: 'فاتورة ضريبية', b2bTitleEn: 'Tax Invoice', vat: '100458963200003', cr: 'CN-204581', qr: false },
+      KW: { tabAr: '🇰🇼 الكويت (0%)', tabEn: '🇰🇼 Kuwait (0%)', currAr: 'د.ك', currEn: 'KWD', rate: 0, titleAr: 'فاتورة مبيعات', titleEn: 'Sales Invoice', b2bTitleAr: 'فاتورة شركات', b2bTitleEn: 'Company Invoice', vat: '—', cr: '451290', qr: false },
+      QA: { tabAr: '🇶🇦 قطر (0%)', tabEn: '🇶🇦 Qatar (0%)', currAr: 'ر.ق', currEn: 'QAR', rate: 0, titleAr: 'فاتورة مبيعات', titleEn: 'Sales Invoice', b2bTitleAr: 'فاتورة شركات', b2bTitleEn: 'Company Invoice', vat: '—', cr: '98541', qr: false },
+      JO: { tabAr: '🇯🇴 الأردن (16%)', tabEn: '🇯🇴 Jordan (16%)', currAr: 'د.أ', currEn: 'JOD', rate: 16, titleAr: 'فاتورة ضريبة مبيعات', titleEn: 'Sales Tax Invoice', b2bTitleAr: 'فاتورة ضريبية شركات', b2bTitleEn: 'B2B Tax Invoice', vat: '19845621', cr: '321654', qr: false },
     };
 
     const I18N = {
       ar: {
-        navGallery: 'صور البرنامج', navNew: 'جديد v2.2.2', navFeatures: 'المميزات', navCountries: 'الدول العربية', navDownload: 'التحميل',
+        navRemote: 'التشغيل عن بُعد', navGallery: 'صور البرنامج', navNew: 'جديد v2.2.2', navFeatures: 'المميزات', navCountries: 'الفاتورة 80mm', navFaq: 'الأسئلة', navDownload: 'التحميل',
         btnNavDl: '⬇️ تحميل v2.2.2',
+        heroPill: 'جديد v2.2.2 — تشغيل عن بُعد مدمج عبر Cloudflare Tunnel + فواتير 80mm مطوّرة',
         heroKicker: '.NET 10 • SQL Server Schema v5 • مجاني بالكامل لويندوز',
         heroTitle: 'نظام إدارة ومحاسبة المطاعم والكافيهات — <em>msoft Restaurants</em>',
-        heroSub: 'نقطة بيع سريعة بصور الأصناف، قسم موظفين وحضور بالـ ID، حساب مستقل للسائقين والدفع عند التوصيل، مرتجع محمي بالرقم السري للإدارة، طلبات السيارة عبر Safari، ومحاسبة مزدوجة لـ 20 دولة عربية.',
+        heroSub: 'نقطة بيع احترافية بالصور والمقاسات، تشغيل عن بُعد عبر الإنترنت بـ Cloudflare Tunnel بضغطة زر، فواتير 80mm وإيصالات مطبخ بالحجم بجانب الاسم والعنوان الوطني للشركات، طلبات السيارة ومنيو QR بموافقة الكاشير، وحساب مستقل للسائقين لـ 20 دولة عربية.',
         ctaExe: '⬇️ تحميل المثبّت لويندوز (EXE)', ctaZip: '📦 النسخة المحمولة (ZIP)', ctaNotes: '📋 سجل الإصدار v2.2.2',
         metaLocal: 'محلي بدون إنترنت + Server / Client + تشغيل عن بُعد Cloudflare', clickZoom: 'اضغط للتكبير 🔍', mobileCap: '🚗 طلبات السيارة (Safari)',
-        mCountries: 'دولة عربية بالضريبة والعملة', mColors: 'ألوان هوية متناسقة عبر الشبكة', mDepts: 'أقسام موظفين بصلاحيات تلقائية', mFree: 'مجاني بالكامل • .NET 10 & SQL Server',
-        secGalleryTitle: '📸 صور حقيقية من داخل msoft Restaurants v2.2.2',
-        secGallerySub: 'تصفّح جميع شاشات النظام بالصور الحقيقية المحدّثة — اضغط على أي صورة لعرضها بالحجم الكامل.',
+        chip1: '🌍 Cloudflare Tunnel مدمج', chip2: '📏 الحجم بجانب الاسم + الإضافات', chip3: '🏢 العنوان الوطني والضريبي', chip4: '🚗 طلبات السيارة بموافقة الكاشير', chip5: '🛵 عهدة وتحصيل السائقين', chip6: '💾 نسخ احتياطي فوري',
+        mCountries: 'دولة عربية بالضريبة والعملة', mModes: 'أوضاع تشغيل: محلي / LAN / إنترنت', mDepts: 'أقسام موظفين بصلاحيات تلقائية', mFree: 'مجاني بالكامل • .NET 10 & SQL Server',
+        archTitle: '🌐 مرونة تشغيل كاملة — داخل المحل وعبر الإنترنت بضغطة زر',
+        archSub: 'يعمل msoft Restaurants بسرعة فائقة بدون إنترنت داخل المحل، ومع ذلك يمكنك فتحه ومتابعته والبيع منه عن بُعد عبر Cloudflare Tunnel في أي وقت.',
+        ar1Step: '1 • داخل المحل (Offline + LAN)', ar1Title: '🖥️ كاشير محلي + ربط عدة أجهزة (Server / Client)', ar1Desc: 'يعمل 100% بدون إنترنت على قاعدة بيانات SQL Server / LocalDB مع تشغيل صامت في شريط مهام ويندوز، وربط أي عدد من الأجهزة والتابلت على نفس شبكة الواي فاي وتوجيه مباشر لطابعات المطبخ.',
+        ar2Step: '2 • عن بُعد عبر الإنترنت (جديد v2.2)', ar2Title: '🌍 Cloudflare Tunnel مدمج داخل البرنامج', ar2Desc: 'من زر «🌍 عن بُعد» في الشريط العلوي شغّل رابط HTTPS مشفّر مجاني فوري (trycloudflare.com) أو اربط دومينك الثابت بـ Token بدون فتح منافذ راوتر أو أي أوامر سوداء — مع طباعة فورية في مطبخ المحل!',
+        ar3Step: '3 • طلبات العملاء والموظفين', ar3Title: '🚗 طلبات السيارة ومنيو QR بموافقة الكاشير', ar3Desc: 'طلبات العملاء من الجوال (سيارة أو QR طاولات) تصل للكاشير أولاً بإشعار صوتي للموافقة والتحصيل بدون طباعة عند العميل، بينما طلبات الموظفين عبر رابط السيرفر تذهب للمطبخ تلقائياً مباشرة.',
         secSpotTitle: '🚀 ما الجديد في الإصدار v2.2.2؟',
-        secSpotSub: 'تشغيل عن بُعد عبر الإنترنت مدمج بـ Cloudflare Tunnel، موافقة الكاشير لطلبات السيارة والمنيو، مقاسات بأسعار دقيقة، وتحصيل السائقين.',
-        sp1Tag: '🛵 التوصيل وعهدة السائقين', sp1Title: 'حساب مستقل لكل سائق + الدفع عند الاستلام + تحصيل الكاشير',
-        sp1Desc: 'عند دخول السائق برقم الـ ID الخاص به يرى فقط الفواتير التي كُلّف بها أو عمل عليها، مع ملخص واضح للمبالغ التي ما زالت معه وما سُلّم للكاشير.',
-        sp1b1: 'خيار دفع «الدفع عند الاستلام (السائق)» يرحّل المبلغ تلقائياً لعهدة السائق (حساب 1104)',
-        sp1b2: 'عزل تام لحساب السائق: لا يرى فواتير الصالة أو باقي السائقين أو تقارير المحل',
-        sp1b3: 'استلام الكاشير للنقدية من السائق (كلياً أو لفواتير محددة) بقيد محاسبي مزدوج متوازن',
-        sp2Tag: '🌍 التشغيل عن بُعد (Cloudflare Tunnel) + طلبات السيارة', sp2Title: 'شغّل البرنامج عن بُعد عبر الإنترنت بضغطة زر — مع طلبات السيارة والمنيو QR',
-        sp2Desc: 'دمج كامل لخدمة Cloudflare Tunnel داخل البرنامج (رابط مجاني فوري أو دومين ثابت) لتشغيل الكاشير ومتابعة المبيعات من أي مكان في العالم، مع طلبات السيارة وموافقة الكاشير والربط المباشر بالمطبخ.',
-        sp2b1: 'تشغيل وإيقاف نفق Cloudflare HTTPS من داخل البرنامج بدون أوامر أو إعداد راوتر',
-        sp2b2: 'طلبات السيارة ومنيو QR تصل للكاشير أولاً للموافقة، وطلبات الموظفين تذهب للمطبخ مباشرة',
-        sp2b3: 'رمز QR جاهز للروابط المحلية وعن بُعد مع طباعة فورية على طابعات المطعم',
-        sp3Tag: '🍔 المينو المرئي + دليل العملاء والأفراد والشركات', sp3Title: 'إدارة سريعة للأصناف بالصور وتوزيع الطابعات الفرعية',
-        sp3Desc: 'تبديل فوري بين عرض البطاقات المرئية بالصور والجدول، مع ربط كل تصنيف بطابعته الفرعية (مشويات، شاورما، مشروبات) وإيقاف أو تفعيل أي صنف بضغطة واحدة.',
-        sp3b1: 'استيراد وتصدير Excel / CSV وإضافة المنتجات بصورة أو بدون صورة',
-        sp3b2: 'المرتجع محمي لقسم الإدارة فقط مع تأكيد إلزامي بالرقم السري',
-        sp3b3: 'معاينة الفاتورة يدوية بعد السداد لسرعة البيع المتواصل دون نوافذ منبثقة',
+        secSpotSub: 'أقوى تحديثات msoft Restaurants: تشغيل عن بُعد مدمج عبر Cloudflare، فواتير 80mm وإيصالات مطبخ بالحجم بجانب الاسم والعنوان الوطني، ومقاسات بأسعار دقيقة.',
+        sp1Tag: '🌍 التشغيل عن بُعد عبر الإنترنت (Cloudflare Tunnel)', sp1Title: 'شغّل مطعمك وتابع المبيعات عن بُعد من أي مكان في العالم بضغطة زر',
+        sp1Desc: 'دمجنا محرك Cloudflare Tunnel رسمياً داخل msoft Restaurants — بدون أوامر CMD، بدون فتح منافذ راوتر، وبحماية HTTPS كاملة مع تسجيل دخول الموظفين برقم ID والرقم السري.',
+        sp1b1: 'وضع الرابط المجاني الفوري (بدون حساب) + وضع الدومين الثابت عبر Tunnel Token',
+        sp1b2: 'تنزيل صامت تلقائي لمحرك cloudflared + خيار التشغيل التلقائي عند فتح البرنامج',
+        sp1b3: 'باركود QR ونسخ فوري لجميع الروابط مع طباعة طلبات الموظفين عن بُعد في مطبخ المحل تلقائياً',
+        sp2Tag: '🧾🔥 فاتورة المبيعات 80mm + إيصالات المطبخ المطوّرة', sp2Title: 'الحجم بجانب اسم الصنف بنفس حجم الخط + العنوان الوطني للشركات',
+        sp2Desc: 'صُممت الفاتورة الحرارية وإيصالات المطبخ لسرعة القراءة داخل ضغط العمل: يظهر الحجم مباشرة بجانب اسم الصنف (مثل «شاورما دجاج عربي - وسط») وتظهر الإضافات والملاحظات بوضوح أسفله.',
+        sp2b1: 'توزيع تلقائي على طابعات المطبخ الفرعية (الشاورما، المشويات، العصائر) مع الحجم والإضافات والملاحظات',
+        sp2b2: 'للعميل الفرد: يظهر الاسم + رقم الهاتف + العنوان • وللشركات: اسم الشركة + الرقم الضريبي + العنوان الوطني',
+        sp2b3: 'طباعة حرارية مباشرة صامتة على طابعات ويندوز 80mm/58mm + معاينة وإعادة طباعة من سجل الفواتير',
+        sp3Tag: '📏🧀 المقاسات بأسعار مباشرة + الإضافات وملاحظات المطبخ', sp3Title: 'عدد غير محدود من المقاسات (صغير / وسط / كبير / جامبو) مع إضافات فورية',
+        sp3Desc: 'عند اختيار المقاس يُحتسب سعر المقاس المختار مباشرة بدون تراكم فوق السعر الأساسي، بينما الإضافات الاختيارية (ثوم، جبن، صوص) تُضاف فوق سعر المقاس بدقة تامة.',
+        sp3b1: 'ملاحظات سريعة بضغطة زر (بدون مخلل، سبايسي حار) + ملاحظة نصية حرة للمطبخ',
+        sp3b2: 'تظهر المقاسات والإضافات والملاحظات في السلة، شاشة العميل، شاشة المطبخ KDS، والفواتير',
+        sp3b3: 'التحكم بتفعيل أو إغلاق العروض والكوبونات ونقاط الولاء من الإعدادات + رقم جوال العميل وقت الدفع',
+        sp4Tag: '🚗🛵 طلبات السيارة بموافقة الكاشير + حساب السائقين', sp4Title: 'تحكم كامل بطلبات السيارة ومنيو QR وعهدة السائقين عند التوصيل',
+        sp4Desc: 'طلبات السيارة ومنيو الطاولات تصل أولاً للكاشير بإشعار صوتي للموافقة أو التحصيل (بدون طباعة عند العميل)، بينما السائق يملك حساباً معزولاً يرى فيه طلباته فقط ومبالغ «الدفع عند الاستلام» حتى تسليمها للكاشير.',
+        sp4b1: 'موافقة وإرسال للمطبخ أو تحصيل فوري (نقدي/شبكة) بضغطة، وإرسال مباشر لطلبات الموظفين عبر الرابط',
+        sp4b2: 'خيار دفع «الدفع عند الاستلام (السائق)» بترحيل آلي لحساب عهدة السائق (1104) وقيد مزدوج متوازن',
+        sp4b3: 'إغلاق يومية شامل مع بدء رصيد الوردية الجديدة من 0 ونسخ احتياطي تلقائي على الجهاز',
+        secGalleryTitle: '📸 صور حقيقية من داخل msoft Restaurants v2.2.2',
+        secGallerySub: 'تصفّح جميع شاشات النظام بالصور الحقيقية الملتقطة من الإصدار v2.2.2 — اضغط على أي صورة لعرضها بالحجم الكامل.',
         secFeatTitle: '✨ كل خصائص msoft Restaurants في منظومة واحدة',
         secFeatSub: 'مبني للاستخدام التجاري اليومي المكثف في المطاعم، الكافيهات، محلات الشاورما والمشويات، والحلويات.',
-        secCountryTitle: '🌍 20 دولة عربية — فواتير 80mm نظيفة بالضريبة والعملة',
-        secCountrySub: 'اختر دولتك من الإعدادات فيتحول النظام تلقائياً لعملتها ونسبة ضريبتها (شامل أو غير شامل الضريبة) مع فاتورة حرارية احترافية مقاس 80mm.',
+        secCountryTitle: '🌍 20 دولة عربية — جرّب فاتورة 80mm مباشرة (أفراد وشركات)',
+        secCountrySub: 'اختر الدولة ونوع العميل (فرد أو شركة بالعنوان الوطني) لمشاهدة شكل الفاتورة الحرارية 80mm مع الحجم بجانب اسم الصنف والإضافات تحته.',
+        faqTitle: '❓ الأسئلة الشائعة ومتطلبات التشغيل',
+        faqSub: 'كل ما تحتاج معرفته قبل التثبيت والبدء بالعمل على msoft Restaurants.',
         dlTitle: 'ابدأ العمل على msoft Restaurants v2.2.2 الآن مجاناً',
-        dlSub: 'تثبيت خلال دقيقة واحدة على Windows 10/11 بدون اشتراكات شهرية — يعمل محلياً مع معالج إعداد أول مرة ونسخ احتياطي تلقائي على جهازك.',
+        dlSub: 'تثبيت خلال دقيقة واحدة على Windows 10/11 بدون اشتراكات شهرية — يعمل محلياً وعن بُعد عبر Cloudflare مع معالج إعداد أول مرة ونسخ احتياطي تلقائي على جهازك.',
       },
       en: {
-        navGallery: 'Screenshots', navNew: 'What’s New v2.2.2', navFeatures: 'Features', navCountries: 'Arab Countries', navDownload: 'Download',
-        btnNavDl: '⬇️ Download v2.2.2',
+        navRemote: 'Remote', navGallery: 'Screens', navNew: 'v2.2.2', navFeatures: 'Features', navCountries: '80mm Demo', navFaq: 'FAQ', navDownload: 'Download',
+        btnNavDl: '⬇️ v2.2.2',
+        heroPill: 'New v2.2.2 — Built-in Cloudflare Tunnel Remote Access + Upgraded 80mm Receipts',
         heroKicker: '.NET 10 • SQL Server Schema v5 • 100% Free for Windows',
         heroTitle: 'Complete Restaurant POS & Accounting ERP — <em>msoft Restaurants</em>',
-        heroSub: 'Photo-powered POS register, built-in Cloudflare Tunnel remote HTTPS internet access, Employees & Attendance by ID, isolated Driver accounts & Cash-on-Delivery handover, Cashier-approved Car & QR Menu orders, and clean 80mm invoices for 20 Arab countries.',
+        heroSub: 'Photo-powered POS with direct-price sizes, 1-click Cloudflare Tunnel remote HTTPS access, upgraded 80mm Sales & Kitchen receipts with inline size beside item name and Company National Address, Cashier-approved Car & QR Menu orders, and isolated Driver COD custody for 20 Arab countries.',
         ctaExe: '⬇️ Windows Installer (EXE)', ctaZip: '📦 Portable Edition (ZIP)', ctaNotes: '📋 Release Notes v2.2.2',
         metaLocal: 'Offline Local + Server/Client LAN + Built-in Cloudflare Tunnel', clickZoom: 'Click to zoom 🔍', mobileCap: '🚗 Safari Car Orders',
-        mCountries: 'Arab Countries Ready', mColors: 'Synced System Accent Themes', mDepts: 'Auto-Permission Departments', mFree: 'Free • .NET 10 & SQL Server',
-        secGalleryTitle: '📸 Real Screenshots Inside msoft Restaurants v2.2.2',
-        secGallerySub: 'Explore every updated screen captured live from v2.2.2 — click any image to open fullscreen.',
+        chip1: '🌍 Built-in Cloudflare Tunnel', chip2: '📏 Inline Size + Add-ons', chip3: '🏢 Tax ID & National Address', chip4: '🚗 Cashier-Approved Car Orders', chip5: '🛵 Driver COD Custody', chip6: '💾 Auto PC Backup',
+        mCountries: 'Arab Countries Ready', mModes: 'Modes: Offline / LAN / Internet', mDepts: 'Auto-Permission Departments', mFree: 'Free • .NET 10 & SQL Server',
+        archTitle: '🌐 Total Flexibility — Fast Offline In-Store & Encrypted Remote Over the Internet',
+        archSub: 'msoft Restaurants runs at full speed offline inside your store, while letting you open, manage, and sell remotely via built-in Cloudflare Tunnel anytime.',
+        ar1Step: '1 • In-Store (Offline + LAN)', ar1Title: '🖥️ Local POS + Multi-Terminal (Server / Client)', ar1Desc: 'Runs 100% offline on SQL Server / LocalDB with a silent Windows tray icon, connecting multiple terminals & tablets over Wi-Fi with direct kitchen printer routing.',
+        ar2Step: '2 • Remote Over Internet (New v2.2)', ar2Title: '🌍 Built-in Cloudflare Tunnel Inside the App', ar2Desc: 'Click "🌍 Remote" in the topbar to launch a free instant HTTPS URL (trycloudflare.com) or connect your custom domain Token with zero router port forwarding and live in-store kitchen printing!',
+        ar3Step: '3 • Customers & Staff Orders', ar3Title: '🚗 Car Orders & QR Menu with Cashier Approval', ar3Desc: 'Customer mobile orders (Car / QR tables) ring the Cashier first for approval & settlement (zero customer print popups), while staff orders via server URL route straight to Kitchen.',
         secSpotTitle: '🚀 What’s New in v2.2.2?',
-        secSpotSub: 'Built-in Cloudflare Tunnel remote internet access, Cashier approval for Car & QR Menu orders, exact-price Sizes, and end-to-end driver cash custody.',
-        sp1Tag: '🛵 Delivery Drivers & COD Custody', sp1Title: 'Isolated Driver Accounts + Cash on Delivery + Cashier Handover',
-        sp1Desc: 'When a driver signs in with his Employee ID, he only sees his own orders along with his cash custody summary (still with driver vs handed over).',
-        sp1b1: 'New "Cash on Delivery (Driver)" payment option posts directly to Driver Custody (GL 1104)',
-        sp1b2: 'Strict backend & UI isolation — drivers never see counter sales, other drivers, or reports',
-        sp1b3: 'Cashier receives full or selected invoice cash with an automatic balanced journal entry (1101 / 1104)',
-        sp2Tag: '🌍 Built-in Cloudflare Tunnel + Car Orders', sp2Title: 'Remote Internet Access in One Click — Plus Safari Car Orders & QR Menu',
-        sp2Desc: 'Run msoft Restaurants securely over the internet via built-in Cloudflare Tunnel (Free Instant HTTPS URL or Permanent Custom Domain Token) with zero router port forwarding.',
-        sp2b1: 'Start & stop encrypted Cloudflare HTTPS Tunnel directly inside the app — zero CLI commands',
-        sp2b2: 'Customer Car & QR Menu orders alert the Cashier for approval; staff orders route straight to Kitchen',
-        sp2b3: 'Instant QR codes & copy links for both LAN and Internet URLs with direct restaurant printer sync',
-        sp3Tag: '🍔 Visual Menu Cards + Customers Directory', sp3Title: 'Fast Photo Menu Management & Sub-Printer Routing',
-        sp3Desc: 'Toggle instantly between photo cards and table view, assign sub-printers per category, and pause/enable items in one click.',
-        sp3b1: 'Excel / CSV import & export plus optional product photos',
-        sp3b2: 'Refunds strictly restricted to Management with mandatory PIN confirmation',
-        sp3b3: 'Manual post-payment invoice preview keeps rush-hour checkout uninterrupted',
+        secSpotSub: 'Our biggest upgrades yet: Built-in Cloudflare Tunnel remote HTTPS, upgraded 80mm Sales & Kitchen receipts with inline size & National Address, and exact direct-price Sizes.',
+        sp1Tag: '🌍 Built-in Remote Internet Access (Cloudflare Tunnel)', sp1Title: 'Manage & Sell Remotely from Anywhere in the World in One Click',
+        sp1Desc: 'Cloudflare Tunnel is integrated natively into msoft Restaurants — zero CMD commands, zero port forwarding, protected by end-to-end HTTPS and Employee ID/PIN login.',
+        sp1b1: 'Free Instant Quick Tunnel (no account needed) + Permanent Custom Domain via Tunnel Token',
+        sp1b2: 'Silent auto-download of official cloudflared engine + optional auto-start on app launch',
+        sp1b3: 'Instant QR codes & copy links, with remote staff orders printing straight to your in-store Kitchen',
+        sp2Tag: '🧾🔥 Upgraded 80mm Sales Invoice & Multi-Station Kitchen Tickets', sp2Title: 'Size Inline Beside Item Name (Same Font) + Company National Address',
+        sp2Desc: 'Engineered for rush-hour clarity: the selected size prints right next to the item name in the exact same font (e.g. Arabic Chicken Shawarma - Medium) with add-ons & notes neatly underneath.',
+        sp2b1: 'Auto-split across kitchen sub-printers (Shawarma, Grill, Drinks) with inline sizes, add-ons & notes',
+        sp2b2: 'Individual receipts show Name + Phone + Address • Company receipts show Company + Tax ID + National Address',
+        sp2b3: 'Silent direct Windows 80mm/58mm thermal printing + full Sales & Kitchen preview/reprint from Orders History',
+        sp3Tag: '📏🧀 Direct-Price Sizes + Paid Add-ons & Kitchen Notes', sp3Title: 'Unlimited Sizes (Small / Medium / Large / Jumbo) with Exact Pricing',
+        sp3Desc: 'Selecting a size sets the exact size price directly (never stacked on base price), while optional paid add-ons (cheese, garlic, sauce) add cleanly on top.',
+        sp3b1: '1-tap Quick Kitchen Notes (No Pickles, Spicy) + freeform custom kitchen note input',
+        sp3b2: 'Sizes, add-ons & notes stay synced across POS Cart, Customer Display, KDS, and printed tickets',
+        sp3b3: 'Enable/disable Promotions & Loyalty right inside Settings + enter customer phone at checkout',
+        sp4Tag: '🚗🛵 Cashier-Approved Car Orders + Isolated Driver Custody', sp4Title: 'Complete Control Over Car Orders, QR Menu & Delivery Driver Cash',
+        sp4Desc: 'Car & QR Menu orders notify the Cashier first for 1-click approval or payment, while Delivery Drivers get an isolated account showing only their orders and Cash-on-Delivery balance.',
+        sp4b1: '1-click Approve to Kitchen or Approve+Pay (Cash/Card), while staff orders go straight to Kitchen',
+        sp4b2: '"Cash on Delivery (Driver)" payment posts automatically to Driver Custody (GL 1104) with balanced GL',
+        sp4b3: 'End-of-Day close resets next shift float to 0 and writes a permanent local PC backup snapshot',
+        secGalleryTitle: '📸 Real Screenshots Inside msoft Restaurants v2.2.2',
+        secGallerySub: 'Explore all 15 live screens captured directly from v2.2.2 — click any screenshot to open fullscreen.',
         secFeatTitle: '✨ Everything You Need in msoft Restaurants',
         secFeatSub: 'Engineered for high-volume daily operations in restaurants, cafés, grills, shawarma shops & bakeries.',
-        secCountryTitle: '🌍 20 Arab Countries — Clean 80mm Invoices, Currency & Tax',
-        secCountrySub: 'Pick your country in Settings to automatically adapt currency, VAT/GST rate (inclusive or exclusive), and 80mm thermal layout.',
+        secCountryTitle: '🌍 20 Arab Countries — Interactive 80mm Receipt Demo (Individual & Company)',
+        secCountrySub: 'Switch countries and toggle Individual vs Company (National Address) to preview the live v2.2.2 80mm thermal invoice with inline sizes and add-ons.',
+        faqTitle: '❓ Frequently Asked Questions & System Requirements',
+        faqSub: 'Everything you need to know before installing and launching msoft Restaurants.',
         dlTitle: 'Get Started Free with msoft Restaurants v2.2.2',
-        dlSub: '1-minute install on Windows 10/11 with zero monthly fees — runs locally with a clean First-Run Wizard and automatic PC backups.',
+        dlSub: '1-minute install on Windows 10/11 with zero monthly fees — runs offline locally and remotely via Cloudflare Tunnel with First-Run Wizard and auto PC backups.',
       }
     };
 
     let lang = 'ar';
     let galleryCat = 'all';
     let activeCountry = 'SA';
+    let receiptDemoMode = 'company'; // 'individual' | 'company'
     let lbIndex = 0;
 
     function applyAccent(id) {
@@ -1144,10 +1449,10 @@
     function renderGallery() {
       const cats = [
         { id: 'all', ar: `الكل (${SHOTS.length})`, en: `All (${SHOTS.length})` },
-        { id: 'pos', ar: '🧾 نقطة البيع والمينو', en: '🧾 POS & Menu' },
-        { id: 'delivery', ar: '🛵 السائقين والسيارة', en: '🛵 Drivers & Car' },
-        { id: 'mgmt', ar: '🪪 الموظفين والعملاء', en: '🪪 Staff & Customers' },
-        { id: 'finance', ar: '📊 الفواتير والتقارير', en: '📊 Invoices & Reports' },
+        { id: 'remote', ar: '🌍 التشغيل عن بُعد والسيارة', en: '🌍 Remote & Car Orders' },
+        { id: 'pos', ar: '🧾 نقطة البيع والمقاسات', en: '🧾 POS & Sizes' },
+        { id: 'finance', ar: '📊 الفواتير والداشبورد', en: '📊 Invoices & Dashboard' },
+        { id: 'mgmt', ar: '🪪 الموظفين والسائقين', en: '🪪 Staff & Drivers' },
       ];
       document.getElementById('gallery-tabs').innerHTML = cats.map(c =>
         `<button type="button" class="tab-pill ${galleryCat === c.id ? 'active' : ''}" data-gcat="${c.id}">${lang === 'ar' ? c.ar : c.en}</button>`
@@ -1182,51 +1487,99 @@
         </div>`).join('');
     }
 
+    function renderFaq() {
+      document.getElementById('faq-grid').innerHTML = FAQS.map((q, idx) => `
+        <details class="faq-item" ${idx < 2 ? 'open' : ''}>
+          <summary>${lang === 'ar' ? q.arQ : q.enQ}</summary>
+          <p>${lang === 'ar' ? q.arA : q.enA}</p>
+        </details>`).join('');
+    }
+
     function renderCountries() {
       document.getElementById('country-tabs').innerHTML = Object.entries(COUNTRIES).map(([k, c]) =>
         `<button type="button" class="tab-pill ${activeCountry === k ? 'active' : ''}" data-cc="${k}">${lang === 'ar' ? c.tabAr : c.tabEn}</button>`
       ).join('');
       document.querySelectorAll('[data-cc]').forEach(b => { b.onclick = () => { activeCountry = b.dataset.cc; renderCountries(); }; });
 
+      document.getElementById('receipt-mode-bar').innerHTML = `
+        <button type="button" class="tab-pill ${receiptDemoMode === 'company' ? 'active' : ''}" data-rmode="company">🏢 ${lang === 'ar' ? 'فاتورة شركة (الرقم الضريبي + العنوان الوطني)' : 'Company Invoice (Tax ID + National Address)'}</button>
+        <button type="button" class="tab-pill ${receiptDemoMode === 'individual' ? 'active' : ''}" data-rmode="individual">👤 ${lang === 'ar' ? 'فاتورة فرد (الاسم + الهاتف + العنوان)' : 'Individual Invoice (Name + Phone + Address)'}</button>`;
+      document.querySelectorAll('[data-rmode]').forEach(b => { b.onclick = () => { receiptDemoMode = b.dataset.rmode; renderCountries(); }; });
+
       const c = COUNTRIES[activeCountry];
       const sym = lang === 'ar' ? c.currAr : c.currEn;
-      const gross = 112.00;
+      const isComp = receiptDemoMode === 'company';
+      const gross = 145.00;
       const net = c.rate > 0 ? +(gross / (1 + c.rate / 100)).toFixed(2) : gross;
       const tax = +(gross - net).toFixed(2);
+      const invTitle = isComp
+        ? (lang === 'ar' ? c.b2bTitleAr : c.b2bTitleEn)
+        : (lang === 'ar' ? c.titleAr : c.titleEn);
 
       document.getElementById('country-details').innerHTML = `
         <h3 style="font-size:1.18rem;font-weight:900;margin-bottom:6px">${lang === 'ar' ? c.tabAr : c.tabEn}</h3>
         <p style="font-size:0.9rem;color:var(--muted)">
           ${lang === 'ar'
-            ? 'فاتورة حرارية نظيفة مقاس 80mm تعرض اللوجو وبيانات المحل، جدول الأصناف، الضريبة القابلة للتعديل، وبيانات السائق أو الشركة بالأسفل.'
-            : 'Clean 80mm thermal invoice with shop logo, itemized table, editable tax settings, and driver/company details below.'}
+            ? 'لاحظ في المعاينة الحية المجاورة: يظهر الحجم مباشرة بجانب اسم الصنف بنفس حجم الخط (شاورما دجاج - وسط) وتظهر الإضافات والملاحظات تحته، وتتغيّر بيانات العميل تلقائياً بين الفرد والشركة بالعنوان الوطني.'
+            : 'Notice in the live preview: Size renders inline beside the item name in the exact same font with add-ons & notes underneath, and the customer block adapts automatically between Individual and Company (with National Address).'}
         </p>
         <div class="country-info-grid">
-          <div class="info-chip"><small>${lang === 'ar' ? 'عنوان الفاتورة' : 'Invoice Title'}</small><strong>${lang === 'ar' ? c.titleAr : c.titleEn}</strong></div>
+          <div class="info-chip"><small>${lang === 'ar' ? 'عنوان الفاتورة' : 'Invoice Title'}</small><strong>${invTitle}</strong></div>
           <div class="info-chip"><small>${lang === 'ar' ? 'العملة والضريبة' : 'Currency & Tax'}</small><strong>${sym} • ${c.rate}%</strong></div>
-          <div class="info-chip"><small>${lang === 'ar' ? 'مثال الرقم الضريبي' : 'Sample Tax ID'}</small><strong dir="ltr">${c.vat}</strong></div>
-          <div class="info-chip"><small>${lang === 'ar' ? 'السجل التجاري' : 'Commercial Reg.'}</small><strong dir="ltr">${c.cr}</strong></div>
+          <div class="info-chip"><small>${lang === 'ar' ? 'نوع الفاتورة المعروضة' : 'Active Receipt Mode'}</small><strong>${isComp ? (lang === 'ar' ? '🏢 شركة (ضريبي + عنوان وطني)' : '🏢 Company (VAT + National Addr)') : (lang === 'ar' ? '👤 فرد (اسم + هاتف + عنوان)' : '👤 Individual (Name + Phone + Addr)')}</strong></div>
+          <div class="info-chip"><small>${lang === 'ar' ? 'مقاس الطباعة المباشرة' : 'Direct Print Width'}</small><strong dir="ltr">80mm / 58mm</strong></div>
         </div>`;
+
+      const customerHtml = isComp
+        ? `<div class="rp-cust-box">
+             <div class="rp-cust-title">${lang === 'ar' ? 'بيانات الشركة' : 'Company Details'}</div>
+             <div>${lang === 'ar' ? 'اسم الشركة' : 'Company'}: <b>${lang === 'ar' ? 'شركة الرواد للضيافة المحدودة' : 'Al-Ruwad Hospitality Co.'}</b></div>
+             <div>${lang === 'ar' ? 'الرقم الضريبي' : 'Tax ID'}: <b dir="ltr">310987654300003</b></div>
+             <div>${lang === 'ar' ? 'العنوان الوطني' : 'National Address'}: <b>${lang === 'ar' ? 'الرياض - حي العليا - RRRD2929' : 'Riyadh - Olaya - RRRD2929'}</b></div>
+             <div>${lang === 'ar' ? 'رقم الهاتف' : 'Phone'}: <b dir="ltr">0114889900</b></div>
+           </div>`
+        : `<div class="rp-cust-box">
+             <div class="rp-cust-title">${lang === 'ar' ? 'بيانات العميل' : 'Customer Details'}</div>
+             <div>${lang === 'ar' ? 'اسم العميل' : 'Name'}: <b>${lang === 'ar' ? 'خالد عبدالله العتيبي' : 'Khaled Al-Otaibi'}</b></div>
+             <div>${lang === 'ar' ? 'رقم الهاتف' : 'Phone'}: <b dir="ltr">0558899112</b></div>
+             <div>${lang === 'ar' ? 'العنوان' : 'Address'}: <b>${lang === 'ar' ? 'الرياض - حي الياسمين - شارع 14' : 'Riyadh - Al-Yasmin St. 14'}</b></div>
+           </div>`;
 
       document.getElementById('receipt-preview').innerHTML = `
         <div class="rp-head">
           <img class="rp-logo" src="logo.png?v=2.2.2" alt="logo" />
-          <div style="font-weight:900;font-size:0.95rem">مطعم الأصالة • Al-Asala</div>
+          <div style="font-weight:900;font-size:0.95rem">مطعم إم سوفت • msoft Grill</div>
           <div style="font-size:0.72rem;color:#475569">VAT: ${c.vat} • CR: ${c.cr}</div>
-          <div class="rp-title">${lang === 'ar' ? c.titleAr : c.titleEn}</div>
+          <div class="rp-title">${invTitle}</div>
         </div>
-        <div class="rp-row"><span>${lang === 'ar' ? 'فاتورة #' : 'Invoice #'}</span><b>MS-20270101-0018</b></div>
-        <div class="rp-row"><span>${lang === 'ar' ? 'الطلب' : 'Order'}</span><b>${lang === 'ar' ? '🛵 توصيل • خالد السائق' : '🛵 Delivery • Khaled'}</b></div>
+        <div class="rp-row"><span>${lang === 'ar' ? 'فاتورة #' : 'Invoice #'}</span><b>MS-20270102-0018</b></div>
+        <div class="rp-row"><span>${lang === 'ar' ? 'الطلب' : 'Order'}</span><b>${lang === 'ar' ? 'سفري • شبكة' : 'Takeaway • Card'}</b></div>
         <table class="rp-table">
           <thead><tr><th>${lang === 'ar' ? 'الصنف' : 'Item'}</th><th>${lang === 'ar' ? 'ك' : 'Qty'}</th><th style="text-align:end">${lang === 'ar' ? 'الإجمالي' : 'Total'}</th></tr></thead>
           <tbody>
-            <tr><td>${lang === 'ar' ? 'مشويات مشكلة فاخر' : 'Mixed Grill Platter'}</td><td>1</td><td style="text-align:end">78.00</td></tr>
-            <tr><td>${lang === 'ar' ? 'شاورما عربي دبل' : 'Double Shawarma'}</td><td>1</td><td style="text-align:end">34.00</td></tr>
+            <tr>
+              <td>
+                <div style="font-weight:800">${lang === 'ar' ? 'شاورما دجاج عربي - وسط' : 'Chicken Shawarma - Medium'}</div>
+                <div class="rp-item-mod">↳ ${lang === 'ar' ? 'زيادة ثوم، جبن شيدر سايح' : 'Extra Garlic, Melted Cheese'}</div>
+                <div class="rp-item-note">📝 ${lang === 'ar' ? 'بدون مخلل' : 'No Pickles'}</div>
+              </td>
+              <td>2</td>
+              <td style="text-align:end;font-weight:800">50.00</td>
+            </tr>
+            <tr>
+              <td>
+                <div style="font-weight:800">${lang === 'ar' ? 'مشاوي مشكلة فاخر - نص كيلو' : 'Royal Mixed Grill - Half KG'}</div>
+                <div class="rp-item-mod">↳ ${lang === 'ar' ? 'أرز بسمتي إضافي' : 'Extra Basmati Rice'}</div>
+              </td>
+              <td>1</td>
+              <td style="text-align:end;font-weight:800">95.00</td>
+            </tr>
           </tbody>
         </table>
         <div class="rp-row"><span>${lang === 'ar' ? 'الصافي قبل الضريبة' : 'Subtotal (Net)'}</span><span>${net.toFixed(2)} ${sym}</span></div>
         <div class="rp-row"><span>${lang === 'ar' ? `الضريبة (${c.rate}%)` : `Tax (${c.rate}%)`}</span><span>${tax.toFixed(2)} ${sym}</span></div>
         <div class="rp-grand"><span>${lang === 'ar' ? 'الإجمالي النهائي' : 'Grand Total'}</span><span>${gross.toFixed(2)} ${sym}</span></div>
+        ${customerHtml}
         <div style="text-align:center;margin-top:8px;font-size:0.72rem;color:#475569">شكراً لزيارتكم — msoft Restaurants</div>`;
     }
 
@@ -1270,6 +1623,7 @@
       renderGallery();
       renderFeatures();
       renderCountries();
+      renderFaq();
     }
 
     document.getElementById('btn-lang').onclick = () => { lang = lang === 'ar' ? 'en' : 'ar'; applyLang(); };
