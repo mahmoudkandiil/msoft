@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.9.1-win-x64.zip -Force
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-1.9.2-win-x64.zip -Force
 
       - name: Build Windows Installer (NSIS)
         shell: pwsh
@@ -65,16 +65,16 @@ jobs:
         with:
           name: msoft-windows-release
           path: |
-            release/Msoft-Setup-1.9.1.exe
-            release/Msoft-1.9.1-win-x64.zip
+            release/Msoft-Setup-1.9.2.exe
+            release/Msoft-1.9.2-win-x64.zip
 
       - name: Publish GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
-          name: "msoft Restaurants v1.9.1 — Live Stock-Market Style Sales Dashboard (Daily/Monthly/Yearly Trends & Top Sellers)"
+          name: "msoft Restaurants v1.9.2 — Live Stock-Market Style Sales Dashboard (Daily/Monthly/Yearly Trends & Top Sellers)"
           body: |
-            ## msoft Restaurants v1.9.1 (.NET 10 + SQL Server Schema v4)
+            ## msoft Restaurants v1.9.2 (.NET 10 + SQL Server Schema v4)
             - **🖥️ إصلاح فتح نافذة البرنامج بملء الشاشة دائماً على ويندوز:** استخدام ملف تعريف تطبيق مستقل + تعظيم النافذة تلقائياً عبر Windows API (`SW_MAXIMIZE`) لمنع فتح النافذة بحجم صغير نهائياً.
             - **📈 داشبورد مباشر بتصميم البورصة أول ما تفتح البرنامج:**
               - شريط تيكر مباشر بنسب النمو (`▲ +X%` / `▼ -X%`) لمبيعات اليوم والشهر والسنة وأكثر صنف مبيعاً وعهدة السائقين.
@@ -82,5 +82,5 @@ jobs:
               - **رسم بياني تفاعلي زي البورصة** (منحنى بياني أو أعمدة تداول) بتبديل فوري بين **اليومي (ساعة بساعة 24h)** و**الشهري (يوم بيوم)** و**السنوي (شهر بشهر 12M)** مع مؤشر تفاعلي لعرض قيمة وحجم فواتير كل فترة، يعمل 100% بدون إنترنت وبألوان النظام الـ 8.
               - **لوحة الأكثر مبيعاً (Top Selling Items)** بالصور والكميات ونسبة المساهمة + **مخطط دائري Donut** لتوزيع المبيعات حسب التصنيفات، نوع الطلب، وطرق الدفع + أحدث الفواتير المباشرة.
           files: |
-            release/Msoft-Setup-1.9.1.exe
-            release/Msoft-1.9.1-win-x64.zip
+            release/Msoft-Setup-1.9.2.exe
+            release/Msoft-1.9.2-win-x64.zip
