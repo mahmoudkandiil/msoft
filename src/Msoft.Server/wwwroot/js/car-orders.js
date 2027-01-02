@@ -68,7 +68,7 @@
             <!-- Harmonized Primary Branded Top Header -->
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-shadow:0 2px 8px rgba(0,0,0,0.12)" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🚗 ${esc(bizName)}</div>
                   <div style="font-size:0.75rem;opacity:0.92;font-weight:700">🟢 ${bi('طلبات السيارة — msoft Restaurants • إرسال فوري إلى الكاشير', 'Car Orders — msoft Restaurants • Instant Sync to Cashier')}</div>
@@ -81,12 +81,10 @@
               ${carState.lastSent ? `
                 <div class="card" style="margin-bottom:14px;border:2px solid var(--success);background:var(--success-soft)">
                   <div style="font-weight:900;font-size:1.08rem;color:var(--success);margin-bottom:4px">
-                    ✅ ${bi(`تم إرسال طلبك رقم ${carState.lastSent.order.orderNo} بنجاح!`, `Your Order ${carState.lastSent.order.orderNo} Was Sent!`)}
+                    ⏳ ${bi(`تم إرسال طلبك رقم ${carState.lastSent.order.orderNo} إلى الكاشير بنجاح!`, `Your Order ${carState.lastSent.order.orderNo} Was Sent to Cashier!`)}
                   </div>
                   <div style="font-size:0.88rem;margin-bottom:10px;color:var(--text)">
-                    ${carState.lastSent.order.status === 'paid'
-                      ? `🚗 ${bi('تم إرسال طلبك المدفوع إلى الكاشير والمطبخ للتحضير فوراً.', 'Your paid order has been sent to the Cashier & Kitchen for immediate preparation.')}`
-                      : `🧾 ${bi('تم إرسال طلبك إلى الكاشير بنجاح — يرجى إتمام الدفع عند الكاشير لبدء التحضير.', 'Your order was sent to the Cashier — please complete payment at the Cashier to begin preparation.')}`}
+                    🔔 ${bi('طلبك الآن بانتظار موافقة الكاشير — سيبدأ التحضير في المطبخ فور الموافقة.', 'Your order is awaiting Cashier approval — preparation starts immediately upon approval.')}
                     ${carState.lastSent.order.carPlate ? ` • <span class="badge badge-primary">${esc(carState.lastSent.order.carPlate)}</span>` : ''}
                     • <b>${fmtCar(carState.lastSent.order.totalAmount)}</b>
                   </div>
@@ -138,25 +136,31 @@
                 ${(data.categories || []).map(c => `<button class="cat-pill ${String(carState.catId) === String(c.id) ? 'active' : ''}" data-car-cat="${c.id}">${esc(isEn() ? (c.nameEn || c.nameAr) : c.nameAr)}</button>`).join('')}
               </div>
 
-              <!-- Touch-Friendly Menu Grid with Photos -->
+              <!-- Touch-Friendly Menu Grid with Photos & Direct Sizes -->
               ${filtered.length === 0 ? `<div class="card" style="text-align:center;padding:28px;color:var(--text-muted)">${bi('لا توجد أصناف مطابقة للبحث', 'No matching items found')}</div>` : `
-              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px">
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px">
                 ${filtered.map(it => {
-                  const inCart = carState.cart.find(c => c.id === it.id);
+                  const sizes = (it.modifiers || []).filter(m => m.groupType === 'size');
+                  const qtyForItem = carState.cart.filter(c => c.id === it.id).reduce((a, b) => a + b.qty, 0);
+                  const plainIdx = carState.cart.findIndex(c => c.id === it.id && !c.sizeLabel);
                   return `
-                    <div class="card" style="padding:10px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;border:${inCart ? '2px solid var(--primary)' : '1px solid var(--border)'};background:${inCart ? 'var(--primary-soft)' : 'var(--surface)'}">
+                    <div class="card" style="padding:10px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;border:${qtyForItem > 0 ? '2px solid var(--primary)' : '1px solid var(--border)'};background:${qtyForItem > 0 ? 'var(--primary-soft)' : 'var(--surface)'}">
                       <div>
                         ${it.imageDataUrl ? `<img src="${it.imageDataUrl}" class="menu-card-img" style="height:96px;border-radius:10px" alt="${esc(it.nameAr)}" />` : `<div style="height:56px;border-radius:10px;background:var(--surface-alt);display:grid;place-items:center;font-size:1.5rem;margin-bottom:6px">🍽️</div>`}
-                        <div style="font-weight:800;font-size:0.9rem;line-height:1.3">${esc(isEn() ? (it.nameEn || it.nameAr) : it.nameAr)}</div>
-                        <div style="color:var(--primary);font-weight:900;font-size:0.94rem;margin-top:3px">${fmtCar(it.price)}</div>
+                        <div style="font-weight:800;font-size:0.9rem;line-height:1.3">${esc(isEn() ? (it.nameEn || it.nameAr) : it.nameAr)} ${qtyForItem > 0 ? `<span class="badge badge-primary">×${qtyForItem}</span>` : ''}</div>
+                        ${sizes.length === 0 ? `<div style="color:var(--primary);font-weight:900;font-size:0.94rem;margin-top:3px">${fmtCar(it.price)}</div>` : ''}
                       </div>
-                      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px">
-                        ${inCart
-                          ? `<button type="button" class="qty-btn" data-car-dec="${it.id}">−</button>
-                             <strong style="font-size:1rem">${inCart.qty}</strong>
-                             <button type="button" class="qty-btn" data-car-inc="${it.id}" style="background:var(--primary);color:#fff;border-color:var(--primary)">+</button>`
-                          : `<button type="button" class="btn btn-primary btn-sm" style="width:100%" data-car-add="${it.id}">+ ${bi('إضافة', 'Add')}</button>`}
-                      </div>
+                      ${sizes.length > 0 ? `
+                        <div style="display:flex;flex-wrap:wrap;gap:4px">
+                          ${sizes.map(sz => `<button type="button" class="btn btn-sm btn-primary" style="flex:1 1 auto;font-size:0.74rem;padding:4px 6px" data-car-add-sz="${it.id}|${sz.id}">${esc(isEn() ? (sz.nameEn || sz.nameAr) : sz.nameAr)} (${fmtCar(sz.priceDelta)})</button>`).join('')}
+                        </div>` : `
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px">
+                          ${plainIdx !== -1
+                            ? `<button type="button" class="qty-btn" data-car-dec-idx="${plainIdx}">−</button>
+                               <strong style="font-size:1rem">${carState.cart[plainIdx].qty}</strong>
+                               <button type="button" class="qty-btn" data-car-inc-idx="${plainIdx}" style="background:var(--primary);color:#fff;border-color:var(--primary)">+</button>`
+                            : `<button type="button" class="btn btn-primary btn-sm" style="width:100%" data-car-add="${it.id}">+ ${bi('إضافة', 'Add')}</button>`}
+                        </div>`}
                     </div>`;
                 }).join('')}
               </div>`}
@@ -170,7 +174,7 @@
                   <span style="font-size:1.2rem;font-weight:900;color:var(--primary)">${fmtCar(totals.total)}</span>
                 </div>
                 <button type="button" class="btn btn-primary btn-lg" id="btn-car-submit" style="width:100%" ${itemCount === 0 || carState.submitting ? 'disabled' : ''}>
-                  🚗 ${bi('إرسال الطلب إلى الكاشير', 'Send Order to Cashier')}
+                  🚗 ${bi('إرسال الطلب للكاشير للموافقة', 'Send Order for Cashier Approval')}
                 </button>
               </div>
             </div>
@@ -220,21 +224,35 @@
           b.onclick = () => {
             syncCarInputs();
             const it = data.items.find(x => x.id === Number(b.dataset.carAdd));
-            if (it) { carState.cart.push({ id: it.id, nameAr: it.nameAr, price: Number(it.price), qty: 1 }); draw(); }
+            if (it) { carState.cart.push({ id: it.id, nameAr: it.nameAr, price: Number(it.price), overrideUnitPrice: null, sizeLabel: '', qty: 1 }); draw(); }
           };
         });
-        root.querySelectorAll('[data-car-inc]').forEach(b => {
+        root.querySelectorAll('[data-car-add-sz]').forEach(b => {
           b.onclick = () => {
             syncCarInputs();
-            const c = carState.cart.find(x => x.id === Number(b.dataset.carInc));
+            const [itemId, szId] = b.dataset.carAddSz.split('|').map(Number);
+            const it = data.items.find(x => x.id === itemId);
+            const sz = (it?.modifiers || []).find(m => m.id === szId);
+            if (!it || !sz) return;
+            const szName = isEn() ? (sz.nameEn || sz.nameAr) : sz.nameAr;
+            const ex = carState.cart.find(c => c.id === it.id && c.sizeLabel === szName);
+            if (ex) ex.qty++;
+            else carState.cart.push({ id: it.id, nameAr: it.nameAr, price: Number(sz.priceDelta || 0), overrideUnitPrice: Number(sz.priceDelta || 0), sizeLabel: szName, qty: 1 });
+            draw();
+          };
+        });
+        root.querySelectorAll('[data-car-inc-idx]').forEach(b => {
+          b.onclick = () => {
+            syncCarInputs();
+            const c = carState.cart[Number(b.dataset.carIncIdx)];
             if (c) { c.qty++; draw(); }
           };
         });
-        root.querySelectorAll('[data-car-dec]').forEach(b => {
+        root.querySelectorAll('[data-car-dec-idx]').forEach(b => {
           b.onclick = () => {
             syncCarInputs();
-            const idx = carState.cart.findIndex(x => x.id === Number(b.dataset.carDec));
-            if (idx !== -1) {
+            const idx = Number(b.dataset.carDecIdx);
+            if (carState.cart[idx]) {
               carState.cart[idx].qty--;
               if (carState.cart[idx].qty <= 0) carState.cart.splice(idx, 1);
               draw();
@@ -256,7 +274,12 @@
                 notes: carState.notes.trim(),
                 payNow: carState.payMode !== 'open',
                 paymentMethod: carState.payMode === 'card' ? 'card' : 'cash',
-                items: carState.cart.map(c => ({ menuItemId: c.id, quantity: c.qty }))
+                items: carState.cart.map(c => ({
+                  menuItemId: c.id,
+                  quantity: c.qty,
+                  overrideUnitPrice: c.overrideUnitPrice,
+                  modifiersSummary: c.sizeLabel || ''
+                }))
               }
             });
             carState.lastSent = res;
@@ -264,10 +287,7 @@
             carState.carPlate = '';
             carState.carModelColor = '';
             carState.notes = '';
-            const isPaid = res?.order?.status === 'paid';
-            toast(isPaid
-              ? bi('✅ تم إرسال طلبك المدفوع إلى الكاشير والمطبخ للتحضير!', '✅ Paid car order sent to Cashier & Kitchen!')
-              : bi('✅ تم إرسال طلبك إلى الكاشير بنجاح!', '✅ Your car order was sent to the Cashier!'), 'success');
+            toast(bi('⏳ تم إرسال طلبك للكاشير بنجاح — بانتظار موافقة الكاشير!', '⏳ Order sent to Cashier for approval!'), 'success');
           } catch (err) {
             toast(err.message, 'error');
           } finally {
@@ -301,11 +321,13 @@
     const customerUrl = net.customerDisplayUrl || `${baseOrigin}/?display=customer`;
     const qrSvg = window.MsoftQr ? window.MsoftQr.toSvg(safariUrl, 148) : '';
 
+    const pendingApprovalOrders = carOrders.filter(x => x.order.approvalStatus === 'pending' && x.order.status !== 'void' && x.order.status !== 'refunded');
     const openCnt = carOrders.filter(x => x.order.status === 'open').length;
-    state.unpaidCarCount = openCnt;
+    state.unpaidCarCount = carOrders.filter(x => x.order.approvalStatus === 'pending' || x.order.status === 'open').length;
     const paidCnt = carOrders.filter(x => x.order.status === 'paid').length;
     const totalSales = carOrders.filter(x => x.order.status !== 'refunded' && x.order.status !== 'void').reduce((a, x) => a + Number(x.order.totalAmount || 0), 0);
     const filteredCars = carOrders.filter(x => {
+      if (carFilter === 'pending') return x.order.approvalStatus === 'pending' && x.order.status !== 'void' && x.order.status !== 'refunded';
       if (carFilter === 'open') return x.order.status === 'open';
       if (carFilter === 'paid') return x.order.status === 'paid';
       return true;
@@ -314,9 +336,9 @@
     host.innerHTML = `
       <!-- KPI Strip -->
       <div class="kpi-grid" style="margin-bottom:14px">
-        <div class="card kpi-card" style="border-top-color:var(--primary)">
-          <div class="kpi-label">🚗 ${bi('إجمالي طلبات السيارة', 'Total Car Orders')}</div>
-          <div class="kpi-value">${carOrders.length}</div>
+        <div class="card kpi-card" style="border-top-color:var(--danger)">
+          <div class="kpi-label">🔔 ${bi('بانتظار موافقة الكاشير', 'Awaiting Approval')}</div>
+          <div class="kpi-value" style="color:${pendingApprovalOrders.length > 0 ? 'var(--danger)' : 'inherit'}">${pendingApprovalOrders.length}</div>
         </div>
         <div class="card kpi-card" style="border-top-color:var(--warning)">
           <div class="kpi-label">⏳ ${bi('بانتظار التحصيل', 'Awaiting Payment')}</div>
@@ -327,7 +349,7 @@
           <div class="kpi-value">${paidCnt}</div>
         </div>
         <div class="card kpi-card" style="border-top-color:var(--accent)">
-          <div class="kpi-label">💰 ${bi('مبيعات السيارة', 'Car Sales Total')}</div>
+          <div class="kpi-label">💰 ${bi('مبيعات السيارة والمنيو', 'Car & Menu Total')}</div>
           <div class="kpi-value">${fmt(totalSales)}</div>
         </div>
       </div>
@@ -340,9 +362,9 @@
             <div style="font-size:0.72rem;color:#475569;font-weight:700;margin-top:4px">${bi('امسح بكاميرا الجوال / Safari', 'Scan with Mobile Camera')}</div>
           </div>
           <div style="flex:1;min-width:220px">
-            <div class="card-title" style="margin-bottom:6px">🚗 ${bi('رابط طلبات السيارة عبر الشبكة (IP / LAN)', 'Car Orders Link Over Local IP / Wi-Fi')}</div>
+            <div class="card-title" style="margin-bottom:6px">🚗 ${bi('رابط طلبات السيارة للعملاء (يتطلب موافقة الكاشير)', 'Customer Car Orders Link (Requires Cashier Approval)')}</div>
             <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px">
-              ${bi('افتح الرابط من أي جوال على نفس الواي فاي (بدون طباعة عند العميل) — يصل الطلب فوراً للكاشير مع إشعار صوتي ومرئي، وإذا كان مدفوعاً يُطبع تلقائياً للكاشير والمطبخ (وغير المدفوع يُطبع فور السداد).', 'Open on any phone on Wi-Fi (no printing on customer phone) — arrives at Cashier with live alert; paid orders auto-print to Cashier & Kitchen, unpaid orders print automatically upon settlement.')}
+              ${bi('طلبات السيارة ومنيو العملاء تصل للكاشير أولاً بإشعار صوتي للموافقة (بدون طباعة عند العميل)، ولا تذهب للمطبخ إلا بعد موافقة الكاشير.', 'Customer Car & QR Menu orders notify the Cashier first (no customer printing) and go to Kitchen only after Cashier approval.')}
             </p>
             <div style="padding:9px 12px;border-radius:10px;background:var(--primary-soft);border:1px solid var(--primary);direction:ltr;font-weight:800;color:var(--primary);margin-bottom:10px;word-break:break-all;font-size:0.86rem">
               ${esc(safariUrl)}
@@ -356,11 +378,19 @@
         </div>
 
         <div class="card" style="border-top:4px solid var(--accent)">
-          <div class="card-title" style="margin-bottom:10px">🌐 ${bi('روابط الشبكة المحلية (IP) الجاهزة للعملاء والشاشات', 'Local Network (IP) Public Pages')}</div>
-          <div style="display:grid;gap:10px">
+          <div class="card-title" style="margin-bottom:10px">🌐 ${bi('روابط الشبكة المحلية (IP) للموظفين والعملاء', 'Local Network (IP) Staff & Public Links')}</div>
+          <div style="display:grid;gap:8px">
+            <div style="padding:10px 12px;border-radius:10px;background:var(--success-soft);border:1.5px solid var(--success);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div style="min-width:0">
+                <div style="font-weight:800;font-size:0.88rem;color:var(--success)">🔥 ${bi('رابط الموظفين والكاشير (يرسل للمطبخ مباشرة تلقائياً)', 'Staff / Waiter LAN URL (Direct to Kitchen)')}</div>
+                <div dir="ltr" style="font-size:0.8rem;color:var(--primary);font-weight:800;word-break:break-all">${esc(baseOrigin)}</div>
+              </div>
+              <button type="button" class="btn btn-success btn-sm" data-copy-url="${esc(baseOrigin)}">📋 ${bi('نسخ', 'Copy')}</button>
+            </div>
+
             <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <div style="min-width:0">
-                <div style="font-weight:800;font-size:0.88rem">📱 ${bi('منيو الطاولات الإلكتروني (QR)', 'QR Table Self-Order Menu')}</div>
+                <div style="font-weight:800;font-size:0.88rem">📱 ${bi('منيو الطاولات الإلكتروني للعملاء (QR — بموافقة الكاشير)', 'Customer QR Table Menu (Needs Approval)')}</div>
                 <div dir="ltr" style="font-size:0.78rem;color:var(--primary);word-break:break-all">${esc(qrUrl)}</div>
               </div>
               <div style="display:flex;gap:6px">
@@ -371,66 +401,62 @@
 
             <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <div style="min-width:0">
-                <div style="font-weight:800;font-size:0.88rem">📺 ${bi('شاشة أرقام الطلبات / الانتظار (TV)', 'Pickup Queue Display TV')}</div>
-                <div dir="ltr" style="font-size:0.78rem;color:var(--primary);word-break:break-all">${esc(queueUrl)}</div>
+                <div style="font-weight:800;font-size:0.88rem">📺 ${bi('شاشة أرقام الطلبات (TV)', 'Pickup Queue TV')} &amp; 🖥️ ${bi('شاشة العميل', 'Customer Screen')}</div>
+                <div dir="ltr" style="font-size:0.76rem;color:var(--primary);word-break:break-all">${esc(queueUrl)}</div>
               </div>
               <div style="display:flex;gap:6px">
-                <a class="btn btn-accent btn-sm" href="?display=queue" target="_blank">${bi('فتح', 'Open')}</a>
-                <button type="button" class="btn btn-sm" data-copy-url="${esc(queueUrl)}">📋</button>
+                <a class="btn btn-accent btn-sm" href="?display=queue" target="_blank">📺</a>
+                <a class="btn btn-primary btn-sm" href="?display=customer" target="_blank">🖥️</a>
               </div>
-            </div>
-
-            <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-              <div style="min-width:0">
-                <div style="font-weight:800;font-size:0.88rem">🖥️ ${bi('شاشة العميل الثانية (عرض السلة المباشر)', 'Customer-Facing Dual Display')}</div>
-                <div dir="ltr" style="font-size:0.78rem;color:var(--primary);word-break:break-all">${esc(customerUrl)}</div>
-              </div>
-              <div style="display:flex;gap:6px">
-                <a class="btn btn-primary btn-sm" href="?display=customer" target="_blank">${bi('فتح', 'Open')}</a>
-                <button type="button" class="btn btn-sm" data-copy-url="${esc(customerUrl)}">📋</button>
-              </div>
-            </div>
-
-            <div style="font-size:0.78rem;color:var(--text-muted);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-              <span>📡 ${bi('عنوان السيرفر على الشبكة', 'Server LAN IP')}: <b dir="ltr">${esc(baseOrigin)}</b></span>
-              <span class="badge badge-success">🟢 ${bi('متصل ويعمل', 'Live & Ready')}</span>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Incoming Car Orders -->
+      <!-- Incoming Car & QR Menu Orders -->
       <div class="card">
         <div class="card-header" style="flex-wrap:wrap;gap:8px">
-          <div class="card-title">📋 ${bi('طلبات السيارة الواردة', 'Incoming Car Orders')} (${filteredCars.length})</div>
+          <div class="card-title">📋 ${bi('طلبات السيارة والمنيو الواردة', 'Incoming Car & Menu Orders')} (${filteredCars.length})</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="cat-pill ${carFilter === 'all' ? 'active' : ''}" data-cflt="all">${bi('الكل', 'All')} (${carOrders.length})</button>
+            <button type="button" class="cat-pill ${carFilter === 'pending' ? 'active' : ''}" data-cflt="pending">🔔 ${bi('بانتظار الموافقة', 'Pending Approval')} (${pendingApprovalOrders.length})</button>
             <button type="button" class="cat-pill ${carFilter === 'open' ? 'active' : ''}" data-cflt="open">⏳ ${bi('بانتظار الدفع', 'Unpaid')} (${openCnt})</button>
             <button type="button" class="cat-pill ${carFilter === 'paid' ? 'active' : ''}" data-cflt="paid">✅ ${bi('مدفوعة', 'Paid')} (${paidCnt})</button>
           </div>
         </div>
-        ${filteredCars.length === 0 ? `<div style="text-align:center;padding:30px;color:var(--text-muted)">${bi('لا توجد طلبات سيارة في هذا التصنيف — افتح رابط Safari على الجوال وأرسل أول طلب سيارة!', 'No car orders in this filter — open the Safari link on mobile to send a car order!')}</div>` : `
+        ${filteredCars.length === 0 ? `<div style="text-align:center;padding:30px;color:var(--text-muted)">${bi('لا توجد طلبات في هذا التصنيف حالياً.', 'No orders in this filter right now.')}</div>` : `
           <div class="grid-3">
-            ${filteredCars.map(({ order }) => `
-              <div class="card" style="border-top:4px solid ${order.status === 'paid' ? 'var(--success)' : 'var(--primary)'}">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                  <strong>🚗 ${esc(order.orderNo)}</strong>
-                  <span class="badge ${order.status === 'paid' ? 'badge-success' : 'badge-warning'}">${order.status === 'paid' ? bi('مدفوع', 'Paid') : bi('بانتظار الدفع', 'Unpaid')}</span>
+            ${filteredCars.map(({ order }) => {
+              const isPending = order.approvalStatus === 'pending' && order.status !== 'void' && order.status !== 'refunded';
+              const isQr = order.orderSource === 'qr_table';
+              return `
+              <div class="card" style="border-top:4px solid ${isPending ? 'var(--danger)' : (order.status === 'paid' ? 'var(--success)' : 'var(--primary)')}">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:4px;flex-wrap:wrap">
+                  <strong>${isQr ? '📱' : '🚗'} ${esc(order.orderNo)}</strong>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap">
+                    ${isPending ? `<span class="badge badge-danger">⏳ ${bi('بانتظار الموافقة', 'Pending Approval')}</span>` : ''}
+                    <span class="badge ${order.status === 'paid' ? 'badge-success' : order.status === 'void' ? 'badge-danger' : 'badge-warning'}">${order.status === 'paid' ? bi('مدفوع', 'Paid') : order.status === 'void' ? bi('مرفوض', 'Rejected') : bi('بانتظار الدفع', 'Unpaid')}</span>
+                  </div>
                 </div>
                 <div style="background:var(--primary-soft);padding:8px 10px;border-radius:10px;margin-bottom:8px;font-size:0.84rem;border:1px solid var(--border)">
-                  <div><b>${bi('اللوحة', 'Plate')}:</b> ${esc(order.carPlate || '—')} ${order.carLane ? `• <span class="badge badge-primary">${bi(`مسار ${order.carLane}`, `Lane ${order.carLane}`)}</span>` : ''}</div>
-                  <div><b>${bi('السيارة', 'Vehicle')}:</b> ${esc(order.carModelColor || '—')}</div>
+                  ${isQr
+                    ? `<div><b>🍽️ ${bi('طاولة المنيو', 'QR Table')}:</b> ${esc(order.tableCode || '—')}</div>`
+                    : `<div><b>${bi('اللوحة', 'Plate')}:</b> ${esc(order.carPlate || '—')} ${order.carLane ? `• <span class="badge badge-primary">${bi(`مسار ${order.carLane}`, `Lane ${order.carLane}`)}</span>` : ''}</div>
+                       <div><b>${bi('السيارة', 'Vehicle')}:</b> ${esc(order.carModelColor || '—')}</div>`}
                 </div>
                 <div style="font-size:0.84rem;margin-bottom:8px">
-                  ${(order.items || []).map(i => `<div><b>${i.quantity} ×</b> ${esc(i.itemNameAr)}</div>`).join('')}
+                  ${(order.items || []).map(i => `<div><b>${i.quantity} ×</b> ${esc(i.itemNameAr)}${i.modifiersSummary ? ` <span style="color:var(--primary)">(${esc(i.modifiersSummary)})</span>` : ''}</div>`).join('')}
                 </div>
                 <div style="font-weight:900;font-size:1.05rem;color:var(--primary);margin-bottom:10px">${fmt(order.totalAmount)}</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button type="button" class="btn btn-sm btn-primary" data-car-print="${order.id}">🧾 ${bi('معاينة / طباعة', 'Preview / Print')}</button>
-                  ${order.status === 'open' ? `<button type="button" class="btn btn-sm btn-success" data-car-pay="${order.id}" data-car-pm="cash">💵 ${bi('نقدي', 'Cash')}</button>` : ''}
-                  ${order.status === 'open' ? `<button type="button" class="btn btn-sm btn-accent" data-car-pay="${order.id}" data-car-pm="card">💳 ${bi('شبكة', 'Card')}</button>` : ''}
+                  ${isPending ? `<button type="button" class="btn btn-sm btn-primary" data-car-approve="${order.id}">✅ ${bi('موافقة وإرسال للمطبخ', 'Approve')}</button>` : ''}
+                  ${order.status === 'open' ? `<button type="button" class="btn btn-sm btn-success" data-car-pay="${order.id}" data-car-pm="cash">💵 ${isPending ? bi('موافقة ونقدي', 'Approve+Cash') : bi('نقدي', 'Cash')}</button>` : ''}
+                  ${order.status === 'open' ? `<button type="button" class="btn btn-sm btn-accent" data-car-pay="${order.id}" data-car-pm="card">💳 ${isPending ? bi('موافقة وشبكة', 'Approve+Card') : bi('شبكة', 'Card')}</button>` : ''}
+                  ${isPending ? `<button type="button" class="btn btn-sm btn-danger" data-car-reject="${order.id}">❌ ${bi('رفض', 'Reject')}</button>` : ''}
+                  <button type="button" class="btn btn-sm" data-car-print="${order.id}">🧾 ${bi('معاينة', 'Preview')}</button>
                 </div>
-              </div>`).join('')}
+              </div>`;
+            }).join('')}
           </div>`}
       </div>`;
 
@@ -446,6 +472,34 @@
       b.onclick = () => {
         const found = carOrders.find(x => x.order.id === Number(b.dataset.carPrint));
         if (found) showReceiptModal({ order: found.order, kitchenTickets: found.tickets, isReprintView: true });
+      };
+    });
+    host.querySelectorAll('[data-car-approve]').forEach(b => {
+      b.onclick = async () => {
+        try {
+          const orderId = Number(b.dataset.carApprove);
+          const res = await api(`/api/orders/${orderId}/approve`, { method: 'POST', body: {} });
+          state.lastOrderResult = res;
+          if (window.MsoftApp.dismissCarNotification) window.MsoftApp.dismissCarNotification(orderId);
+          if (res.order.status === 'paid' && window.MsoftApp.autoPrintOrderOnCashierPc) {
+            window.MsoftApp.autoPrintOrderOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null, true);
+          } else if (window.MsoftApp.printKitchenOnlyOnCashierPc) {
+            window.MsoftApp.printKitchenOnlyOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null);
+          }
+          toast(bi(`✅ تمت الموافقة على ${res.order.orderNo} وإرساله للمطبخ!`, `✅ Approved ${res.order.orderNo} & sent to Kitchen!`), 'success');
+          render();
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    });
+    host.querySelectorAll('[data-car-reject]').forEach(b => {
+      b.onclick = async () => {
+        try {
+          const orderId = Number(b.dataset.carReject);
+          await api(`/api/orders/${orderId}/reject`, { method: 'POST', body: { reason: 'رفض من الكاشير' } });
+          if (window.MsoftApp.dismissCarNotification) window.MsoftApp.dismissCarNotification(orderId);
+          toast(bi('❌ تم رفض وإلغاء الطلب بنجاح', '❌ Order rejected'), 'info');
+          render();
+        } catch (err) { toast(err.message, 'error'); }
       };
     });
     host.querySelectorAll('[data-car-pay]').forEach(b => {
@@ -465,7 +519,7 @@
           if (window.MsoftApp.autoPrintOrderOnCashierPc) {
             window.MsoftApp.autoPrintOrderOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null, true);
           }
-          toast(bi('✅ تم تحصيل فاتورة السيارة وإرسالها للطابعات (الكاشير والمطبخ)!', '✅ Car order paid & sent to Cashier + Kitchen printers!'), 'success');
+          toast(bi('✅ تمت الموافقة وتحصيل الفاتورة وإرسالها لطابعات الكاشير والمطبخ!', '✅ Order approved, paid & sent to Cashier + Kitchen printers!'), 'success');
           render();
         } catch (err) { toast(err.message, 'error'); }
       };

@@ -261,7 +261,7 @@
     state.departments = departments || [];
     state.combos = combos || [];
     state.alertsCount = Number(alertsRes?.count || 0);
-    state.unpaidCarCount = Array.isArray(carList) ? carList.filter(x => x.order?.status === 'open').length : 0;
+    state.unpaidCarCount = Array.isArray(carList) ? carList.filter(x => x.order?.approvalStatus === 'pending' || x.order?.status === 'open').length : 0;
   }
 
   async function refreshMenuData() {
@@ -350,6 +350,26 @@
     return true;
   }
 
+  function printKitchenOnlyOnCashierPc(order, kitchenTickets = [], printResult = null) {
+    if (!order || !window.MsoftInvoice) return false;
+    const s = state.settings || {};
+    if (s.autoPrintKitchen === false) return false;
+    const tickets = Array.isArray(kitchenTickets) ? kitchenTickets : [];
+    if (tickets.length === 0) return false;
+    const needKitchen = printResult ? !!printResult.needsBrowserKitchenPrint : !order.printedKitchen;
+    if (!needKitchen) return false;
+    const parts = [];
+    tickets.forEach(tk => {
+      if (window.MsoftInvoice.renderKitchenTicketHtml) {
+        parts.push(window.MsoftInvoice.renderKitchenTicketHtml(order, tk, s));
+      }
+    });
+    if (parts.length === 0) return false;
+    const paperW = s.receiptPaperWidth === '58mm' ? '58mm' : '80mm';
+    printThermalHtml(parts.join('<div class="print-page-break"></div>'), paperW);
+    return true;
+  }
+
   function dismissCarNotification(orderId) {
     state.carNotifications = (state.carNotifications || []).filter(n => n.order?.id !== Number(orderId));
     renderCarNotificationBanner();
@@ -384,35 +404,48 @@
     if (!stack) {
       stack = document.createElement('div');
       stack.id = 'msoft-car-alert-stack';
-      stack.style.cssText = 'position:fixed;bottom:18px;inset-inline-end:18px;z-index:9998;display:flex;flex-direction:column;gap:10px;max-width:420px;width:calc(100vw - 32px);pointer-events:none;';
+      stack.style.cssText = 'position:fixed;bottom:18px;inset-inline-end:18px;z-index:9998;display:flex;flex-direction:column;gap:10px;max-width:440px;width:calc(100vw - 32px);pointer-events:none;';
       document.body.appendChild(stack);
     }
     const isEn = state.lang === 'en';
     const bi = (ar, en) => (isEn ? en : ar);
     stack.innerHTML = list.map(entry => {
       const o = entry.order;
+      const isPendingApproval = o.approvalStatus === 'pending' || o.kitchenStatus === 'awaiting_approval';
       const isPaid = o.status === 'paid';
-      const borderCol = isPaid ? 'var(--success)' : 'var(--warning)';
-      const statusHtml = isPaid
-        ? `<span class="badge badge-success" style="font-size:0.78rem">✅ ${bi('مدفوع — أُرسل تلقائياً لطابعات الكاشير والمطبخ', 'Paid — Auto-sent to Cashier & Kitchen Printers')}</span>`
-        : `<span class="badge badge-warning" style="font-size:0.78rem">⏳ ${bi('بانتظار التحصيل عند الكاشير (يُطبع فور الدفع)', 'Awaiting Payment at Cashier (Prints Upon Settlement)')}</span>`;
+      const isQr = o.orderSource === 'qr_table' || (o.orderType === 'dine_in' && !!o.tableCode);
+      const borderCol = isPendingApproval ? 'var(--danger)' : (isPaid ? 'var(--success)' : 'var(--warning)');
+      const titleIcon = isQr ? '📱' : '🚗';
+      const titleTxt = isPendingApproval
+        ? (isQr ? bi(`طلب منيو طاولة ${o.tableCode || ''} — بانتظار موافقتك`, `QR Menu Table ${o.tableCode || ''} — Needs Approval`) : bi('طلب سيارة — بانتظار موافقة الكاشير', 'Car Order — Needs Cashier Approval'))
+        : bi('طلب سيارة جديد', 'New Car Order');
+      const statusHtml = isPendingApproval
+        ? `<span class="badge badge-danger" style="font-size:0.78rem">⏳ ${isPaid ? bi('مدفوع — بانتظار موافقة الكاشير للإرسال للمطبخ والطباعة', 'Paid — Awaiting Approval to Print & Send to Kitchen') : bi('بانتظار موافقة الكاشير (لن يذهب للمطبخ قبل الموافقة)', 'Awaiting Cashier Approval (Held from Kitchen)')}</span>`
+        : isPaid
+          ? `<span class="badge badge-success" style="font-size:0.78rem">✅ ${bi('مدفوع — أُرسل تلقائياً لطابعات الكاشير والمطبخ', 'Paid — Auto-sent to Cashier & Kitchen Printers')}</span>`
+          : `<span class="badge badge-warning" style="font-size:0.78rem">⏳ ${bi('بانتظار التحصيل عند الكاشير (يُطبع فور الدفع)', 'Awaiting Payment at Cashier (Prints Upon Settlement)')}</span>`;
+      const itemsPreview = (o.items || []).slice(0, 4).map(it =>
+        `<span><b>${it.quantity}×</b> ${esc(it.itemNameAr)}${it.modifiersSummary ? ` (${esc(it.modifiersSummary)})` : ''}</span>`
+      ).join(' • ');
       return `
-        <div class="card" data-car-banner-id="${o.id}" style="pointer-events:auto;margin:0;padding:13px 14px;border:2px solid ${borderCol};box-shadow:0 14px 36px rgba(15,23,42,0.22);background:var(--surface);">
+        <div class="card" data-car-banner-id="${o.id}" style="pointer-events:auto;margin:0;padding:13px 14px;border:2px solid ${borderCol};box-shadow:0 14px 36px rgba(15,23,42,0.24);background:var(--surface);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-            <div style="font-weight:900;font-size:0.98rem;color:var(--primary)">🔔 🚗 ${bi('طلب سيارة جديد', 'New Car Order')} • ${esc(o.orderNo)}</div>
+            <div style="font-weight:900;font-size:0.95rem;color:${isPendingApproval ? 'var(--danger)' : 'var(--primary)'}">🔔 ${titleIcon} ${titleTxt} • ${esc(o.orderNo)}</div>
             <button type="button" class="btn btn-sm" data-car-alert-close="${o.id}" style="padding:2px 8px">✕</button>
           </div>
-          <div style="font-size:0.84rem;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          <div style="font-size:0.84rem;margin-bottom:5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
             ${o.carPlate ? `<span class="badge badge-primary">🚘 ${esc(o.carPlate)}</span>` : ''}
+            ${o.tableCode ? `<span class="badge badge-primary">🍽️ ${bi(`طاولة ${o.tableCode}`, `Table ${o.tableCode}`)}</span>` : ''}
             ${o.carModelColor ? `<span style="color:var(--text-muted)">${esc(o.carModelColor)}</span>` : ''}
-            ${o.carLane ? `<span class="badge">${bi(`مسار ${o.carLane}`, `Lane ${o.carLane}`)}</span>` : ''}
             <strong style="margin-inline-start:auto;font-size:0.98rem;color:var(--primary)">${fmt(o.totalAmount)}</strong>
           </div>
+          ${itemsPreview ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:7px;line-height:1.45">${itemsPreview}</div>` : ''}
           <div style="margin-bottom:9px">${statusHtml}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${!isPaid ? `<button type="button" class="btn btn-success btn-sm" data-car-alert-pay="${o.id}" data-car-alert-pm="cash">💵 ${bi('تحصيل نقدي وطباعة', 'Pay Cash & Print')}</button>` : ''}
-            ${!isPaid ? `<button type="button" class="btn btn-accent btn-sm" data-car-alert-pay="${o.id}" data-car-alert-pm="card">💳 ${bi('تحصيل شبكة وطباعة', 'Pay Card & Print')}</button>` : ''}
-            <button type="button" class="btn btn-primary btn-sm" data-car-alert-open="${o.id}">🚗 ${bi('فتح طلبات السيارة', 'Car Orders')}</button>
+            ${isPendingApproval ? `<button type="button" class="btn btn-primary btn-sm" data-car-alert-approve="${o.id}">✅ ${bi('موافقة وإرسال للمطبخ', 'Approve & Send to Kitchen')}</button>` : ''}
+            ${!isPaid ? `<button type="button" class="btn btn-success btn-sm" data-car-alert-pay="${o.id}" data-car-alert-pm="cash">💵 ${isPendingApproval ? bi('موافقة وتحصيل نقدي', 'Approve & Pay Cash') : bi('تحصيل نقدي وطباعة', 'Pay Cash & Print')}</button>` : ''}
+            ${!isPaid ? `<button type="button" class="btn btn-accent btn-sm" data-car-alert-pay="${o.id}" data-car-alert-pm="card">💳 ${isPendingApproval ? bi('موافقة وتحصيل شبكة', 'Approve & Pay Card') : bi('تحصيل شبكة وطباعة', 'Pay Card & Print')}</button>` : ''}
+            ${isPendingApproval ? `<button type="button" class="btn btn-danger btn-sm" data-car-alert-reject="${o.id}">❌ ${bi('رفض', 'Reject')}</button>` : ''}
             <button type="button" class="btn btn-sm" data-car-alert-preview="${o.id}">🧾 ${bi('معاينة', 'Preview')}</button>
           </div>
         </div>`;
@@ -421,17 +454,50 @@
     stack.querySelectorAll('[data-car-alert-close]').forEach(btn => {
       btn.onclick = () => dismissCarNotification(btn.dataset.carAlertClose);
     });
-    stack.querySelectorAll('[data-car-alert-open]').forEach(btn => {
-      btn.onclick = () => {
-        dismissCarNotification(btn.dataset.carAlertOpen);
-        state.view = 'cars';
-        render();
-      };
-    });
     stack.querySelectorAll('[data-car-alert-preview]').forEach(btn => {
       btn.onclick = () => {
         const entry = state.carNotifications.find(x => x.order.id === Number(btn.dataset.carAlertPreview));
         if (entry) showReceiptModal({ order: entry.order, kitchenTickets: entry.kitchenTickets || [], isReprintView: true });
+      };
+    });
+    stack.querySelectorAll('[data-car-alert-approve]').forEach(btn => {
+      btn.onclick = async () => {
+        const orderId = Number(btn.dataset.carAlertApprove);
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/orders/${orderId}/approve`, { method: 'POST', body: {} });
+          state.lastOrderResult = res;
+          dismissCarNotification(orderId);
+          if (res.order.status === 'paid') {
+            autoPrintOrderOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null, res.order.orderType === 'car');
+            state.unpaidCarCount = Math.max(0, (state.unpaidCarCount || 1) - 1);
+            updateSidebarCarBadge();
+          } else {
+            printKitchenOnlyOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null);
+          }
+          toast(bi(`✅ تمت الموافقة على ${res.order.orderNo} وإرساله للمطبخ فوراً!`, `✅ Order ${res.order.orderNo} approved & sent to Kitchen!`), 'success');
+          render();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message, 'error');
+        }
+      };
+    });
+    stack.querySelectorAll('[data-car-alert-reject]').forEach(btn => {
+      btn.onclick = async () => {
+        const orderId = Number(btn.dataset.carAlertReject);
+        btn.disabled = true;
+        try {
+          await api(`/api/orders/${orderId}/reject`, { method: 'POST', body: { reason: 'رفض من الكاشير' } });
+          dismissCarNotification(orderId);
+          state.unpaidCarCount = Math.max(0, (state.unpaidCarCount || 1) - 1);
+          updateSidebarCarBadge();
+          toast(bi('❌ تم رفض وإلغاء الطلب بنجاح', '❌ Pending order rejected'), 'info');
+          render();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message, 'error');
+        }
       };
     });
     stack.querySelectorAll('[data-car-alert-pay]').forEach(btn => {
@@ -451,7 +517,7 @@
           state.unpaidCarCount = Math.max(0, (state.unpaidCarCount || 1) - 1);
           updateSidebarCarBadge();
           autoPrintOrderOnCashierPc(res.order, res.kitchenTickets || [], res.printResult || null, true);
-          toast(bi('✅ تم تحصيل فاتورة السيارة وإرسالها لطابعات الكاشير والمطبخ!', '✅ Car order paid & routed to Cashier + Kitchen printers!'), 'success');
+          toast(bi('✅ تمت الموافقة وتحصيل الفاتورة وإرسالها لطابعات الكاشير والمطبخ!', '✅ Order approved, paid & routed to Cashier + Kitchen printers!'), 'success');
           render();
         } catch (err) {
           btn.disabled = false;
@@ -472,43 +538,53 @@
       try {
         const pending = await api('/api/print-queue/pending');
         if (Array.isArray(pending) && pending.length > 0) {
-          let anyUnpaid = false;
+          let anyAlert = false;
           for (const item of pending) {
             await api(`/api/print-queue/${item.job.id}/ack`, { method: 'POST' });
             const o = item.order;
             const tickets = item.kitchenTickets || [];
-            state.lastOrderResult = { order: o, kitchenTickets: tickets, dualPrint: o.status === 'paid' };
-            if (o.status !== 'paid') anyUnpaid = true;
-            // Deduplicate and prepend to live Cashier notification banner stack
+            const jobType = item.job?.jobType || 'approval_request';
+
+            // Case 1: Staff order submitted from another LAN browser/tablet -> print straight to Kitchen (NO approval!)
+            if (jobType === 'kitchen_direct') {
+              printKitchenOnlyOnCashierPc(o, tickets, null);
+              toast(state.lang === 'en'
+                ? `🔥 Staff order ${o.orderNo} routed straight to Kitchen!`
+                : `🔥 طلب موظف (${o.orderNo}) أُرسل للمطبخ تلقائياً!`, 'success');
+              if (state.view === 'kds' || state.view === 'tables') render();
+              continue;
+            }
+
+            // Case 2: Customer Car Order or Customer QR Menu Order -> Await Cashier Approval (never print before approval!)
+            anyAlert = true;
+            state.lastOrderResult = { order: o, kitchenTickets: tickets, dualPrint: false };
             state.carNotifications = [
               { order: o, kitchenTickets: tickets, receivedAt: Date.now() },
               ...(state.carNotifications || []).filter(n => n.order?.id !== o.id)
             ].slice(0, 6);
-
-            // Auto-print on Cashier PC ONLY if the Car Order is already PAID (never for unpaid!)
-            if (o.status === 'paid') {
-              autoPrintOrderOnCashierPc(o, tickets, null, true);
-            }
           }
-          playCashierChime();
-          if (anyUnpaid) {
+
+          if (anyAlert) {
+            playCashierChime();
             try {
               const carList = await api('/api/car-orders');
-              state.unpaidCarCount = Array.isArray(carList) ? carList.filter(x => x.order?.status === 'open').length : state.unpaidCarCount + 1;
+              state.unpaidCarCount = Array.isArray(carList)
+                ? carList.filter(x => x.order?.approvalStatus === 'pending' || x.order?.status === 'open').length
+                : (state.unpaidCarCount || 0) + 1;
             } catch {
               state.unpaidCarCount = (state.unpaidCarCount || 0) + 1;
             }
             updateSidebarCarBadge();
+            renderCarNotificationBanner();
+            const first = pending.find(x => x.job?.jobType !== 'kitchen_direct')?.order;
+            if (first) {
+              const isQr = first.orderSource === 'qr_table';
+              toast(state.lang === 'en'
+                ? `🔔 ${isQr ? 'QR Menu' : 'Car'} Order ${first.orderNo} awaiting Cashier approval!`
+                : `🔔 وصل ${isQr ? `طلب منيو طاولة ${first.tableCode || ''}` : 'طلب سيارة'} (${first.orderNo}) — بانتظار موافقة الكاشير!`, 'success');
+            }
+            if (state.view === 'cars' || state.view === 'tables') render();
           }
-          renderCarNotificationBanner();
-          const first = pending[0].order;
-          const isPaid = first.status === 'paid';
-          toast(state.lang === 'en'
-            ? (isPaid ? `🚗 Paid Car Order ${first.orderNo} — Sent to Printers!` : `🔔🚗 New Car Order ${first.orderNo} at Cashier (Unpaid)`)
-            : (isPaid
-                ? `🚗 وصل طلب سيارة مدفوع ${first.orderNo} — تم الإرسال التلقائي للطابعات!`
-                : `🔔🚗 وصل طلب سيارة جديد ${first.orderNo}${first.carPlate ? ` (${first.carPlate})` : ''} — بانتظار التحصيل!`), 'success');
-          if (state.view === 'cars' || state.view === 'kds') render();
         }
       } catch { }
       finally { printPollBusy = false; }
@@ -631,7 +707,7 @@
           <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
             <button class="btn btn-sm" id="btn-login-lang">${isEn ? 'عربي' : 'English'}</button>
           </div>
-          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
+          <img src="${state.setupMeta?.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" class="login-logo" alt="msoft" onerror="this.style.display='none'" />
           <div class="brand-title">${esc(pick(state.setupMeta?.businessNameAr, state.setupMeta?.businessNameEn) || 'msoft Restaurants')}</div>
           <div class="brand-sub">msoft Restaurants — ${esc(t('appSubtitle'))}</div>
           ${state.serverUrl ? `<div class="badge badge-accent" style="margin-bottom:8px">${esc(t('clientModeBadge'))}: ${esc(state.serverUrl)}</div>` : ''}
@@ -792,6 +868,7 @@
 
     const canAccess = (viewId) => {
       if (viewId === 'driver') return state.user.department === 'driver';
+      if (viewId === 'promotions' && s.promotionsEnabled === false && s.loyaltyEnabled === false) return false;
       if (state.user.role === 'admin' || state.user.department === 'management') return true;
       const mapped = viewId === 'cars' ? 'car_orders' : (viewId === 'hr' ? 'employees' : viewId);
       return allowedViews.includes(mapped) || allowedViews.includes(viewId);
@@ -859,7 +936,7 @@
       <div class="app-shell">
         <aside class="sidebar">
           <div class="sidebar-header">
-            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
+            <img src="${s.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" class="sidebar-logo" alt="msoft" onerror="this.style.display='none'" />
             <div>
               <div class="sidebar-brand">${esc(pick(s.businessNameAr, s.businessNameEn) || 'msoft Restaurants')}</div>
               <div class="sidebar-ver">msoft Restaurants • ${esc(t('sidebarVer'))}</div>
@@ -988,7 +1065,7 @@
           <div style="min-height:100vh;background:var(--bg);padding-bottom:145px">
             <header class="public-header">
               <div style="display:flex;align-items:center;gap:12px;min-width:0">
-                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
+                <img src="${data.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;padding:3px" onerror="this.style.display='none'" />
                 <div style="min-width:0">
                   <div style="font-weight:900;font-size:1.05rem">${esc(bizName)}</div>
                   <div style="font-size:0.76rem;opacity:0.92;font-weight:700">🍽️ ${bi(`المنيو الإلكتروني — طاولة ${tableCode}`, `Digital Menu — Table ${tableCode}`)} • msoft Restaurants</div>
@@ -1000,8 +1077,8 @@
             <div style="max-width:780px;margin:0 auto;padding:14px">
               ${qrState.lastOrderNo ? `
                 <div class="card" style="margin-bottom:14px;border:2px solid var(--success);background:var(--success-soft)">
-                  <div style="font-weight:900;font-size:1.05rem;color:var(--success)">✅ ${bi(`تم إرسال طلبك للمطبخ بنجاح! (${qrState.lastOrderNo})`, `Order Sent to Kitchen! (${qrState.lastOrderNo})`)}</div>
-                  <div style="font-size:0.86rem;margin-top:4px">${bi('يمكنك إضافة طلبات أخرى في أي وقت على نفس الطاولة.', 'You can add more items to your table anytime.')}</div>
+                  <div style="font-weight:900;font-size:1.05rem;color:var(--success)">⏳ ${bi(`تم إرسال طلبك (${qrState.lastOrderNo}) إلى الكاشير بنجاح!`, `Order (${qrState.lastOrderNo}) Sent to Cashier!`)}</div>
+                  <div style="font-size:0.86rem;margin-top:4px">${bi('طلبك الآن بانتظار موافقة الكاشير — سيبدأ التحضير في المطبخ فور الموافقة.', 'Your order is awaiting Cashier approval — preparation starts immediately upon approval.')}</div>
                 </div>` : ''}
 
               <input id="qr-search-in" class="input" style="margin-bottom:10px" placeholder="${bi('🔍 ابحث في المنيو...', '🔍 Search menu...')}" value="${esc(qrState.search)}" />
@@ -1011,23 +1088,29 @@
               </div>
 
               ${filtered.length === 0 ? `<div class="card" style="text-align:center;padding:28px;color:var(--text-muted)">${bi('لا توجد أصناف مطابقة', 'No matching items')}</div>` : `
-              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px;margin-bottom:18px">
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px;margin-bottom:18px">
                 ${filtered.map(it => {
-                  const inCart = qrState.cart.find(c => c.id === it.id);
+                  const sizes = (it.modifiers || []).filter(m => m.groupType === 'size');
+                  const qtyForItem = qrState.cart.filter(c => c.id === it.id).reduce((a, b) => a + b.qty, 0);
+                  const plainCartIdx = qrState.cart.findIndex(c => c.id === it.id && !c.sizeLabel);
                   return `
-                    <div class="card" style="padding:10px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;border:${inCart ? '2px solid var(--primary)' : '1px solid var(--border)'};background:${inCart ? 'var(--primary-soft)' : 'var(--surface)'}">
+                    <div class="card" style="padding:10px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;border:${qtyForItem > 0 ? '2px solid var(--primary)' : '1px solid var(--border)'};background:${qtyForItem > 0 ? 'var(--primary-soft)' : 'var(--surface)'}">
                       <div>
                         ${it.imageDataUrl ? `<img src="${it.imageDataUrl}" class="menu-card-img" style="height:96px;border-radius:10px" alt="${esc(it.nameAr)}" />` : `<div style="height:56px;border-radius:10px;background:var(--surface-alt);display:grid;place-items:center;font-size:1.5rem;margin-bottom:6px">🍽️</div>`}
-                        <div style="font-weight:800;font-size:0.9rem;line-height:1.3">${esc(pick(it.nameAr, it.nameEn))}</div>
-                        <div style="color:var(--primary);font-weight:900;font-size:0.94rem;margin-top:3px">${fmtQr(it.price)}</div>
+                        <div style="font-weight:800;font-size:0.9rem;line-height:1.3">${esc(pick(it.nameAr, it.nameEn))} ${qtyForItem > 0 ? `<span class="badge badge-primary">×${qtyForItem}</span>` : ''}</div>
+                        ${sizes.length === 0 ? `<div style="color:var(--primary);font-weight:900;font-size:0.94rem;margin-top:3px">${fmtQr(it.price)}</div>` : ''}
                       </div>
-                      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-                        ${inCart
-                          ? `<button type="button" class="qty-btn" data-qr-dec="${it.id}">−</button>
-                             <strong>${inCart.qty}</strong>
-                             <button type="button" class="qty-btn" data-qr-inc="${it.id}" style="background:var(--primary);color:#fff;border-color:var(--primary)">+</button>`
-                          : `<button type="button" class="btn btn-primary btn-sm" style="width:100%" data-qr-add="${it.id}">+ ${bi('إضافة', 'Add')}</button>`}
-                      </div>
+                      ${sizes.length > 0 ? `
+                        <div style="display:flex;flex-wrap:wrap;gap:4px">
+                          ${sizes.map(sz => `<button type="button" class="btn btn-sm btn-primary" style="flex:1 1 auto;font-size:0.74rem;padding:4px 6px" data-qr-add-sz="${it.id}|${sz.id}">${esc(pick(sz.nameAr, sz.nameEn))} (${fmtQr(sz.priceDelta)})</button>`).join('')}
+                        </div>` : `
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                          ${plainCartIdx !== -1
+                            ? `<button type="button" class="qty-btn" data-qr-dec-idx="${plainCartIdx}">−</button>
+                               <strong>${qrState.cart[plainCartIdx].qty}</strong>
+                               <button type="button" class="qty-btn" data-qr-inc-idx="${plainCartIdx}" style="background:var(--primary);color:#fff;border-color:var(--primary)">+</button>`
+                            : `<button type="button" class="btn btn-primary btn-sm" style="width:100%" data-qr-add="${it.id}">+ ${bi('إضافة', 'Add')}</button>`}
+                        </div>`}
                     </div>`;
                 }).join('')}
               </div>`}
@@ -1055,7 +1138,7 @@
                   <span style="font-size:1.2rem;font-weight:900;color:var(--primary)">${fmtQr(total)}</span>
                 </div>
                 <button type="button" class="btn btn-primary btn-lg" style="width:100%" id="btn-qr-send" ${itemCount === 0 || qrState.sending ? 'disabled' : ''}>
-                  🔥 ${bi('إرسال الطلب للمطبخ الآن', 'Send Order to Kitchen Now')}
+                  🍽️ ${bi('إرسال الطلب للكاشير للموافقة', 'Send Order for Cashier Approval')}
                 </button>
               </div>
             </div>
@@ -1077,16 +1160,29 @@
         root.querySelectorAll('[data-qr-add]').forEach(b => {
           b.onclick = () => {
             const it = data.items.find(x => x.id === Number(b.dataset.qrAdd));
-            if (it) { qrState.cart.push({ id: it.id, nameAr: it.nameAr, price: Number(it.price), qty: 1 }); draw(); }
+            if (it) { qrState.cart.push({ id: it.id, nameAr: it.nameAr, price: Number(it.price), overrideUnitPrice: null, sizeLabel: '', qty: 1 }); draw(); }
           };
         });
-        root.querySelectorAll('[data-qr-inc]').forEach(b => {
-          b.onclick = () => { const c = qrState.cart.find(x => x.id === Number(b.dataset.qrInc)); if (c) { c.qty++; draw(); } };
-        });
-        root.querySelectorAll('[data-qr-dec]').forEach(b => {
+        root.querySelectorAll('[data-qr-add-sz]').forEach(b => {
           b.onclick = () => {
-            const idx = qrState.cart.findIndex(x => x.id === Number(b.dataset.qrDec));
-            if (idx !== -1) { qrState.cart[idx].qty--; if (qrState.cart[idx].qty <= 0) qrState.cart.splice(idx, 1); draw(); }
+            const [itemId, szId] = b.dataset.qrAddSz.split('|').map(Number);
+            const it = data.items.find(x => x.id === itemId);
+            const sz = (it?.modifiers || []).find(m => m.id === szId);
+            if (!it || !sz) return;
+            const szName = pick(sz.nameAr, sz.nameEn);
+            const ex = qrState.cart.find(c => c.id === it.id && c.sizeLabel === szName);
+            if (ex) ex.qty++;
+            else qrState.cart.push({ id: it.id, nameAr: it.nameAr, price: Number(sz.priceDelta || 0), overrideUnitPrice: Number(sz.priceDelta || 0), sizeLabel: szName, qty: 1 });
+            draw();
+          };
+        });
+        root.querySelectorAll('[data-qr-inc-idx]').forEach(b => {
+          b.onclick = () => { const c = qrState.cart[Number(b.dataset.qrIncIdx)]; if (c) { c.qty++; draw(); } };
+        });
+        root.querySelectorAll('[data-qr-dec-idx]').forEach(b => {
+          b.onclick = () => {
+            const idx = Number(b.dataset.qrDecIdx);
+            if (qrState.cart[idx]) { qrState.cart[idx].qty--; if (qrState.cart[idx].qty <= 0) qrState.cart.splice(idx, 1); draw(); }
           };
         });
         document.getElementById('btn-qr-send').onclick = async () => {
@@ -1094,10 +1190,21 @@
           qrState.sending = true;
           draw();
           try {
-            const res = await api('/api/public/qr-order', { method: 'POST', body: { tableCode, items: qrState.cart.map(c => ({ menuItemId: c.id, quantity: c.qty })) } });
+            const res = await api('/api/public/qr-order', {
+              method: 'POST',
+              body: {
+                tableCode,
+                items: qrState.cart.map(c => ({
+                  menuItemId: c.id,
+                  quantity: c.qty,
+                  overrideUnitPrice: c.overrideUnitPrice,
+                  modifiersSummary: c.sizeLabel || ''
+                }))
+              }
+            });
             qrState.lastOrderNo = res?.order?.orderNo || tableCode;
             qrState.cart.length = 0;
-            toast(bi('تم إرسال الطلب للمطبخ بنجاح!', 'Order sent to kitchen!'), 'success');
+            toast(bi('⏳ تم إرسال طلبك للكاشير — بانتظار الموافقة!', '⏳ Order sent to Cashier for approval!'), 'success');
           } catch (e) { toast(e.message, 'error'); }
           finally { qrState.sending = false; draw(); }
         };
@@ -1151,7 +1258,7 @@
           <div style="min-height:100vh;background:var(--bg);color:var(--text)">
             <header class="public-header" style="padding:16px 24px">
               <div style="display:flex;align-items:center;gap:14px">
-                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+                <img src="${q.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
                 <div>
                   <div style="font-size:1.55rem;font-weight:900;line-height:1.15">${esc(bizName)}</div>
                   <div style="font-size:0.86rem;opacity:0.92;font-weight:700">📺 ${bi('شاشة أرقام الطلبات والانتظار', 'Live Order Pickup Queue')} • msoft Restaurants</div>
@@ -1389,6 +1496,7 @@
     render,
     printThermalHtml,
     autoPrintOrderOnCashierPc,
+    printKitchenOnlyOnCashierPc,
     dismissCarNotification,
     renderCarNotificationBanner,
     showReceiptModal,

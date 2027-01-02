@@ -128,7 +128,8 @@ public sealed class AppSettings
     // UI Appearance (White Theme + Customizable Accent Color)
     public string ThemeAccent { get; set; } = "emerald"; // emerald | blue | navy | teal | purple | crimson | amber | slate
 
-    // Loyalty Points & Smart Alerts (v2.0.0)
+    // Promotions, Loyalty Points & Smart Alerts (v2.0.0+)
+    public bool PromotionsEnabled { get; set; } = true;
     public bool LoyaltyEnabled { get; set; } = true;
     public decimal LoyaltyPointsPer10 { get; set; } = 1m;     // Earn 1 point per 10 currency units
     public decimal LoyaltyPointValue { get; set; } = 0.50m;   // Each redeemed point = 0.50 currency discount
@@ -361,8 +362,9 @@ public sealed class Order
     public bool ShowTaxBreakdownTable { get; set; } = true;
     public bool SplitGstCgstSgst { get; set; } = false;
 
-    // Car Orders (Drive-Thru Safari LAN) & Simultaneous Dual Print Tracking
+    // Car Orders (Drive-Thru Safari LAN), QR Menu Approval & Simultaneous Dual Print Tracking
     public string OrderSource { get; set; } = "pos"; // pos | car_safari | qr_table
+    public string ApprovalStatus { get; set; } = "approved"; // approved | pending | rejected
     public string CarPlate { get; set; } = "";
     public string CarModelColor { get; set; } = "";
     public string CarLane { get; set; } = "";
@@ -566,11 +568,13 @@ public sealed class PrintJob
     public string OrderNo { get; set; } = "";
     public string OrderType { get; set; } = "car";
     public string OrderSource { get; set; } = "car_safari";
+    public string JobType { get; set; } = "approval_request"; // approval_request | kitchen_direct | car_order
+    public string TableCode { get; set; } = "";
     public string CarPlate { get; set; } = "";
     public string CarModelColor { get; set; } = "";
     public bool PrintCashier { get; set; } = true;
     public bool PrintKitchen { get; set; } = true;
-    public string Status { get; set; } = "pending"; // pending | printed
+    public string Status { get; set; } = "pending"; // pending | printed | cancelled
     public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
     public string? PrintedAt { get; set; }
 }

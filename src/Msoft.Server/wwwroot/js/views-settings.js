@@ -78,6 +78,7 @@
           ${[
             ['countries', `${t('stabCountries')} (${state.countries.length})`],
             ['printers', `${t('stabPrinters')} (${state.printers.length})`],
+            ['promotions', state.lang === 'en' ? '🎟️ Promotions & Loyalty' : '🎟️ العروض والولاء'],
             ['backup', state.lang === 'en' ? '💾 PC Backup & Data' : '💾 البيانات والنسخ الاحتياطي'],
             ['network', t('stabNetwork')],
             ['business', t('stabBusiness')]
@@ -1169,6 +1170,112 @@
           },
           state.lang === 'en' ? 'Yes, Reset All' : 'نعم، مسح وإعادة البدء'
         );
+      };
+    }
+
+    // ==================== TAB: PROMOTIONS & LOYALTY SETTINGS ====================
+    if (settingsTab === 'promotions') {
+      const isEn = state.lang === 'en';
+      const bi = (ar, en) => (isEn ? en : ar);
+      const curr = isEn ? (s.currencySymbolEn || 'SAR') : (s.currencySymbolAr || 'ر.س');
+      const promoOn = s.promotionsEnabled !== false;
+      const loyOn = s.loyaltyEnabled !== false;
+      const per10 = Number(s.loyaltyPointsPer10 ?? 1);
+      const ptVal = Number(s.loyaltyPointValue ?? 0.5);
+      const minPts = Number(s.loyaltyMinRedeemPoints ?? 10);
+
+      body.innerHTML = `
+        <div class="grid-2" style="gap:16px;align-items:start">
+          <div class="card" style="background:var(--surface-alt)">
+            <div style="font-weight:900;font-size:1rem;color:var(--primary);margin-bottom:12px">🎟️ ${bi('تفعيل / إغلاق العروض ونقاط الولاء', 'Enable / Disable Promotions & Loyalty')}</div>
+
+            <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:10px;background:var(--surface);border:1.5px solid ${promoOn ? 'var(--primary)' : 'var(--border)'};margin-bottom:10px;cursor:pointer">
+              <input type="checkbox" id="st-promo-on" ${promoOn ? 'checked' : ''} style="margin-top:3px" />
+              <div>
+                <div style="font-weight:800;font-size:0.92rem">🎟️ ${bi('تفعيل العروض والكوبونات والوجبات المجمّعة (الكومبو)', 'Enable Coupons, Promotions & Combo Meals')}</div>
+                <div style="font-size:0.78rem;color:var(--text-muted)">${bi('عند الإغلاق: تختفي خانة الكوبونات ووجبات الكومبو من شاشة نقطة البيع وشاشة العميل.', 'When OFF: hides coupon codes & combo meals from POS and Customer Display.')}</div>
+              </div>
+            </label>
+
+            <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:10px;background:var(--surface);border:1.5px solid ${loyOn ? 'var(--warning)' : 'var(--border)'};margin-bottom:14px;cursor:pointer">
+              <input type="checkbox" id="st-loy-on" ${loyOn ? 'checked' : ''} style="margin-top:3px" />
+              <div>
+                <div style="font-weight:800;font-size:0.92rem">⭐ ${bi('تفعيل نظام نقاط الولاء للعملاء', 'Enable Customer Loyalty Points')}</div>
+                <div style="font-size:0.78rem;color:var(--text-muted)">${bi('عند التفعيل: يطلب الكاشير رقم جوال العميل وقت الدفع لإضافة أو استبدال نقاطه. عند الإغلاق: يتوقف حساب النقاط تماماً.', 'When ON: prompts for customer phone at checkout to earn/redeem points. When OFF: disables points completely.')}</div>
+              </div>
+            </label>
+
+            <div class="grid-2" style="gap:10px">
+              <div class="field">
+                <label>${bi(`النقاط المكتسبة لكل 10 ${curr}`, `Points Earned per 10 ${curr}`)}</label>
+                <input id="st-loy-per10" class="input" type="number" step="0.5" min="0" value="${per10}" />
+              </div>
+              <div class="field">
+                <label>${bi(`قيمة كل 1 نقطة (${curr})`, `Value of 1 Point (${curr})`)}</label>
+                <input id="st-loy-val" class="input" type="number" step="0.05" min="0.01" value="${ptVal}" />
+              </div>
+            </div>
+            <div class="field">
+              <label>${bi('الحد الأدنى للنقاط قبل السماح بالاستبدال', 'Minimum Points Required to Redeem')}</label>
+              <input id="st-loy-min" class="input" type="number" min="1" value="${minPts}" />
+            </div>
+
+            <button type="button" class="btn btn-success btn-lg" id="btn-st-save-promo-loy" style="width:100%">💾 ${bi('حفظ إعدادات العروض والولاء', 'Save Promotions & Loyalty Settings')}</button>
+          </div>
+
+          <div class="card" style="background:var(--primary-soft);border:1.5px solid var(--primary)">
+            <div style="font-weight:900;font-size:1rem;color:var(--primary);margin-bottom:10px">📊 ${bi('كيف يتم حساب نقاط الولاء؟ (شرح مبسّط)', 'How Loyalty Points Are Calculated')}</div>
+            <div id="st-loy-formula-preview" style="display:grid;gap:10px;font-size:0.86rem;line-height:1.65"></div>
+          </div>
+        </div>`;
+
+      const updateFormulaPreview = () => {
+        const p10 = Math.max(0, Number(document.getElementById('st-loy-per10')?.value || 0));
+        const pv = Math.max(0.01, Number(document.getElementById('st-loy-val')?.value || 0.5));
+        const mn = Math.max(1, Number(document.getElementById('st-loy-min')?.value || 10));
+        const samplePts = Math.floor((100 / 10) * p10);
+        const sampleVal = (samplePts * pv).toFixed(2);
+        const minVal = (mn * pv).toFixed(2);
+        const cashbackPct = ((p10 / 10) * pv * 100).toFixed(1);
+        const box = document.getElementById('st-loy-formula-preview');
+        if (!box) return;
+        box.innerHTML = `
+          <div style="padding:10px;border-radius:10px;background:var(--surface);border:1px solid var(--border)">
+            <b>1️⃣ ${bi('قاعدة كسب النقاط:', 'Earning Formula:')}</b><br/>
+            ${bi(`النقاط المكتسبة = (إجمالي الفاتورة ÷ 10) × <b>${p10}</b>`, `Earned Points = (Invoice Total ÷ 10) × <b>${p10}</b>`)}<br/>
+            <span style="color:var(--success);font-weight:800">💡 ${bi(`مثال: فاتورة بقيمة 100 ${curr} ← يكسب العميل ${samplePts} نقطة`, `Example: 100 ${curr} invoice → earns ${samplePts} points`)}</span>
+          </div>
+          <div style="padding:10px;border-radius:10px;background:var(--surface);border:1px solid var(--border)">
+            <b>2️⃣ ${bi('قاعدة الاستبدال كخصم:', 'Redemption Formula:')}</b><br/>
+            ${bi(`قيمة الخصم = عدد النقاط × <b>${pv.toFixed(2)} ${curr}</b> (بنسبة استرجاع فعلي ~${cashbackPct}%)`, `Discount = Points × <b>${pv.toFixed(2)} ${curr}</b> (~${cashbackPct}% cashback)`)}<br/>
+            <span style="color:var(--primary);font-weight:800">🎁 ${bi(`مثال: ${samplePts} نقطة = خصم ${sampleVal} ${curr} • الحد الأدنى للاستبدال: ${mn} نقطة (${minVal} ${curr})`, `Example: ${samplePts} pts = ${sampleVal} ${curr} off • Min redeem: ${mn} pts (${minVal} ${curr})`)}</span>
+          </div>
+          <div style="padding:10px;border-radius:10px;background:var(--warning-soft);border:1px solid var(--warning)">
+            <b>3️⃣ ${bi('شرط رقم الجوال وقت الدفع:', 'Customer Phone Requirement:')}</b><br/>
+            ${bi('لا تُضاف نقاط الولاء إلا إذا أدخل الكاشير <b>رقم جوال العميل</b> في شاشة الدفع (وإذا كان رقماً جديداً يُسجَّل العميل تلقائياً في النظام وتُضاف له النقاط فوراً).', 'Loyalty points are only awarded when the cashier enters the <b>customer’s phone number</b> at payment (new numbers auto-register instantly).')}
+          </div>`;
+      };
+      updateFormulaPreview();
+      ['st-loy-per10', 'st-loy-val', 'st-loy-min'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', updateFormulaPreview);
+      });
+
+      document.getElementById('btn-st-save-promo-loy').onclick = async () => {
+        try {
+          await api('/api/promotions/loyalty-settings', {
+            method: 'POST',
+            body: {
+              promotionsEnabled: document.getElementById('st-promo-on').checked,
+              loyaltyEnabled: document.getElementById('st-loy-on').checked,
+              loyaltyPointsPer10: Number(document.getElementById('st-loy-per10').value || 1),
+              loyaltyPointValue: Number(document.getElementById('st-loy-val').value || 0.5),
+              loyaltyMinRedeemPoints: Number(document.getElementById('st-loy-min').value || 10)
+            }
+          });
+          await refreshCoreData();
+          toast(bi('✅ تم حفظ إعدادات العروض والولاء بنجاح!', '✅ Promotions & Loyalty settings saved!'), 'success');
+          render();
+        } catch (e) { toast(e.message, 'error'); }
       };
     }
   };

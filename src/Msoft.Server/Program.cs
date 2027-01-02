@@ -273,7 +273,7 @@ app.MapGet("/api/health", () =>
     {
         ok = true,
         app = "msoft Restaurants",
-        version = "2.0.1",
+        version = "2.1.0",
         schemaVersion = store.Read(s => s.SchemaVersion),
         setupCompleted = store.Read(s => s.Settings.SetupCompleted),
         runtime = $".NET {Environment.Version}",
@@ -696,7 +696,7 @@ app.MapGet("/api/employees/drivers", () =>
         .Select(AuthService.ToPublicDto)
         .ToList())));
 
-// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.0.1) ====================
+// ==================== DRIVER ACCOUNT, DELIVERY STATUS & COD CASH HANDOVER (v2.1.0) ====================
 app.MapGet("/api/driver/my-account", (HttpContext ctx, string? from, string? to) =>
 {
     var me = CurrentUser(ctx);
@@ -1446,6 +1446,8 @@ app.MapGet("/api/orders/{id:int}", (HttpContext ctx, int id) =>
 app.MapPost("/api/orders", (HttpContext ctx, CreateOrderRequest req) =>
 {
     var user = CurrentUser(ctx);
+    // Staff orders created via server/LAN URL go straight to Kitchen automatically (no approval gate)
+    req.RequiresCashierApproval = false;
     var res = store.Write(s => OrderService.CreateOrder(s, req, user.Id));
     var settings = store.Read(s => s.Settings);
     var printResult = WindowsPrintService.DispatchOrderPrint(
@@ -1456,21 +1458,43 @@ app.MapPost("/api/orders", (HttpContext ctx, CreateOrderRequest req) =>
         includeKitchen: true,
         forcePrint: false);
 
-    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+    var remoteIp = ctx.Connection.RemoteIpAddress;
+    var isRemoteLanBrowser = remoteIp is not null && !IPAddress.IsLoopback(remoteIp);
+
+    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect || (isRemoteLanBrowser && !printResult.KitchenPrintedDirect && settings.AutoPrintKitchen && res.KitchenTickets.Count > 0))
     {
         store.Write(s =>
         {
             var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
-            if (ord is null) return;
-            if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
-            if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+            if (ord is not null)
+            {
+                if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
+                if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+            }
+            if (isRemoteLanBrowser && !printResult.KitchenPrintedDirect && settings.AutoPrintKitchen && res.KitchenTickets.Count > 0)
+            {
+                s.PrintJobs.Add(new PrintJob
+                {
+                    Id = MsoftStore.NextId(s, "print_job"),
+                    OrderId = res.Order.Id,
+                    OrderNo = res.Order.OrderNo,
+                    OrderType = res.Order.OrderType,
+                    OrderSource = "staff_lan",
+                    JobType = "kitchen_direct",
+                    TableCode = res.Order.TableCode,
+                    PrintCashier = false,
+                    PrintKitchen = true,
+                    Status = "pending",
+                    CreatedAt = DateTime.UtcNow.ToString("O")
+                });
+            }
         }, triggerAutoBackup: false);
     }
 
     return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
 });
 
-app.MapPost("/api/orders/{id:int}/items", (int id, AppendItemsReq req) =>
+app.MapPost("/api/orders/{id:int}/items", (HttpContext ctx, int id, AppendItemsReq req) =>
 {
     var res = store.Write(s => OrderService.AppendItemsToOpenOrder(s, id, req.Items));
     var settings = store.Read(s => s.Settings);
@@ -1482,12 +1506,32 @@ app.MapPost("/api/orders/{id:int}/items", (int id, AppendItemsReq req) =>
         includeKitchen: true,
         forcePrint: false);
 
-    if (printResult.KitchenPrintedDirect)
+    var remoteIp = ctx.Connection.RemoteIpAddress;
+    var isRemoteLanBrowser = remoteIp is not null && !IPAddress.IsLoopback(remoteIp);
+
+    if (printResult.KitchenPrintedDirect || (isRemoteLanBrowser && !printResult.KitchenPrintedDirect && settings.AutoPrintKitchen && res.KitchenTickets.Count > 0))
     {
         store.Write(s =>
         {
             var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
-            if (ord is not null) ord.PrintedKitchen = true;
+            if (ord is not null && printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+            if (isRemoteLanBrowser && !printResult.KitchenPrintedDirect && settings.AutoPrintKitchen && res.KitchenTickets.Count > 0)
+            {
+                s.PrintJobs.Add(new PrintJob
+                {
+                    Id = MsoftStore.NextId(s, "print_job"),
+                    OrderId = res.Order.Id,
+                    OrderNo = res.Order.OrderNo,
+                    OrderType = res.Order.OrderType,
+                    OrderSource = "staff_lan",
+                    JobType = "kitchen_direct",
+                    TableCode = res.Order.TableCode,
+                    PrintCashier = false,
+                    PrintKitchen = true,
+                    Status = "pending",
+                    CreatedAt = DateTime.UtcNow.ToString("O")
+                });
+            }
         }, triggerAutoBackup: false);
     }
 
@@ -1522,6 +1566,62 @@ app.MapPost("/api/orders/{id:int}/pay", (HttpContext ctx, int id, SettleOrderReq
     return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
 });
 
+app.MapGet("/api/orders/pending-approval", () =>
+    Results.Ok(store.Read(s => s.Orders
+        .Where(o => o.ApprovalStatus == "pending" && o.Status != "void" && o.Status != "refunded")
+        .OrderByDescending(o => o.Id)
+        .Select(o => new
+        {
+            order = o,
+            tickets = OrderService.GroupKitchenTickets(o.Items)
+        })
+        .ToList())));
+
+app.MapPost("/api/orders/{id:int}/approve", (HttpContext ctx, int id) =>
+{
+    var user = CurrentUser(ctx);
+    var res = store.Write(s => OrderService.ApprovePendingOrder(s, id, user.Id));
+    var settings = store.Read(s => s.Settings);
+    var includeReceipt = res.Order.Status == "paid";
+    var printResult = WindowsPrintService.DispatchOrderPrint(
+        res.Order,
+        res.KitchenTickets,
+        settings,
+        includeReceipt: includeReceipt,
+        includeKitchen: true,
+        forcePrint: false);
+
+    if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+    {
+        store.Write(s =>
+        {
+            var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
+            if (ord is null) return;
+            if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
+            if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
+        }, triggerAutoBackup: false);
+    }
+
+    return Results.Ok(new { order = res.Order, kitchenTickets = res.KitchenTickets, printResult });
+});
+
+app.MapPost("/api/orders/{id:int}/reject", (HttpContext ctx, int id, RejectOrderReq? req) =>
+{
+    var user = CurrentUser(ctx);
+    var order = store.Write(s => OrderService.RejectPendingOrder(s, id, user.Id, req?.Reason ?? ""));
+    return Results.Ok(new { ok = true, order });
+});
+
+app.MapGet("/api/customers/by-phone", (string? phone) =>
+{
+    var digits = OrderService.NormalizePhoneDigits(phone);
+    if (digits.Length < 4) return Results.Ok(new { found = false });
+    var found = store.Read(s => s.Customers.FirstOrDefault(c => OrderService.NormalizePhoneDigits(c.Phone) == digits));
+    return found is null
+        ? Results.Ok(new { found = false })
+        : Results.Ok(new { found = true, customer = found });
+});
+
 app.MapPost("/api/orders/{id:int}/refund", (HttpContext ctx, int id, RefundReq? req) =>
 {
     var user = CurrentUser(ctx);
@@ -1547,7 +1647,7 @@ app.MapPost("/api/orders/{id:int}/refund", (HttpContext ctx, int id, RefundReq? 
 app.MapGet("/api/kds/orders", () =>
 {
     var list = store.Read(s => s.Orders
-        .Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing" or "ready")
+        .Where(o => o.Status is "open" or "paid" && o.ApprovalStatus != "pending" && o.KitchenStatus is "pending" or "preparing" or "ready")
         .OrderBy(o => o.Id)
         .Select(o => new { order = o, tickets = OrderService.GroupKitchenTickets(o.Items) })
         .ToList());
@@ -1969,7 +2069,7 @@ app.MapGet("/api/accounting/income-statement", () => Results.Ok(store.Read(Accou
 app.MapGet("/api/accounting/balance-sheet", () => Results.Ok(store.Read(AccountingService.GetBalanceSheet)));
 app.MapGet("/api/accounting/vat-report", () => Results.Ok(store.Read(AccountingService.GetVatReport)));
 
-// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.0.1) ====================
+// ==================== LIVE STOCK-MARKET STYLE DASHBOARD ANALYTICS (v2.1.0) ====================
 app.MapGet("/api/dashboard/analytics", () =>
 {
     var data = store.Read(s =>
@@ -2738,7 +2838,7 @@ app.MapPatch("/api/feedback/{id:int}", (int id, ResolveFeedbackReq req) =>
     return Results.Ok(fb);
 });
 
-// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.0.1) ====================
+// ==================== COUPONS, COMBO MEALS, LOYALTY SETTINGS (v2.1.0) ====================
 static List<MenuItemModifier> NormalizeModifiers(List<MenuItemModifier>? list)
 {
     var res = new List<MenuItemModifier>();
@@ -2927,6 +3027,7 @@ app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySetting
 
     var saved = store.Write(s =>
     {
+        if (req.PromotionsEnabled.HasValue) s.Settings.PromotionsEnabled = req.PromotionsEnabled.Value;
         s.Settings.LoyaltyEnabled = req.LoyaltyEnabled;
         s.Settings.LoyaltyPointsPer10 = Math.Clamp(req.LoyaltyPointsPer10, 0m, 100m);
         s.Settings.LoyaltyPointValue = Math.Clamp(req.LoyaltyPointValue, 0.01m, 100m);
@@ -2938,7 +3039,7 @@ app.MapPost("/api/promotions/loyalty-settings", (HttpContext ctx, LoyaltySetting
     return Results.Ok(saved);
 });
 
-// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.0.1) ====================
+// ==================== CUSTOMER-FACING DUAL DISPLAY LIVE SYNC (v2.1.0) ====================
 var customerDisplayLock = new object();
 CustomerDisplaySyncReq latestCustomerDisplay = new();
 DateTime latestCustomerDisplayAt = DateTime.UtcNow;
@@ -2980,7 +3081,7 @@ app.MapGet("/api/public/customer-display", () =>
             .Take(6)
             .Select(m => new { m.Id, m.NameAr, m.NameEn, m.Price, m.ImageDataUrl })
             .ToList(),
-        activeCombos = s.ComboMeals.Where(c => c.IsActive).Take(4).ToList()
+        activeCombos = s.Settings.PromotionsEnabled ? s.ComboMeals.Where(c => c.IsActive).Take(4).ToList() : new List<ComboMeal>()
     });
 
     return Results.Ok(new
@@ -2991,7 +3092,7 @@ app.MapGet("/api/public/customer-display", () =>
     });
 });
 
-// ==================== SMART LIVE ALERTS CENTER (v2.0.1) ====================
+// ==================== SMART LIVE ALERTS CENTER (v2.1.0) ====================
 app.MapGet("/api/alerts", () =>
 {
     var alerts = store.Read(s =>
@@ -3001,8 +3102,26 @@ app.MapGet("/api/alerts", () =>
         var kdsLimitMin = Math.Max(1, s.Settings.KitchenAlertMinutes <= 0 ? 15 : s.Settings.KitchenAlertMinutes);
         var driverLimit = s.Settings.DriverCashAlertLimit <= 0m ? 500m : s.Settings.DriverCashAlertLimit;
 
+        // 0) Customer Car & QR Menu Orders Awaiting Cashier Approval
+        var pendingApproval = s.Orders.Where(o => o.ApprovalStatus == "pending" && o.Status != "void" && o.Status != "refunded").ToList();
+        if (pendingApproval.Count > 0)
+        {
+            list.Add(new
+            {
+                id = "pending-approval",
+                type = "pending_approval",
+                severity = "danger",
+                icon = "🔔",
+                titleAr = $"طلبات سيارة ومنيو بانتظار موافقة الكاشير ({pendingApproval.Count})",
+                titleEn = $"Car & Menu Orders Awaiting Approval ({pendingApproval.Count})",
+                detailAr = string.Join("، ", pendingApproval.Take(3).Select(o => $"{o.OrderNo} ({(o.OrderType == "car" ? (string.IsNullOrWhiteSpace(o.CarPlate) ? "سيارة" : o.CarPlate) : $"طاولة {o.TableCode}")})")),
+                detailEn = string.Join(", ", pendingApproval.Take(3).Select(o => o.OrderNo)),
+                targetView = "cars"
+            });
+        }
+
         // 1) Delayed Kitchen Orders
-        foreach (var ord in s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing"))
+        foreach (var ord in s.Orders.Where(o => o.Status is "open" or "paid" && o.ApprovalStatus != "pending" && o.KitchenStatus is "pending" or "preparing"))
         {
             if (DateTime.TryParse(ord.CreatedAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
             {
@@ -3067,8 +3186,8 @@ app.MapGet("/api/alerts", () =>
             });
         }
 
-        // 3b) Unpaid Car Orders Waiting at Cashier
-        var openCarOrders = s.Orders.Where(o => o.OrderType == "car" && o.Status == "open").ToList();
+        // 3b) Approved Unpaid Car Orders Waiting at Cashier
+        var openCarOrders = s.Orders.Where(o => o.OrderType == "car" && o.Status == "open" && o.ApprovalStatus != "pending").ToList();
         if (openCarOrders.Count > 0)
         {
             list.Add(new
@@ -3147,7 +3266,7 @@ app.MapGet("/api/public/menu", () =>
         tables = s.Tables.Select(t => new { t.Id, t.Code, t.NameAr, t.NameEn }).ToList()
     })));
 
-// ==================== CAR ORDERS (SAFARI MOBILE LAN) & DUAL PRINT QUEUE ====================
+// ==================== CAR ORDERS (SAFARI MOBILE LAN) & QR MENU APPROVAL QUEUE ====================
 app.MapPost("/api/public/car-order", (CarOrderReq req) =>
 {
     var enabled = store.Read(s => s.Settings.CarOrdersEnabled);
@@ -3173,51 +3292,24 @@ app.MapPost("/api/public/car-order", (CarOrderReq req) =>
             PayNow = req.PayNow,
             PaymentMethod = string.IsNullOrWhiteSpace(req.PaymentMethod) ? "cash" : req.PaymentMethod,
             EnqueueDualPrint = true,
+            RequiresCashierApproval = true,
             Items = req.Items
         }, cashierId: adminId, allowWithoutShift: true);
     });
 
-    var settings = store.Read(s => s.Settings);
-    OrderPrintDispatchResult? printResult = null;
-    // Auto-route to Cashier & Kitchen printers ONLY when the Car Order is ALREADY PAID!
-    // Unpaid Car Orders go straight to the Cashier PC with a live notification & print once paid.
-    if (req.PayNow && settings.AutoPrintCarOrders)
-    {
-        printResult = WindowsPrintService.DispatchOrderPrint(
-            res.Order,
-            res.KitchenTickets,
-            settings,
-            includeReceipt: true,
-            includeKitchen: true,
-            forcePrint: false);
-
-        if (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
-        {
-            store.Write(s =>
-            {
-                var ord = s.Orders.FirstOrDefault(o => o.Id == res.Order.Id);
-                if (ord is not null)
-                {
-                    if (printResult.ReceiptPrintedDirect) ord.PrintedCashier = true;
-                    if (printResult.KitchenPrintedDirect) ord.PrintedKitchen = true;
-                }
-            }, triggerAutoBackup: false);
-        }
-    }
-
-    // Do NOT return print payloads or trigger printing on the customer mobile page;
-    // the Cashier PC receives the pending PrintJob notification automatically.
+    // Customer Car Orders ALWAYS await Cashier approval first — never print on customer device or before approval!
     return Results.Ok(new
     {
         order = res.Order,
         sentToCashier = true,
-        autoPrinted = req.PayNow && printResult is not null && (printResult.ReceiptPrintedDirect || printResult.KitchenPrintedDirect)
+        requiresApproval = true,
+        autoPrinted = false
     });
 });
 
 app.MapGet("/api/car-orders", () =>
     Results.Ok(store.Read(s => s.Orders
-        .Where(o => o.OrderType == "car")
+        .Where(o => o.OrderType == "car" || (o.OrderSource == "qr_table" && o.ApprovalStatus == "pending"))
         .OrderByDescending(o => o.Id)
         .Take(80)
         .Select(o => new
@@ -3253,10 +3345,17 @@ app.MapPost("/api/print-queue/{id:int}/ack", (int id) =>
         pj.Status = "printed";
         pj.PrintedAt = DateTime.UtcNow.ToString("O");
         var ord = s.Orders.FirstOrDefault(o => o.Id == pj.OrderId);
-        if (ord is not null && ord.Status == "paid")
+        if (ord is not null && ord.ApprovalStatus != "pending")
         {
-            if (pj.PrintCashier) ord.PrintedCashier = true;
-            if (pj.PrintKitchen) ord.PrintedKitchen = true;
+            if (pj.JobType == "kitchen_direct")
+            {
+                ord.PrintedKitchen = true;
+            }
+            else if (ord.Status == "paid")
+            {
+                if (pj.PrintCashier) ord.PrintedCashier = true;
+                if (pj.PrintKitchen) ord.PrintedKitchen = true;
+            }
         }
         return true;
     });
@@ -3271,35 +3370,43 @@ app.MapGet("/api/public/queue", () =>
         businessNameEn = s.Settings.BusinessNameEn,
         businessLogoDataUrl = s.Settings.BusinessLogoDataUrl,
         themeAccent = s.Settings.ThemeAccent,
-        preparing = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus is "pending" or "preparing")
+        preparing = s.Orders.Where(o => o.Status is "open" or "paid" && o.ApprovalStatus != "pending" && o.KitchenStatus is "pending" or "preparing")
             .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.CarPlate, o.OrderType }).ToList(),
-        ready = s.Orders.Where(o => o.Status is "open" or "paid" && o.KitchenStatus == "ready")
+        ready = s.Orders.Where(o => o.Status is "open" or "paid" && o.ApprovalStatus != "pending" && o.KitchenStatus == "ready")
             .OrderByDescending(o => o.Id).Take(16).Select(o => new { o.OrderNo, o.TableCode, o.CarPlate, o.OrderType }).ToList()
     })));
 
 app.MapPost("/api/public/qr-order", (QrOrderReq req) =>
 {
+    if (req.Items is null || req.Items.Count == 0)
+        return Results.BadRequest(new { error = "اختر صنفاً واحداً على الأقل / Select at least one item" });
+
     var res = store.Write(s =>
     {
         var table = s.Tables.FirstOrDefault(t => t.Code.Equals(req.TableCode, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("الطاولة غير موجودة");
 
-        if (table.ActiveOrderId.HasValue)
-        {
-            return OrderService.AppendItemsToOpenOrder(s, table.ActiveOrderId.Value, req.Items);
-        }
-
+        var adminId = s.Users.FirstOrDefault(u => u.IsActive)?.Id ?? 1;
+        // Customer QR self-orders ALWAYS require Cashier approval before reaching Kitchen
         return OrderService.CreateOrder(s, new CreateOrderRequest
         {
             OrderType = "dine_in",
+            OrderSource = "qr_table",
             TableId = table.Id,
             CustomerName = req.CustomerName ?? $"ضيف {table.NameAr}",
             Notes = req.Notes ?? "طلب ذاتي عبر QR",
             PayNow = false,
+            EnqueueDualPrint = true,
+            RequiresCashierApproval = true,
             Items = req.Items
-        }, cashierId: 1, allowWithoutShift: true);
+        }, cashierId: adminId, allowWithoutShift: true);
     });
-    return Results.Ok(res);
+    return Results.Ok(new
+    {
+        order = res.Order,
+        sentToCashier = true,
+        requiresApproval = true
+    });
 });
 
 app.MapPost("/api/public/feedback", (CustomerFeedback req) =>
@@ -3481,7 +3588,7 @@ try
     var logPath = Path.Combine(dataDir, "msoft-server.log");
     if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
         File.WriteAllText(logPath, "");
-    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.0.1 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
+    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] msoft v2.1.0 listening on http://0.0.0.0:{port} (DB: {store.ActiveProvider}){Environment.NewLine}");
 }
 catch { }
 
@@ -3513,9 +3620,10 @@ sealed record DeliveryStatusReq(string? Status);
 sealed record DriverHandoverReq(List<int>? OrderIds);
 sealed record AssignDriverReq(int DriverId);
 sealed record RefundReq(string? Reason, string? Pin);
+sealed record RejectOrderReq(string? Reason);
 sealed record ThemeAccentReq(string? ThemeAccent);
 sealed record ValidateCouponReq(string? Code, decimal OrderGross);
-sealed record LoyaltySettingsReq(bool LoyaltyEnabled, decimal LoyaltyPointsPer10, decimal LoyaltyPointValue, int LoyaltyMinRedeemPoints, int? KitchenAlertMinutes, decimal? DriverCashAlertLimit);
+sealed record LoyaltySettingsReq(bool LoyaltyEnabled, decimal LoyaltyPointsPer10, decimal LoyaltyPointValue, int LoyaltyMinRedeemPoints, int? KitchenAlertMinutes, decimal? DriverCashAlertLimit, bool? PromotionsEnabled = null);
 sealed record CustomerDisplayItemDto(string? NameAr, string? NameEn, int Quantity, decimal UnitPrice, decimal LineTotal, string? ModifiersSummary, string? Notes);
 sealed record CustomerDisplayPaidDto(string? OrderNo, decimal TotalAmount, decimal PaidAmount, decimal ChangeGiven, int LoyaltyPointsEarned);
 sealed class CustomerDisplaySyncReq

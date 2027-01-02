@@ -7,6 +7,7 @@ public sealed class OrderItemRequest
 {
     public int MenuItemId { get; set; }
     public int Quantity { get; set; } = 1;
+    public decimal? OverrideUnitPrice { get; set; }
     public decimal ExtraPrice { get; set; }
     public string ModifiersSummary { get; set; } = "";
     public string Notes { get; set; } = "";
@@ -44,6 +45,7 @@ public sealed class CreateOrderRequest
     public string CarModelColor { get; set; } = "";
     public string CarLane { get; set; } = "";
     public bool EnqueueDualPrint { get; set; } = false;
+    public bool RequiresCashierApproval { get; set; } = false;
     public List<OrderItemRequest> Items { get; set; } = new();
 }
 
@@ -54,6 +56,9 @@ public sealed class SettleOrderRequest
     public decimal CardPaid { get; set; }
     public decimal? DiscountAmount { get; set; }
     public int? CustomerId { get; set; }
+    public string CustomerPhone { get; set; } = "";
+    public string CustomerName { get; set; } = "";
+    public int RedeemLoyaltyPoints { get; set; }
     public bool IsB2bInvoice { get; set; }
     public string BuyerCompanyName { get; set; } = "";
     public string BuyerVatNumber { get; set; } = "";
@@ -77,6 +82,38 @@ public static class OrderService
 {
     public static Shift? GetOpenShift(DataSnapshot s) =>
         s.Shifts.LastOrDefault(sh => sh.Status == "open");
+
+    public static string NormalizePhoneDigits(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone)) return "";
+        var chars = phone.Where(char.IsDigit).ToArray();
+        return new string(chars);
+    }
+
+    public static Customer? ResolveOrCreateCustomerByPhone(DataSnapshot s, int? customerId, string? customerPhone, string? customerName = null)
+    {
+        if (customerId.HasValue)
+        {
+            var byId = s.Customers.FirstOrDefault(c => c.Id == customerId.Value);
+            if (byId is not null) return byId;
+        }
+        var rawPhone = (customerPhone ?? "").Trim();
+        var digits = NormalizePhoneDigits(rawPhone);
+        if (digits.Length < 5) return null;
+
+        var existing = s.Customers.FirstOrDefault(c => NormalizePhoneDigits(c.Phone) == digits);
+        if (existing is not null) return existing;
+
+        var created = new Customer
+        {
+            Id = MsoftStore.NextId(s, "customer"),
+            CustomerType = "individual",
+            Name = !string.IsNullOrWhiteSpace(customerName) ? customerName.Trim() : $"عميل {rawPhone}",
+            Phone = rawPhone
+        };
+        s.Customers.Add(created);
+        return created;
+    }
 
     public static OrderActionResult CreateOrder(DataSnapshot s, CreateOrderRequest req, int cashierId, bool allowWithoutShift = false)
     {
@@ -106,9 +143,9 @@ public static class OrderService
         var taxInclusive = req.OverrideTaxInclusive ?? s.Settings.TaxInclusive;
         var taxRate = req.OverrideTaxRate ?? s.Settings.TaxRate;
 
-        var selectedCustomer = req.CustomerId.HasValue
-            ? s.Customers.FirstOrDefault(c => c.Id == req.CustomerId.Value)
-            : null;
+        var selectedCustomer = ResolveOrCreateCustomerByPhone(s, req.CustomerId, req.CustomerPhone, req.CustomerName);
+        if (selectedCustomer is not null)
+            req.CustomerId = selectedCustomer.Id;
         var selectedDriver = req.DriverId.HasValue
             ? s.Users.FirstOrDefault(u => u.Id == req.DriverId.Value && u.IsActive)
             : null;
@@ -137,6 +174,8 @@ public static class OrderService
         Coupon? usedCoupon = null;
         if (!string.IsNullOrWhiteSpace(req.CouponCode))
         {
+            if (!s.Settings.PromotionsEnabled)
+                throw new InvalidOperationException("نظام العروض والكوبونات معطّل حالياً من الإعدادات / Promotions are currently disabled in Settings");
             var eval = EvaluateCoupon(s, req.CouponCode, rawItemsGross);
             if (!eval.IsValid)
                 throw new InvalidOperationException(eval.Error);
@@ -187,7 +226,8 @@ public static class OrderService
             DriverPhone = selectedDriver?.Phone ?? "",
             DeliveryStatus = orderType == "delivery" && selectedDriver is not null ? "assigned" : "",
             Status = req.PayNow ? "paid" : "open",
-            KitchenStatus = "pending",
+            ApprovalStatus = req.RequiresCashierApproval ? "pending" : "approved",
+            KitchenStatus = req.RequiresCashierApproval ? "awaiting_approval" : "pending",
             DiscountAmount = totalCombinedDiscount,
             CouponCode = appliedCouponCode,
             CouponDiscount = couponDiscount,
@@ -230,14 +270,14 @@ public static class OrderService
 
         RecalculateOrderFinancials(order);
 
-        // Deduct recipe inventory & compute COGS immediately when order is sent to kitchen
+        // Deduct recipe inventory & compute COGS immediately when order is created
         order.CogsAmount = DeductInventoryForItems(s, order.Items);
 
         if (req.PayNow)
         {
             ApplyPaymentAndPostAccounting(s, order, req.PaymentMethod, req.CashPaid, req.CardPaid, cashierId);
         }
-        else if (table is not null)
+        else if (table is not null && !req.RequiresCashierApproval)
         {
             table.Status = "occupied";
             table.ActiveOrderId = order.Id;
@@ -264,7 +304,7 @@ public static class OrderService
 
         s.Orders.Add(order);
 
-        if (req.EnqueueDualPrint)
+        if (req.EnqueueDualPrint || req.RequiresCashierApproval)
         {
             s.PrintJobs.Add(new PrintJob
             {
@@ -273,6 +313,8 @@ public static class OrderService
                 OrderNo = order.OrderNo,
                 OrderType = order.OrderType,
                 OrderSource = order.OrderSource,
+                JobType = req.RequiresCashierApproval ? "approval_request" : "car_order",
+                TableCode = order.TableCode,
                 CarPlate = order.CarPlate,
                 CarModelColor = order.CarModelColor,
                 PrintCashier = true,
@@ -286,6 +328,80 @@ public static class OrderService
             RecalculateShift(s, openShift);
 
         return new OrderActionResult(order, GroupKitchenTickets(order.Items));
+    }
+
+    public static OrderActionResult ApprovePendingOrder(DataSnapshot s, int orderId, int cashierId)
+    {
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الطلب غير موجود / Order not found");
+
+        if (order.Status is "void" or "refunded")
+            throw new InvalidOperationException("لا يمكن الموافقة على طلب ملغى / Cannot approve a void or refunded order");
+
+        order.ApprovalStatus = "approved";
+        if (order.KitchenStatus == "awaiting_approval" || string.IsNullOrWhiteSpace(order.KitchenStatus))
+            order.KitchenStatus = "pending";
+        order.CashierId = cashierId;
+
+        if (order.TableId.HasValue)
+        {
+            var table = s.Tables.FirstOrDefault(t => t.Id == order.TableId.Value);
+            if (table is not null)
+            {
+                table.Status = "occupied";
+                table.ActiveOrderId ??= order.Id;
+            }
+        }
+
+        var nowIso = DateTime.UtcNow.ToString("O");
+        foreach (var pj in s.PrintJobs.Where(p => p.OrderId == order.Id && p.Status == "pending"))
+        {
+            pj.Status = "printed";
+            pj.PrintedAt = nowIso;
+        }
+
+        return new OrderActionResult(order, GroupKitchenTickets(order.Items));
+    }
+
+    public static Order RejectPendingOrder(DataSnapshot s, int orderId, int cashierId, string reason = "")
+    {
+        var order = s.Orders.FirstOrDefault(o => o.Id == orderId)
+            ?? throw new InvalidOperationException("الطلب غير موجود / Order not found");
+
+        if (order.Status == "paid")
+        {
+            var refunded = RefundOrder(s, orderId, cashierId, string.IsNullOrWhiteSpace(reason) ? "رفض طلب من الكاشير" : reason);
+            refunded.ApprovalStatus = "rejected";
+            return refunded;
+        }
+
+        if (order.Status == "open")
+            RestoreInventoryForItems(s, order.Items);
+
+        order.ApprovalStatus = "rejected";
+        order.Status = "void";
+        order.KitchenStatus = "served";
+        if (!string.IsNullOrWhiteSpace(reason))
+            order.Notes = string.IsNullOrWhiteSpace(order.Notes) ? $"مرفوض: {reason}" : $"{order.Notes} | مرفوض: {reason}";
+
+        var nowIso = DateTime.UtcNow.ToString("O");
+        foreach (var pj in s.PrintJobs.Where(p => p.OrderId == order.Id && p.Status == "pending"))
+        {
+            pj.Status = "cancelled";
+            pj.PrintedAt = nowIso;
+        }
+
+        if (order.TableId.HasValue)
+        {
+            var table = s.Tables.FirstOrDefault(t => t.Id == order.TableId.Value);
+            if (table is not null && table.ActiveOrderId == order.Id)
+            {
+                table.Status = "available";
+                table.ActiveOrderId = null;
+            }
+        }
+
+        return order;
     }
 
     public static OrderActionResult AppendItemsToOpenOrder(DataSnapshot s, int orderId, List<OrderItemRequest> newItems)
@@ -323,19 +439,50 @@ public static class OrderService
         if (order.Status != "open")
             throw new InvalidOperationException("هذه الفاتورة مسددة أو ملغاة بالفعل / Order is not open");
 
+        var wasPendingApproval = order.ApprovalStatus == "pending" || order.KitchenStatus == "awaiting_approval";
+        if (wasPendingApproval)
+        {
+            order.ApprovalStatus = "approved";
+            order.KitchenStatus = "pending";
+            var nowIso = DateTime.UtcNow.ToString("O");
+            foreach (var pj in s.PrintJobs.Where(p => p.OrderId == order.Id && p.Status == "pending"))
+            {
+                pj.Status = "printed";
+                pj.PrintedAt = nowIso;
+            }
+        }
+
         if (req.DiscountAmount.HasValue)
             order.DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount.Value));
 
-        if (req.CustomerId.HasValue)
+        var resolvedCust = ResolveOrCreateCustomerByPhone(s, req.CustomerId ?? order.CustomerId, req.CustomerPhone, req.CustomerName);
+        if (resolvedCust is not null)
         {
-            order.CustomerId = req.CustomerId.Value;
-            var cust = s.Customers.FirstOrDefault(c => c.Id == req.CustomerId.Value);
-            if (cust is not null)
-            {
-                if (string.IsNullOrWhiteSpace(order.CustomerName)) order.CustomerName = cust.Name;
-                if (string.IsNullOrWhiteSpace(order.CustomerPhone)) order.CustomerPhone = cust.Phone;
-                if (string.IsNullOrWhiteSpace(order.CustomerAddress)) order.CustomerAddress = cust.Address;
-            }
+            order.CustomerId = resolvedCust.Id;
+            if (string.IsNullOrWhiteSpace(order.CustomerName)) order.CustomerName = resolvedCust.Name;
+            if (string.IsNullOrWhiteSpace(order.CustomerPhone)) order.CustomerPhone = resolvedCust.Phone;
+            if (string.IsNullOrWhiteSpace(order.CustomerAddress)) order.CustomerAddress = resolvedCust.Address;
+        }
+
+        if (req.RedeemLoyaltyPoints > 0 && s.Settings.LoyaltyEnabled)
+        {
+            if (resolvedCust is null)
+                throw new InvalidOperationException("أدخل رقم جوال العميل أو اختر عميلاً لاستبدال نقاط الولاء / Provide customer phone to redeem loyalty points");
+            var minPts = Math.Max(1, s.Settings.LoyaltyMinRedeemPoints);
+            if (req.RedeemLoyaltyPoints < minPts)
+                throw new InvalidOperationException($"الحد الأدنى للاستبدال هو {minPts} نقطة / Minimum redemption is {minPts} points");
+            if (resolvedCust.LoyaltyPoints < req.RedeemLoyaltyPoints)
+                throw new InvalidOperationException($"رصيد نقاط العميل ({resolvedCust.LoyaltyPoints}) غير كافٍ / Insufficient loyalty points");
+
+            var rawGross = AccountingService.Round2(order.Items.Sum(i => i.LineTotal));
+            var maxAllowed = Math.Max(0m, rawGross - order.DiscountAmount);
+            var rawVal = AccountingService.Round2(req.RedeemLoyaltyPoints * Math.Max(0.01m, s.Settings.LoyaltyPointValue));
+            var loyaltyDisc = Math.Min(maxAllowed, rawVal);
+            order.LoyaltyPointsRedeemed += req.RedeemLoyaltyPoints;
+            order.LoyaltyDiscount = AccountingService.Round2(order.LoyaltyDiscount + loyaltyDisc);
+            order.DiscountAmount = AccountingService.Round2(order.DiscountAmount + loyaltyDisc);
+            resolvedCust.LoyaltyPoints = Math.Max(0, resolvedCust.LoyaltyPoints - req.RedeemLoyaltyPoints);
+            resolvedCust.TotalPointsRedeemed += req.RedeemLoyaltyPoints;
         }
 
         if (req.IsB2bInvoice)
@@ -365,8 +512,8 @@ public static class OrderService
         }
 
         RecalculateShift(s, openShift);
-        // Car orders (and any open non-dine-in orders not yet sent to kitchen printers) emit kitchen tickets upon settlement
-        var kitchenTickets = !order.PrintedKitchen && order.OrderType != "dine_in"
+        // Unprinted car orders or newly approved pending orders emit kitchen tickets upon settlement
+        var kitchenTickets = (!order.PrintedKitchen && (wasPendingApproval || order.OrderType != "dine_in"))
             ? GroupKitchenTickets(order.Items)
             : new List<KitchenTicketGroup>();
         return new OrderActionResult(order, kitchenTickets);
@@ -616,8 +763,11 @@ public static class OrderService
             }
 
             var unitCost = CalculateItemRecipeCost(s, menuItem.Id);
+            var baseUnitPrice = reqItem.OverrideUnitPrice.HasValue && reqItem.OverrideUnitPrice.Value >= 0m
+                ? AccountingService.Round2(reqItem.OverrideUnitPrice.Value)
+                : menuItem.Price;
             var extraPrice = AccountingService.Round2(Math.Max(0m, reqItem.ExtraPrice));
-            var effectiveUnitPrice = AccountingService.Round2(menuItem.Price + extraPrice);
+            var effectiveUnitPrice = AccountingService.Round2(baseUnitPrice + extraPrice);
             var lineTotal = AccountingService.Round2(effectiveUnitPrice * reqItem.Quantity);
 
             result.Add(new OrderItem

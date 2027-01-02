@@ -135,11 +135,20 @@
 
     document.getElementById('btn-open-shift')?.addEventListener('click', () => {
       openModal(t('openShiftBtn'), `
-        <div class="field"><label>${bi('العهدة الافتتاحية بالصندوق', 'Opening Cash')}</label><input id="sh-open-cash" class="input" type="number" step="0.01" value="500" /></div>
+        <div class="field">
+          <label>${bi('الرصيد النقدي الافتتاحي بالصندوق (افتراضي 0 — أضف رصيداً إذا وُجد)', 'Opening Cash Float (Default 0 — Enter if any)')}</label>
+          <input id="sh-open-cash" class="input" type="number" step="0.01" min="0" value="0" />
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+          ${[0, 100, 200, 500].map(v => `<button type="button" class="btn btn-sm" data-sh-float="${v}">${v === 0 ? bi('0 (بدون رصيد)', '0 (Zero)') : v}</button>`).join('')}
+        </div>
         <button class="btn btn-success" id="sh-open-go" style="width:100%">${esc(t('openShiftBtn'))}</button>`);
+      document.querySelectorAll('[data-sh-float]').forEach(b => {
+        b.onclick = () => { const inp = document.getElementById('sh-open-cash'); if (inp) inp.value = b.dataset.shFloat; };
+      });
       document.getElementById('sh-open-go').onclick = async () => {
         try {
-          await api('/api/shifts/open', { method: 'POST', body: { openingCash: Number(document.getElementById('sh-open-cash').value || 0) } });
+          await api('/api/shifts/open', { method: 'POST', body: { openingCash: Math.max(0, Number(document.getElementById('sh-open-cash').value || 0)) } });
           await refreshCoreData(); closeModal(); toast('✓', 'success'); render();
         } catch (e) { toast(e.message, 'error'); }
       };
@@ -549,33 +558,61 @@
                 ${draft.imageDataUrl ? `<button type="button" class="btn btn-sm btn-danger" id="it-img-clear" style="margin-top:4px">${bi('إزالة الصورة', 'Remove')}</button>` : ''}
               </div>
             </div>
-            <!-- Item Modifiers / Sizes / Add-ons / Quick Notes (v2.0.0) -->
+            <!-- Dedicated Sizes Section (Exact Final Price per Size — Unlimited Sizes!) -->
+            <div style="padding:10px;border:1.5px solid var(--primary);border-radius:10px;background:var(--primary-soft);margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+                <strong style="font-size:0.86rem;color:var(--primary)">📏 ${bi('المقاسات (سعر المقاس يُحسب مباشرة بدون إضافة فوق السعر الأساسي)', 'Sizes (Direct Price per Size — Replaces Base Price)')} (${draft.modifiers.filter(m => m.groupType === 'size').length})</strong>
+                <button type="button" class="btn btn-sm" id="mod-pre-sizes" style="font-size:0.74rem">+ ${bi('صغير / وسط / كبير / جامبو', 'S / M / L / Jumbo')}</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1.5fr 0.9fr auto;gap:6px;margin-bottom:8px">
+                <input id="size-new-ar" class="input" style="padding:6px 8px;font-size:0.84rem;background:var(--surface)" placeholder="${bi('اسم المقاس (صغير / وسط / كبير / جامبو...)', 'Size name (Small / Medium / Large / Jumbo...)')}" />
+                <input id="size-new-price" class="input" type="number" step="0.01" min="0" style="padding:6px 8px;font-size:0.84rem;background:var(--surface)" placeholder="${bi('السعر النهائي', 'Final Price')}" />
+                <button type="button" class="btn btn-primary btn-sm" id="size-add-btn">+ ${bi('إضافة مقاس', 'Add Size')}</button>
+              </div>
+              ${(() => {
+                const sizeEntries = draft.modifiers.map((m, idx) => ({ m, idx })).filter(x => x.m.groupType === 'size');
+                if (!sizeEntries.length) return `<div style="font-size:0.76rem;color:var(--text-muted)">${bi('اختياري — مثال: بيتزا صغير (2) • وسط (5) • كبير (10) • جامبو (15). عند اختيار المقاس يُحسب سعره فقط.', 'Optional — e.g. Small (2), Medium (5), Large (10), Jumbo (15). Choosing a size charges only that size price.')}</div>`;
+                return `<div style="display:grid;gap:5px">
+                  ${sizeEntries.map(({ m, idx }) => `
+                    <div style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--border)">
+                      <span style="font-weight:800;font-size:0.84rem;flex:1">📏 ${esc(m.nameAr)}</span>
+                      <span style="font-size:0.76rem;color:var(--text-muted)">${bi('السعر:', 'Price:')}</span>
+                      <input type="number" step="0.01" min="0" class="input" data-mod-edit-price="${idx}" value="${Number(m.priceDelta || 0)}" style="width:88px;padding:3px 6px;font-size:0.82rem;text-align:center;font-weight:800" />
+                      <button type="button" class="btn btn-danger btn-sm" data-mod-rm="${idx}" style="padding:2px 8px">✕</button>
+                    </div>`).join('')}
+                </div>`;
+              })()}
+            </div>
+
+            <!-- Add-ons & Quick Kitchen Notes Section (Added on Top of Item/Size Price) -->
             <div style="padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);margin-bottom:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px">
-                <strong style="font-size:0.84rem">🍔 ${bi('المقاسات والإضافات والملاحظات السريعة', 'Sizes, Add-ons & Quick Notes')} (${draft.modifiers.length})</strong>
+                <strong style="font-size:0.84rem">🧀 ${bi('الإضافات الاختيارية والملاحظات السريعة (تُضاف فوق السعر)', 'Optional Add-ons & Quick Notes (+ Extra)')} (${draft.modifiers.filter(m => m.groupType !== 'size').length})</strong>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
-                  <button type="button" class="btn btn-sm" id="mod-pre-sizes" style="font-size:0.74rem">+ ${bi('مقاسات S/M/L', 'Sizes')}</button>
                   <button type="button" class="btn btn-sm" id="mod-pre-rest" style="font-size:0.74rem">+ ${bi('إضافات مطعم', 'Food')}</button>
                   <button type="button" class="btn btn-sm" id="mod-pre-cafe" style="font-size:0.74rem">+ ${bi('خيارات كافيه', 'Cafe')}</button>
                 </div>
               </div>
-              <div style="display:grid;grid-template-columns:1.2fr 0.85fr 0.65fr auto;gap:5px;margin-bottom:8px">
-                <input id="mod-new-ar" class="input" style="padding:6px 8px;font-size:0.82rem" placeholder="${bi('مثال: كبير / زيادة جبن / بدون بصل', 'e.g. Large / Extra Cheese')}" />
+              <div style="display:grid;grid-template-columns:1.3fr 0.85fr 0.75fr auto;gap:5px;margin-bottom:8px">
+                <input id="mod-new-ar" class="input" style="padding:6px 8px;font-size:0.82rem" placeholder="${bi('مثال: زيادة جبن / صوص حار / بدون بصل', 'e.g. Extra Cheese / No Onions')}" />
                 <select id="mod-new-type" class="select" style="padding:6px 6px;font-size:0.8rem">
-                  <option value="size">${bi('مقاس', 'Size')}</option>
-                  <option value="addon" selected>${bi('إضافة', 'Add-on')}</option>
-                  <option value="note">${bi('ملاحظة', 'Note')}</option>
+                  <option value="addon" ${draft._lastModType !== 'note' ? 'selected' : ''}>${bi('إضافة (+سعر)', 'Add-on (+)')}</option>
+                  <option value="note" ${draft._lastModType === 'note' ? 'selected' : ''}>${bi('ملاحظة مجانية', 'Free Note')}</option>
                 </select>
-                <input id="mod-new-price" class="input" type="number" step="0.5" min="0" value="0" style="padding:6px 6px;font-size:0.82rem" placeholder="+سعر" />
+                <input id="mod-new-price" class="input" type="number" step="0.01" min="0" value="0" style="padding:6px 6px;font-size:0.82rem" placeholder="+سعر" />
                 <button type="button" class="btn btn-primary btn-sm" id="mod-add-btn">+</button>
               </div>
-              ${draft.modifiers.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px">
-                ${draft.modifiers.map((m, i) => `
-                  <span class="badge ${m.groupType === 'size' ? 'badge-primary' : m.groupType === 'addon' ? 'badge-success' : 'badge-accent'}" style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px">
-                    ${esc(m.nameAr)}${Number(m.priceDelta || 0) > 0 ? ` (+${Number(m.priceDelta).toFixed(2)})` : ''}
-                    <button type="button" data-mod-rm="${i}" style="border:none;background:transparent;cursor:pointer;color:inherit;font-weight:900">✕</button>
-                  </span>`).join('')}
-              </div>` : `<div style="font-size:0.76rem;color:var(--text-muted)">${bi('اختياري — أضف مقاسات أو إضافات لتظهر تلقائياً للكاشير عند اختيار الصنف', 'Optional — add sizes or add-ons to prompt the cashier on selection')}</div>`}
+              ${(() => {
+                const otherEntries = draft.modifiers.map((m, idx) => ({ m, idx })).filter(x => x.m.groupType !== 'size');
+                if (!otherEntries.length) return `<div style="font-size:0.76rem;color:var(--text-muted)">${bi('اختياري — أضف إضافات مدفوعة أو ملاحظات جاهزة للمطبخ', 'Optional — add paid add-ons or free kitchen notes')}</div>`;
+                return `<div style="display:flex;flex-wrap:wrap;gap:6px">
+                  ${otherEntries.map(({ m, idx }) => `
+                    <span class="badge ${m.groupType === 'addon' ? 'badge-success' : 'badge-accent'}" style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px">
+                      ${esc(m.nameAr)}${Number(m.priceDelta || 0) > 0 ? ` (+${Number(m.priceDelta).toFixed(2)})` : ''}
+                      <button type="button" data-mod-rm="${idx}" style="border:none;background:transparent;cursor:pointer;color:inherit;font-weight:900">✕</button>
+                    </span>`).join('')}
+                </div>`;
+              })()}
             </div>
 
             <div style="display:flex;gap:8px">
@@ -583,45 +620,102 @@
               ${!draft.id ? `<button type="button" class="btn btn-success" id="it-save-more" style="flex:1">➕ ${bi('حفظ وإضافة آخر', 'Save & Add Next')}</button>` : ''}
             </div>`);
 
-          const arInput = document.getElementById('it-ar');
-          if (arInput) arInput.focus();
+          const focusTarget = draft._focusId ? document.getElementById(draft._focusId) : document.getElementById('it-ar');
+          draft._focusId = null;
+          if (focusTarget) focusTarget.focus();
+
+          const syncInlineModifierPrices = () => {
+            document.querySelectorAll('[data-mod-edit-price]').forEach(inp => {
+              const idx = Number(inp.dataset.modEditPrice);
+              if (draft.modifiers[idx]) {
+                draft.modifiers[idx].priceDelta = Math.max(0, Number(inp.value || 0));
+              }
+            });
+          };
+
+          const commitPendingSize = () => {
+            const nm = (document.getElementById('size-new-ar')?.value || '').trim();
+            if (!nm) return false;
+            const prRaw = document.getElementById('size-new-price')?.value;
+            const pr = prRaw !== '' && prRaw !== undefined ? Math.max(0, Number(prRaw || 0)) : Math.max(0, Number(draft.price || 0));
+            draft.modifiers.push({ nameAr: nm, nameEn: nm, groupType: 'size', priceDelta: pr });
+            return true;
+          };
+
+          const commitPendingAddon = () => {
+            const nm = (document.getElementById('mod-new-ar')?.value || '').trim();
+            if (!nm) return false;
+            const gt = document.getElementById('mod-new-type')?.value || 'addon';
+            draft._lastModType = gt;
+            const pr = gt === 'note' ? 0 : Math.max(0, Number(document.getElementById('mod-new-price')?.value || 0));
+            draft.modifiers.push({ nameAr: nm, nameEn: nm, groupType: gt, priceDelta: pr });
+            return true;
+          };
 
           document.getElementById('it-img-file').onchange = async (e) => {
             const f = e.target.files?.[0];
             if (!f) return;
             try {
               syncDraft();
+              syncInlineModifierPrices();
               draft.imageDataUrl = await window.MsoftApp.resizeImageFile(f, 260, true);
               drawModal();
             } catch (err) { toast(err.message, 'error'); }
           };
           document.getElementById('it-img-clear')?.addEventListener('click', () => {
             syncDraft();
+            syncInlineModifierPrices();
             draft.imageDataUrl = '';
             drawModal();
           });
-          document.getElementById('mod-add-btn')?.addEventListener('click', () => {
+
+          const addSizeAction = () => {
             syncDraft();
-            const nm = (document.getElementById('mod-new-ar')?.value || '').trim();
-            if (!nm) return;
-            draft.modifiers.push({
-              nameAr: nm, nameEn: nm,
-              groupType: document.getElementById('mod-new-type')?.value || 'addon',
-              priceDelta: Math.max(0, Number(document.getElementById('mod-new-price')?.value || 0))
-            });
+            syncInlineModifierPrices();
+            if (!commitPendingSize()) {
+              toast(bi('اكتب اسم المقاس أولاً (مثال: كبير أو جامبو)', 'Enter size name first (e.g. Large or Jumbo)'), 'error');
+              document.getElementById('size-new-ar')?.focus();
+              return;
+            }
+            draft._focusId = 'size-new-ar';
             drawModal();
-          });
+          };
+          document.getElementById('size-add-btn')?.addEventListener('click', addSizeAction);
+          document.getElementById('size-new-ar')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('size-new-price')?.focus(); } });
+          document.getElementById('size-new-price')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addSizeAction(); } });
+
+          const addAddonAction = () => {
+            syncDraft();
+            syncInlineModifierPrices();
+            if (!commitPendingAddon()) return;
+            draft._focusId = 'mod-new-ar';
+            drawModal();
+          };
+          document.getElementById('mod-add-btn')?.addEventListener('click', addAddonAction);
+          document.getElementById('mod-new-ar')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addAddonAction(); } });
+          document.getElementById('mod-new-price')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addAddonAction(); } });
+
           document.getElementById('mod-pre-sizes')?.addEventListener('click', () => {
             syncDraft();
-            draft.modifiers.push(
-              { nameAr: 'صغير', nameEn: 'Small', groupType: 'size', priceDelta: 0 },
-              { nameAr: 'وسط', nameEn: 'Medium', groupType: 'size', priceDelta: 6 },
-              { nameAr: 'كبير', nameEn: 'Large', groupType: 'size', priceDelta: 12 }
-            );
+            syncInlineModifierPrices();
+            const base = Math.max(1, Number(draft.price || 10));
+            const presets = [
+              { nameAr: 'صغير', nameEn: 'Small', groupType: 'size', priceDelta: Math.round(base * 100) / 100 },
+              { nameAr: 'وسط', nameEn: 'Medium', groupType: 'size', priceDelta: Math.round(base * 1.5 * 100) / 100 },
+              { nameAr: 'كبير', nameEn: 'Large', groupType: 'size', priceDelta: Math.round(base * 2 * 100) / 100 },
+              { nameAr: 'جامبو', nameEn: 'Jumbo', groupType: 'size', priceDelta: Math.round(base * 2.5 * 100) / 100 }
+            ];
+            for (const p of presets) {
+              if (!draft.modifiers.some(m => m.groupType === 'size' && m.nameAr === p.nameAr)) {
+                draft.modifiers.push(p);
+              }
+            }
+            draft._focusId = 'size-new-ar';
             drawModal();
           });
           document.getElementById('mod-pre-rest')?.addEventListener('click', () => {
             syncDraft();
+            syncInlineModifierPrices();
             draft.modifiers.push(
               { nameAr: 'زيادة جبن', nameEn: 'Extra Cheese', groupType: 'addon', priceDelta: 4 },
               { nameAr: 'صوص حار', nameEn: 'Spicy Sauce', groupType: 'addon', priceDelta: 2 },
@@ -631,6 +725,7 @@
           });
           document.getElementById('mod-pre-cafe')?.addEventListener('click', () => {
             syncDraft();
+            syncInlineModifierPrices();
             draft.modifiers.push(
               { nameAr: 'سكر خفيف', nameEn: 'Less Sugar', groupType: 'note', priceDelta: 0 },
               { nameAr: 'بدون سكر', nameEn: 'No Sugar', groupType: 'note', priceDelta: 0 },
@@ -639,13 +734,17 @@
             drawModal();
           });
           document.querySelectorAll('[data-mod-rm]').forEach(b => {
-            b.onclick = () => { syncDraft(); draft.modifiers.splice(Number(b.dataset.modRm), 1); drawModal(); };
+            b.onclick = () => { syncDraft(); syncInlineModifierPrices(); draft.modifiers.splice(Number(b.dataset.modRm), 1); drawModal(); };
           });
 
           let saving = false;
           const submitItem = async (keepOpen) => {
             if (saving) return;
             syncDraft();
+            syncInlineModifierPrices();
+            // Auto-commit any typed size/add-on so the user never loses what they typed before hitting Save!
+            commitPendingSize();
+            commitPendingAddon();
             const nameAr = (draft.nameAr || '').trim();
             const nameEn = (draft.nameEn || '').trim();
             if (!nameAr && !nameEn) {
@@ -659,11 +758,13 @@
             if (btn) btn.disabled = true;
             if (btnMore) btnMore.disabled = true;
             try {
+              const firstSize = draft.modifiers.find(m => m.groupType === 'size');
+              const effectiveBasePrice = Math.max(0, Number(draft.price || 0)) || (firstSize ? Number(firstSize.priceDelta || 0) : 0);
               const payload = {
                 nameAr: nameAr || nameEn,
                 nameEn: nameEn || nameAr,
                 categoryId: Number(draft.categoryId || 0),
-                price: Math.max(0, Number(draft.price || 0)),
+                price: effectiveBasePrice,
                 isAvailable: true,
                 kitchenPrinterId: draft.kitchenPrinterId,
                 imageDataUrl: draft.imageDataUrl || '',

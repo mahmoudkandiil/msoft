@@ -827,6 +827,81 @@ try
     Assert(tbFinalV200.IsBalanced && bsFinalV200.IsBalanced,
         "Trial Balance & Balance Sheet remain 100% balanced across all v2.0.0 tests");
 
+    // 25. v2.1.0: Exact Size Pricing (No Stacking on Base), Phone Loyalty Auto-Registration, Promotions Toggle & Cashier Approval Flow
+    var szOrder = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway", PayNow = true, PaymentMethod = "cash",
+        Items = new()
+        {
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1, OverrideUnitPrice = 2m, ExtraPrice = 0m, ModifiersSummary = "صغير" },
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1, OverrideUnitPrice = 5m, ExtraPrice = 2m, ModifiersSummary = "وسط، زيادة جبن" },
+            new OrderItemRequest { MenuItemId = 1, Quantity = 1, OverrideUnitPrice = 15m, ExtraPrice = 0m, ModifiersSummary = "جامبو" }
+        }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    Assert(szOrder.Items[0].UnitPrice == 2.00m && szOrder.Items[1].UnitPrice == 7.00m && szOrder.Items[2].UnitPrice == 15.00m && szOrder.TotalAmount == 24.00m,
+        "Size OverrideUnitPrice replaces base item price directly (Small=2, Medium+Cheese=7, Jumbo=15 -> Total=24)");
+
+    // Phone number at payment auto-registers customer & awards loyalty points; without phone awards 0
+    var noPhoneOrd = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway", PayNow = true, PaymentMethod = "cash",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 2 } }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    Assert(noPhoneOrd.LoyaltyPointsEarned == 0, "Order without customer phone awards 0 loyalty points");
+
+    var phoneOrd = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway", PayNow = true, PaymentMethod = "cash", CustomerPhone = "0559876543",
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 2, OverrideUnitPrice = 50m } }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    Assert(phoneOrd.CustomerId.HasValue && phoneOrd.LoyaltyPointsEarned == 10 &&
+           store.Read(s => s.Customers.Any(c => c.Phone == "0559876543" && c.LoyaltyPoints == 10)),
+        "Entering customer phone at payment auto-registers customer & awards exact loyalty points (100 -> 10 pts)");
+
+    // Disabling PromotionsEnabled blocks coupon usage cleanly
+    store.Write(s => s.Settings.PromotionsEnabled = false, triggerAutoBackup: false);
+    var promoBlocked = false;
+    try
+    {
+        store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+        {
+            OrderType = "takeaway", PayNow = true, PaymentMethod = "cash", CouponCode = "VIP10",
+            Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 2, OverrideUnitPrice = 50m } }
+        }, cashierId: 1), triggerAutoBackup: false);
+    }
+    catch (InvalidOperationException) { promoBlocked = true; }
+    Assert(promoBlocked, "Disabling PromotionsEnabled in Settings blocks coupons cleanly");
+    store.Write(s => s.Settings.PromotionsEnabled = true, triggerAutoBackup: false);
+
+    // Customer Car / QR Order requires Cashier Approval before entering Kitchen; Rejecting voids cleanly
+    var pendingCustOrd = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "car", OrderSource = "car_safari", CarPlate = "ب ي ت 2100",
+        PayNow = false, RequiresCashierApproval = true, EnqueueDualPrint = true,
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1, OverrideUnitPrice = 10m } }
+    }, cashierId: 1, allowWithoutShift: true), triggerAutoBackup: false).Order;
+    Assert(pendingCustOrd.ApprovalStatus == "pending" && pendingCustOrd.KitchenStatus == "awaiting_approval",
+        "Customer Car/QR order starts pending Cashier approval and stays hidden from Kitchen");
+
+    var approvedRes = store.Write(s => OrderService.ApprovePendingOrder(s, pendingCustOrd.Id, cashierId: 1), triggerAutoBackup: false);
+    Assert(approvedRes.Order.ApprovalStatus == "approved" && approvedRes.Order.KitchenStatus == "pending" && approvedRes.KitchenTickets.Count > 0,
+        "Approving pending order sends it straight to Kitchen and emits kitchen tickets");
+
+    var rejectTarget = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "dine_in", OrderSource = "qr_table", TableId = 1,
+        PayNow = false, RequiresCashierApproval = true, EnqueueDualPrint = true,
+        Items = new() { new OrderItemRequest { MenuItemId = 1, Quantity = 1, OverrideUnitPrice = 10m } }
+    }, cashierId: 1, allowWithoutShift: true), triggerAutoBackup: false).Order;
+    var rejectedOrd = store.Write(s => OrderService.RejectPendingOrder(s, rejectTarget.Id, 1, "cancelled"), triggerAutoBackup: false);
+    Assert(rejectedOrd.ApprovalStatus == "rejected" && rejectedOrd.Status == "void" && rejectedOrd.KitchenStatus == "served",
+        "Rejecting pending QR order voids order and clears Kitchen queue cleanly");
+
+    var tbFinalV210 = store.Read(AccountingService.GetTrialBalance);
+    var bsFinalV210 = store.Read(AccountingService.GetBalanceSheet);
+    Assert(tbFinalV210.IsBalanced && bsFinalV210.IsBalanced,
+        "Trial Balance & Balance Sheet remain 100% balanced across all v2.1.0 tests");
+
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;
 }

@@ -1,4 +1,4 @@
-// msoft Restaurants v2.0.1 — WhatsApp Share, Coupons & Combos, Loyalty Points, Customer Dual Display & Smart Alerts
+// msoft Restaurants v2.1.0 — WhatsApp Share, Coupons & Combos, Loyalty Points, Customer Dual Display & Smart Alerts
 (function () {
   const { state, pick, api, toast, esc, fmt, openModal, closeModal, confirmDialog, refreshCoreData, render } = window.MsoftApp;
   const isEn = () => state.lang === 'en';
@@ -297,9 +297,12 @@
         ${promoTab === 'loyalty' ? `
           <div class="grid-2" style="gap:16px">
             <div style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)">
-              <div style="font-weight:800;margin-bottom:10px;color:var(--primary)">⭐ ${bi('إعدادات نقاط الولاء للعملاء', 'Customer Loyalty Points Rules')}</div>
+              <div style="font-weight:800;margin-bottom:10px;color:var(--primary)">⭐ ${bi('إعدادات العروض ونقاط الولاء للعملاء', 'Promotions & Customer Loyalty Rules')}</div>
+              <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:700">
+                <input type="checkbox" id="ly-promo-enabled" ${s.promotionsEnabled !== false ? 'checked' : ''} /> 🎟️ ${bi('تفعيل العروض والكوبونات والوجبات المجمّعة', 'Enable Coupons & Combo Meals')}
+              </label>
               <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-weight:700">
-                <input type="checkbox" id="ly-enabled" ${s.loyaltyEnabled !== false ? 'checked' : ''} /> ${bi('تفعيل كسب واستبدال نقاط الولاء تلقائياً', 'Enable Automatic Loyalty Points')}
+                <input type="checkbox" id="ly-enabled" ${s.loyaltyEnabled !== false ? 'checked' : ''} /> ⭐ ${bi('تفعيل كسب واستبدال نقاط الولاء (بإدخال رقم الجوال وقت الدفع)', 'Enable Loyalty Points (via customer phone at payment)')}
               </label>
               <div class="field"><label>${bi('عدد النقاط المكتسبة لكل 10 وحدات عملة', 'Points Earned per 10 Currency Units')}</label><input id="ly-per10" class="input" type="number" step="0.5" min="0" value="${s.loyaltyPointsPer10 ?? 1}" /></div>
               <div class="field"><label>${bi('قيمة النقطة الواحدة عند الاستبدال كخصم', 'Discount Value per 1 Redeemed Point')}</label><input id="ly-val" class="input" type="number" step="0.05" min="0.01" value="${s.loyaltyPointValue ?? 0.5}" /></div>
@@ -310,7 +313,7 @@
               <div style="font-weight:800;margin-bottom:10px;color:var(--primary)">🔔 ${bi('إعدادات التنبيهات الذكية', 'Smart Operational Alert Thresholds')}</div>
               <div class="field"><label>🔥 ${bi('تنبيه تأخر طلب المطبخ بعد (دقيقة)', 'Kitchen Delay Alert After (Minutes)')}</label><input id="al-kds-min" class="input" type="number" min="1" value="${s.kitchenAlertMinutes ?? 15}" /></div>
               <div class="field"><label>🛵 ${bi('تنبيه ارتفاع عهدة السائق عند تجاوز مبلغ', 'Driver Cash Custody Alert Limit')}</label><input id="al-drv-lim" class="input" type="number" min="0" value="${s.driverCashAlertLimit ?? 500}" /></div>
-              ${isAdmin ? `<button type="button" class="btn btn-primary" id="btn-save-loyalty" style="width:100%;margin-top:8px">💾 ${bi('حفظ إعدادات الولاء والتنبيهات', 'Save Loyalty & Alert Settings')}</button>`
+              ${isAdmin ? `<button type="button" class="btn btn-primary" id="btn-save-loyalty" style="width:100%;margin-top:8px">💾 ${bi('حفظ إعدادات العروض والولاء والتنبيهات', 'Save Promotions, Loyalty & Alert Settings')}</button>`
                 : `<div class="badge badge-warning">${bi('الحفظ متاح لقسم الإدارة فقط', 'Only Management can modify these rules')}</div>`}
             </div>
           </div>` : ''}
@@ -340,6 +343,7 @@
         await api('/api/promotions/loyalty-settings', {
           method: 'POST',
           body: {
+            promotionsEnabled: document.getElementById('ly-promo-enabled').checked,
             loyaltyEnabled: document.getElementById('ly-enabled').checked,
             loyaltyPointsPer10: Number(document.getElementById('ly-per10').value || 1),
             loyaltyPointValue: Number(document.getElementById('ly-val').value || 0.5),
@@ -349,7 +353,7 @@
           }
         });
         await refreshCoreData();
-        toast(bi('تم حفظ إعدادات الولاء والتنبيهات بنجاح!', 'Loyalty & Alert settings saved!'), 'success');
+        toast(bi('تم حفظ إعدادات العروض والولاء والتنبيهات بنجاح!', 'Promotions, Loyalty & Alert settings saved!'), 'success');
         render();
       } catch (e) { toast(e.message, 'error'); }
     });
@@ -378,7 +382,7 @@
         const header = `
           <header class="public-header" style="padding:14px 24px">
             <div style="display:flex;align-items:center;gap:14px">
-              <img src="${st.businessLogoDataUrl || 'assets/logo.png?v=2.0.1'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+              <img src="${st.businessLogoDataUrl || 'assets/logo.png?v=2.1.0'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
               <div>
                 <div style="font-size:1.5rem;font-weight:900">${esc(biz)}</div>
                 <div style="font-size:0.84rem;opacity:0.92;font-weight:700">🖥️ ${bi('أهلاً بكم — شاشة عرض طلب العميل', 'Welcome — Live Customer Order Display')}</div>
