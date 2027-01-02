@@ -44,26 +44,26 @@
         items: state.posCart.map(c => ({
           nameAr: c.nameAr, nameEn: c.nameEn || c.nameAr,
           quantity: c.qty, unitPrice: c.price, lineTotal: Math.round(c.price * c.qty * 100) / 100,
-          modifiersSummary: c.modifiersSummary || '', notes: c.notes || ''
+          sizeName: c.sizeName || '', modifiersSummary: c.modifiersSummary || '', notes: c.notes || ''
         }))
       };
       api('/api/customer-display/sync', { method: 'POST', body: payload }).catch(() => {});
     } catch { }
   }
 
-  function pushLineToCart(item, extraPrice = 0, modifiersSummary = '', notes = '', overrideUnitPrice = null) {
+  function pushLineToCart(item, extraPrice = 0, modifiersSummary = '', notes = '', overrideUnitPrice = null, sizeName = '') {
     const baseUnit = overrideUnitPrice !== null && overrideUnitPrice !== undefined
       ? Math.max(0, Number(overrideUnitPrice))
       : Number(item.price);
     const unitPrice = Math.round((baseUnit + Number(extraPrice || 0)) * 100) / 100;
-    const cartKey = `${item.id}|${overrideUnitPrice ?? ''}|${modifiersSummary}|${notes}`;
+    const cartKey = `${item.id}|${sizeName || ''}|${overrideUnitPrice ?? ''}|${modifiersSummary}|${notes}`;
     const ex = state.posCart.find(c => c.cartKey === cartKey);
     if (ex) ex.qty += 1;
     else state.posCart.push({
       cartKey, id: item.id, nameAr: item.nameAr, nameEn: item.nameEn || item.nameAr,
       basePrice: baseUnit, overrideUnitPrice: overrideUnitPrice !== null && overrideUnitPrice !== undefined ? baseUnit : null,
       extraPrice: Number(extraPrice || 0), price: unitPrice,
-      modifiersSummary: modifiersSummary || '', notes: notes || '', qty: 1
+      sizeName: sizeName || '', modifiersSummary: modifiersSummary || '', notes: notes || '', qty: 1
     });
     syncCustomerDisplay();
     render();
@@ -81,24 +81,25 @@
     let customNote = '';
 
     const drawModModal = () => {
-      const picked = [];
+      let pickedSizeName = '';
+      const pickedExtras = [];
       let overrideUnit = null;
       let addonExtra = 0;
       if (selectedSizeId !== null) {
         const sz = sizes.find(x => x.id === selectedSizeId) || sizes[0];
         if (sz) {
-          picked.push(sz);
+          pickedSizeName = pick(sz.nameAr, sz.nameEn);
           // Size price REPLACES the base item price directly (e.g. Small=2, Medium=5, Large=10, Jumbo=15)
           overrideUnit = Math.max(0, Number(sz.priceDelta || 0));
         }
       }
       for (const m of [...addons, ...notes]) {
-        if (chosenIds.has(m.id)) { picked.push(m); addonExtra += Math.max(0, Number(m.priceDelta || 0)); }
+        if (chosenIds.has(m.id)) { pickedExtras.push(m); addonExtra += Math.max(0, Number(m.priceDelta || 0)); }
       }
       const baseUsed = overrideUnit !== null ? overrideUnit : Number(item.price);
       const totalUnit = Math.round((baseUsed + addonExtra) * 100) / 100;
 
-      openModal(`🍔 ${pick(item.nameAr, item.nameEn)} — ${fmt(totalUnit)}`, `
+      openModal(`🍔 ${pick(item.nameAr, item.nameEn)}${pickedSizeName ? ` - ${pickedSizeName}` : ''} — ${fmt(totalUnit)}`, `
         ${sizes.length ? `
           <div style="margin-bottom:12px">
             <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px">📏 ${bi('اختر المقاس (السعر المباشر للمقاس)', 'Choose Size (Direct Price)')}</div>
@@ -134,9 +135,9 @@
       });
       document.getElementById('btn-mod-add-cart').onclick = () => {
         const noteVal = (document.getElementById('mod-custom-note')?.value ?? customNote).trim();
-        const summary = picked.map(m => pick(m.nameAr, m.nameEn)).join('، ');
+        const summary = pickedExtras.map(m => pick(m.nameAr, m.nameEn)).join('، ');
         closeModal();
-        pushLineToCart(item, addonExtra, summary, noteVal, overrideUnit);
+        pushLineToCart(item, addonExtra, summary, noteVal, overrideUnit, pickedSizeName);
       };
     };
     drawModModal();
@@ -147,7 +148,7 @@
       openModifierPickerModal(item);
       return;
     }
-    pushLineToCart(item, 0, '', '', null);
+    pushLineToCart(item, 0, '', '', null, '');
   }
 
   function addComboToCart(combo) {
@@ -227,7 +228,7 @@
         `}
         <div class="grid-2">
           <div class="field"><label>${bi('رقم الهاتف / الجوال *', 'Phone Number *')}</label><input id="qc-phone" class="input" dir="ltr" value="${esc(draft.phone)}" placeholder="05xxxxxxxx" /></div>
-          <div class="field"><label>${bi(ctype === 'company' ? 'العنوان التجاري *' : 'عنوان العميل *', ctype === 'company' ? 'Commercial Address *' : 'Customer Address *')}</label><input id="qc-addr" class="input" value="${esc(draft.address)}" placeholder="${bi('الحي — الشارع — رقم المبنى', 'District, Street, Building')}" /></div>
+          <div class="field"><label>${bi(ctype === 'company' ? 'العنوان الوطني للشركة *' : 'عنوان العميل *', ctype === 'company' ? 'Company National Address *' : 'Customer Address *')}</label><input id="qc-addr" class="input" value="${esc(draft.address)}" placeholder="${bi(ctype === 'company' ? 'مثال: الرياض - حي العليا - RRRD2929' : 'الحي — الشارع — رقم المبنى', ctype === 'company' ? 'e.g. Riyadh - Short Code RRRD2929' : 'District, Street, Building')}" /></div>
         </div>
         <div style="display:flex;gap:8px;margin-top:8px">
           <button type="button" class="btn" id="qc-cancel" style="flex:1">${esc(t('cancel'))}</button>
@@ -363,7 +364,11 @@
     let method = canDriverCod ? 'driver_cod' : 'cash';
     let redeemPoints = false;
     let loyaltyPhone = (initialCust?.phone || existingOpenOrder?.customerPhone || '').trim();
-    let loyaltyCustName = '';
+    let loyaltyCustName = (initialCust?.customerType === 'company' ? '' : (initialCust?.name || existingOpenOrder?.customerName || '')).trim();
+    let custAddressDraft = (initialCust?.address || existingOpenOrder?.customerAddress || '').trim();
+    let b2bNameDraft = (initialCust?.customerType === 'company' ? (initialCust.companyName || initialCust.name || '') : (existingOpenOrder?.buyerCompanyName || '')).trim();
+    let b2bVatDraft = (initialCust?.customerType === 'company' ? (initialCust.taxNumber || '') : (existingOpenOrder?.buyerVatNumber || '')).trim();
+    let b2bAddrDraft = (initialCust?.customerType === 'company' ? (initialCust.address || '') : (existingOpenOrder?.isB2bInvoice ? (existingOpenOrder?.customerAddress || '') : '')).trim();
 
     const normPhone = (p) => String(p || '').replace(/\D/g, '');
     const findLoyaltyCust = () => {
@@ -388,42 +393,49 @@
       const effTotal = redeemPoints && canRedeem ? Math.max(0, Math.round((totals.total - maxDisc) * 100) / 100) : totals.total;
       const estEarn = loyaltyOn && ptsPer10 > 0 ? Math.floor((effTotal / 10) * ptsPer10) : 0;
 
+      const isMatchedCompany = matchedCust?.customerType === 'company';
+      const dispIndName = matchedCust && !isMatchedCompany ? (matchedCust.name || loyaltyCustName) : loyaltyCustName;
+      const dispIndAddr = matchedCust && !isMatchedCompany ? (matchedCust.address || custAddressDraft) : custAddressDraft;
+      const dispB2bName = isMatchedCompany ? (matchedCust.companyName || matchedCust.name || b2bNameDraft) : b2bNameDraft;
+      const dispB2bVat = isMatchedCompany ? (matchedCust.taxNumber || b2bVatDraft) : b2bVatDraft;
+      const dispB2bAddr = isMatchedCompany ? (matchedCust.address || b2bAddrDraft) : b2bAddrDraft;
+
       const html = `
         <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:12px;background:var(--primary-soft);margin-bottom:12px">
           <span style="font-weight:700">${esc(t('amountDue'))} (${esc(s.countryCode || 'SA')})</span>
           <span style="font-size:1.5rem;font-weight:800;color:var(--primary)">${fmt(effTotal)}</span>
         </div>
 
-        ${loyaltyOn ? `
-          <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1.5px solid var(--warning);margin-bottom:12px">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap">
-              <strong style="font-size:0.84rem;color:var(--primary)">⭐ ${bi('نقاط الولاء — أدخل رقم جوال العميل للاستفادة من النقاط', 'Loyalty Points — Customer Phone')}</strong>
-              ${(matchedCust || phoneDigits.length >= 5) && estEarn > 0 ? `<span class="badge badge-success">+${estEarn} ${bi('نقطة بعد الدفع', 'pts on pay')}</span>` : ''}
+        <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1.5px solid ${loyaltyOn ? 'var(--warning)' : 'var(--border)'};margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+            <strong style="font-size:0.84rem;color:var(--primary)">${loyaltyOn ? `⭐ ${bi('بيانات العميل ونقاط الولاء (الاسم، الهاتف، العنوان)', 'Customer Details & Loyalty (Name, Phone, Address)')}` : `👤 ${bi('بيانات العميل الفرد للفاتورة (الاسم، الهاتف، العنوان)', 'Individual Customer Details (Name, Phone, Address)')}`}</strong>
+            ${loyaltyOn && (matchedCust || phoneDigits.length >= 5) && estEarn > 0 ? `<span class="badge badge-success">+${estEarn} ${bi('نقطة بعد الدفع', 'pts on pay')}</span>` : ''}
+          </div>
+          <div class="grid-2" style="gap:6px;margin-bottom:6px">
+            <input id="pay-loyalty-phone" class="input" dir="ltr" style="padding:6px 8px;font-size:0.84rem" value="${esc(loyaltyPhone)}" placeholder="${bi('رقم الهاتف / الجوال (05xxxxxxxx)', 'Phone Number (05xxxxxxxx)')}" />
+            <input id="pay-loyalty-name" class="input" style="padding:6px 8px;font-size:0.84rem" value="${esc(dispIndName)}" placeholder="${bi('اسم العميل الفرد', 'Customer Name')}" />
+          </div>
+          <input id="pay-cust-addr" class="input" style="padding:6px 8px;font-size:0.82rem" value="${esc(dispIndAddr)}" placeholder="📍 ${bi('عنوان العميل الفرد (اختياري — يظهر في الفاتورة)', 'Customer Address (Optional — prints on invoice)')}" />
+          ${loyaltyOn ? (matchedCust ? `
+            <div style="margin-top:6px;font-size:0.8rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+              <span>${isMatchedCompany ? '🏢' : '👤'} <b>${esc(isMatchedCompany ? (matchedCust.companyName || matchedCust.name) : matchedCust.name)}</b> • ⭐ ${bi('الرصيد:', 'Balance:')} <b>${ptsAvail}</b> ${bi('نقطة', 'pts')} (${fmt(ptsAvail * ptVal)})</span>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <input id="pay-loyalty-phone" class="input" dir="ltr" style="flex:1.2;min-width:155px;padding:6px 8px;font-size:0.86rem" value="${esc(loyaltyPhone)}" placeholder="${bi('05xxxxxxxx (رقم جوال العميل)', '05xxxxxxxx (Customer Phone)')}" />
-              ${!matchedCust && phoneDigits.length >= 5 ? `<input id="pay-loyalty-name" class="input" style="flex:1;min-width:130px;padding:6px 8px;font-size:0.84rem" value="${esc(loyaltyCustName)}" placeholder="${bi('اسم العميل (اختياري)', 'Customer Name (Optional)')}" />` : ''}
-            </div>
-            ${matchedCust ? `
-              <div style="margin-top:6px;font-size:0.8rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-                <span>👤 <b>${esc(matchedCust.customerType === 'company' ? (matchedCust.companyName || matchedCust.name) : matchedCust.name)}</b> • ⭐ ${bi('الرصيد:', 'Balance:')} <b>${ptsAvail}</b> ${bi('نقطة', 'pts')} (${fmt(ptsAvail * ptVal)})</span>
-              </div>
-              ${canRedeem ? `
-                <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning);margin-top:6px;cursor:pointer;font-size:0.84rem;font-weight:800">
-                  <span><input type="checkbox" id="chk-redeem-loyalty" ${redeemPoints ? 'checked' : ''} style="margin-inline-end:6px" /> ⭐ ${bi(`استبدال ${ptsAvail} نقطة كخصم فوري`, `Redeem ${ptsAvail} Points Now`)}</span>
-                  <span style="color:var(--success)">-${fmt(maxDisc)}</span>
-                </label>` : `<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">${bi(`الحد الأدنى للاستبدال ${minPts} نقطة — سيكسب العميل +${estEarn} نقطة من هذه الفاتورة.`, `Min ${minPts} pts to redeem — customer will earn +${estEarn} pts on this invoice.`)}</div>`}
-            ` : phoneDigits.length >= 5 ? `
-              <div style="font-size:0.76rem;color:var(--success);font-weight:700;margin-top:5px">✨ ${bi(`عميل جديد — سيتم تسجيل الرقم تلقائياً وإضافة +${estEarn} نقطة لحسابه فور الدفع!`, `New phone — will auto-register and award +${estEarn} pts upon payment!`)}</div>
-            ` : `
-              <div style="font-size:0.74rem;color:var(--text-muted);margin-top:5px">📱 ${bi('ملاحظة: يجب إدخال رقم جوال العميل وقت الدفع لاحتساب نقاط الولاء (بدون رقم جوال لا تُضاف نقاط).', 'Note: Enter customer phone at payment to earn/redeem loyalty points.')}</div>
-            `}
-          </div>` : ''}
+            ${canRedeem ? `
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning);margin-top:6px;cursor:pointer;font-size:0.84rem;font-weight:800">
+                <span><input type="checkbox" id="chk-redeem-loyalty" ${redeemPoints ? 'checked' : ''} style="margin-inline-end:6px" /> ⭐ ${bi(`استبدال ${ptsAvail} نقطة كخصم فوري`, `Redeem ${ptsAvail} Points Now`)}</span>
+                <span style="color:var(--success)">-${fmt(maxDisc)}</span>
+              </label>` : `<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">${bi(`الحد الأدنى للاستبدال ${minPts} نقطة — سيكسب العميل +${estEarn} نقطة من هذه الفاتورة.`, `Min ${minPts} pts to redeem — customer will earn +${estEarn} pts on this invoice.`)}</div>`}
+          ` : phoneDigits.length >= 5 ? `
+            <div style="font-size:0.76rem;color:var(--success);font-weight:700;margin-top:5px">✨ ${bi(`عميل جديد — سيتم تسجيل الرقم تلقائياً وإضافة +${estEarn} نقطة لحسابه فور الدفع!`, `New phone — will auto-register and award +${estEarn} pts upon payment!`)}</div>
+          ` : `
+            <div style="font-size:0.74rem;color:var(--text-muted);margin-top:5px">📱 ${bi('أدخل رقم جوال العميل لاحتساب نقاط الولاء وإظهار بياناته على الفاتورة.', 'Enter customer phone to earn loyalty points and show details on invoice.')}</div>
+          `) : ''}
+        </div>
 
         ${!existingOpenOrder && state.posOrderType === 'delivery' ? `
           <div style="padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);margin-bottom:12px;font-size:0.83rem">
             <div style="font-weight:800;color:var(--primary);margin-bottom:4px">🚚 ${bi('ملخص التوصيل', 'Delivery Summary')}</div>
-            ${matchedCust ? `<div>${matchedCust.customerType === 'company' ? '🏢' : '👤'} <b>${esc(matchedCust.customerType === 'company' ? (matchedCust.companyName || matchedCust.name) : matchedCust.name)}</b> • <span dir="ltr">${esc(matchedCust.phone || '')}</span></div><div>📍 ${esc(matchedCust.address || '—')}</div>` : ''}
+            ${matchedCust ? `<div>${isMatchedCompany ? '🏢' : '👤'} <b>${esc(isMatchedCompany ? (matchedCust.companyName || matchedCust.name) : matchedCust.name)}</b> • <span dir="ltr">${esc(matchedCust.phone || '')}</span></div><div>📍 ${esc(matchedCust.address || '—')}</div>` : ''}
             ${selectedDriver ? `<div style="margin-top:3px">🛵 ${bi('السائق', 'Driver')}: <b>${esc(selectedDriver.nameAr)} (#${selectedDriver.id})</b></div>` : `<div style="margin-top:3px;color:var(--warning,#b45309)">⚠️ ${bi('اختر سائقاً لتفعيل «الدفع عند الاستلام»', 'Select a driver to enable Cash on Delivery')}</div>`}
           </div>` : ''}
 
@@ -474,11 +486,15 @@
             </div>` : ''}
         </div>
 
-        <details style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px" ${matchedCust?.customerType === 'company' ? 'open' : ''}>
-          <summary style="cursor:pointer;font-weight:700">${esc(t('b2bSection'))} — ${esc(pick(s.b2bInvoiceTitleAr, s.b2bInvoiceTitleEn))}</summary>
+        <details style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px" ${isMatchedCompany || b2bNameDraft || b2bVatDraft ? 'open' : ''}>
+          <summary style="cursor:pointer;font-weight:700">🏢 ${esc(t('b2bSection'))} — ${bi('الرقم الضريبي والعنوان الوطني للشركة', 'Company Tax ID & National Address')}</summary>
           <div class="grid-2" style="margin-top:10px">
-            <div class="field"><label>${esc(t('buyerCompany'))}</label><input id="pay-b2b-name" class="input" value="${esc(matchedCust?.customerType === 'company' ? (matchedCust.companyName || matchedCust.name) : '')}" placeholder="..." /></div>
-            <div class="field"><label>${esc(taxIdLabel)}</label><input id="pay-b2b-vat" class="input" value="${esc(matchedCust?.customerType === 'company' ? (matchedCust.taxNumber || '') : '')}" placeholder="${esc(s.taxIdHint || '')}" /></div>
+            <div class="field"><label>${esc(t('buyerCompany'))}</label><input id="pay-b2b-name" class="input" value="${esc(dispB2bName)}" placeholder="${bi('اسم الشركة / المؤسسة', 'Company Name')}" /></div>
+            <div class="field"><label>${esc(taxIdLabel)}</label><input id="pay-b2b-vat" class="input" dir="ltr" value="${esc(dispB2bVat)}" placeholder="${esc(s.taxIdHint || '')}" /></div>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>${bi('العنوان الوطني للشركة', 'Company National Address')}</label>
+            <input id="pay-b2b-addr" class="input" value="${esc(dispB2bAddr)}" placeholder="${bi('مثال: الرياض - حي العليا - الرمز المختصر RRRD2929', 'e.g. Riyadh - Olaya - Short Code RRRD2929')}" />
           </div>
         </details>
 
@@ -504,6 +520,10 @@
         renderModalBody(true, pos);
       });
       document.getElementById('pay-loyalty-name')?.addEventListener('input', (e) => { loyaltyCustName = e.target.value; });
+      document.getElementById('pay-cust-addr')?.addEventListener('input', (e) => { custAddressDraft = e.target.value; });
+      document.getElementById('pay-b2b-name')?.addEventListener('input', (e) => { b2bNameDraft = e.target.value; });
+      document.getElementById('pay-b2b-vat')?.addEventListener('input', (e) => { b2bVatDraft = e.target.value; });
+      document.getElementById('pay-b2b-addr')?.addEventListener('input', (e) => { b2bAddrDraft = e.target.value; });
       document.getElementById('chk-redeem-loyalty')?.addEventListener('change', (e) => { redeemPoints = e.target.checked; renderModalBody(false); });
       document.querySelectorAll('[data-pm]').forEach(b => {
         b.onclick = () => { method = b.dataset.pm; renderModalBody(false); };
@@ -541,15 +561,20 @@
             cashPaid = 0; cardPaid = 0;
           }
 
-          const buyerCompanyName = document.getElementById('pay-b2b-name')?.value.trim() || '';
-          const buyerVatNumber = document.getElementById('pay-b2b-vat')?.value.trim() || '';
+          const buyerCompanyName = (document.getElementById('pay-b2b-name')?.value ?? b2bNameDraft).trim();
+          const buyerVatNumber = (document.getElementById('pay-b2b-vat')?.value ?? b2bVatDraft).trim();
+          const buyerNationalAddr = (document.getElementById('pay-b2b-addr')?.value ?? b2bAddrDraft).trim();
           const selectedCustomerId = document.getElementById('pay-customer-id')
             ? Number(document.getElementById('pay-customer-id').value)
             : (matchedCust ? Number(matchedCust.id) : (state.posCustomerId ? Number(state.posCustomerId) : null));
           const custObj = selectedCustomerId ? state.customers.find(c => c.id === selectedCustomerId) : matchedCust;
-          const isB2bInvoice = !!(buyerCompanyName || buyerVatNumber || custObj?.customerType === 'company');
-          const cleanPhone = (loyaltyPhone || '').trim();
-          const cleanName = (loyaltyCustName || '').trim();
+          const isB2bInvoice = !!(buyerCompanyName || buyerVatNumber || buyerNationalAddr || custObj?.customerType === 'company');
+          const cleanPhone = (document.getElementById('pay-loyalty-phone')?.value ?? loyaltyPhone).trim();
+          const cleanName = (document.getElementById('pay-loyalty-name')?.value ?? loyaltyCustName).trim();
+          const cleanIndAddr = (document.getElementById('pay-cust-addr')?.value ?? custAddressDraft).trim();
+          const finalAddress = isB2bInvoice
+            ? (buyerNationalAddr || custObj?.address || cleanIndAddr || '')
+            : (cleanIndAddr || custObj?.address || '');
           const ptsToRedeem = (redeemPoints && canRedeem && matchedCust) ? Number(matchedCust.loyaltyPoints || 0) : 0;
 
           let res;
@@ -559,8 +584,10 @@
               body: {
                 paymentMethod: method, cashPaid, cardPaid,
                 customerId: selectedCustomerId || null,
+                customerType: isB2bInvoice ? 'company' : 'individual',
                 customerPhone: cleanPhone,
                 customerName: cleanName,
+                customerAddress: finalAddress,
                 redeemLoyaltyPoints: ptsToRedeem,
                 isB2bInvoice, buyerCompanyName, buyerVatNumber, buyerCrNumber: custObj?.crNumber || ''
               }
@@ -572,8 +599,10 @@
                 orderType: state.posOrderType,
                 tableId: state.posOrderType === 'dine_in' ? state.posTableId : null,
                 customerId: selectedCustomerId,
+                customerType: isB2bInvoice ? 'company' : 'individual',
                 customerPhone: cleanPhone,
                 customerName: cleanName,
+                customerAddress: finalAddress,
                 driverId: state.posOrderType === 'delivery' && state.posDriverId ? Number(state.posDriverId) : null,
                 discountAmount: Number(state.posDiscount || 0),
                 couponCode: state.posCouponCode || '',
@@ -591,6 +620,7 @@
                   quantity: c.qty,
                   overrideUnitPrice: c.overrideUnitPrice !== null && c.overrideUnitPrice !== undefined ? Number(c.overrideUnitPrice) : null,
                   extraPrice: Number(c.extraPrice || 0),
+                  sizeName: c.sizeName || '',
                   modifiersSummary: c.modifiersSummary || '',
                   notes: c.notes || ''
                 }))
@@ -635,6 +665,7 @@
       quantity: c.qty,
       overrideUnitPrice: c.overrideUnitPrice !== null && c.overrideUnitPrice !== undefined ? Number(c.overrideUnitPrice) : null,
       extraPrice: Number(c.extraPrice || 0),
+      sizeName: c.sizeName || '',
       modifiersSummary: c.modifiersSummary || '',
       notes: c.notes || ''
     }));
@@ -829,7 +860,7 @@
               : state.posCart.map((c, idx) => `
                 <div class="cart-row">
                   <div style="min-width:0">
-                    <div style="font-weight:700;font-size:0.9rem">${esc(pick(c.nameAr, c.nameEn))}</div>
+                    <div style="font-weight:700;font-size:0.9rem">${esc(pick(c.nameAr, c.nameEn))}${c.sizeName ? ` - ${esc(c.sizeName)}` : ''}</div>
                     ${c.modifiersSummary ? `<div style="font-size:0.74rem;color:var(--primary);font-weight:700">+ ${esc(c.modifiersSummary)}</div>` : ''}
                     ${c.notes ? `<div style="font-size:0.73rem;color:var(--warning);font-weight:700">📝 ${esc(c.notes)}</div>` : ''}
                     <div style="font-size:0.78rem;color:var(--text-muted)">${fmt(c.price)} × ${c.qty} = <b>${fmt(c.price * c.qty)}</b></div>
@@ -968,6 +999,7 @@
             orderType: state.posOrderType,
             tableId: state.posOrderType === 'dine_in' ? state.posTableId : null,
             customerId: state.posCustomerId ? Number(state.posCustomerId) : null,
+            customerAddress: custObj?.address || '',
             driverId: state.posOrderType === 'delivery' && state.posDriverId ? Number(state.posDriverId) : null,
             isB2bInvoice: custObj?.customerType === 'company',
             buyerCompanyName: custObj?.customerType === 'company' ? (custObj.companyName || custObj.name) : '',
@@ -983,6 +1015,7 @@
               quantity: c.qty,
               overrideUnitPrice: c.overrideUnitPrice !== null && c.overrideUnitPrice !== undefined ? Number(c.overrideUnitPrice) : null,
               extraPrice: Number(c.extraPrice || 0),
+              sizeName: c.sizeName || '',
               modifiersSummary: c.modifiersSummary || '',
               notes: c.notes || ''
             }))
@@ -1112,7 +1145,7 @@
                     <div style="font-size:0.78rem;font-weight:800;color:var(--primary)">🖨️ ${esc(tk.stationNameAr)}</div>
                     ${tk.items.map(i => `
                       <div style="padding:3px 0;border-bottom:1px dashed var(--border)">
-                        <div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}</div>
+                        <div><b>${i.quantity} ×</b> ${esc(pick(i.itemNameAr, i.itemNameEn))}${i.sizeName ? ` - ${esc(i.sizeName)}` : ''}</div>
                         ${i.modifiersSummary ? `<div style="font-size:0.78rem;color:var(--primary);font-weight:800;margin-inline-start:12px">↳ ${esc(i.modifiersSummary)}</div>` : ''}
                         ${i.notes ? `<div style="font-size:0.76rem;color:var(--warning);font-weight:800;margin-inline-start:12px">📝 ${esc(i.notes)}</div>` : ''}
                       </div>`).join('')}

@@ -393,6 +393,7 @@ public sealed class OrderItem
     public decimal UnitPrice { get; set; }
     public decimal UnitCost { get; set; }
     public decimal LineTotal { get; set; }
+    public string SizeName { get; set; } = "";
     public string ModifiersSummary { get; set; } = "";
     public string Notes { get; set; } = "";
     public int? StationId { get; set; }

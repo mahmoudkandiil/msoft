@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-2.2.1-win-x64.zip -Force
+          Compress-Archive -Path publish/win-x64/* -DestinationPath release/Msoft-2.2.2-win-x64.zip -Force
 
       - name: Build Windows Installer (NSIS)
         shell: pwsh
@@ -65,21 +65,21 @@ jobs:
         with:
           name: msoft-windows-release
           path: |
-            release/Msoft-Setup-2.2.1.exe
-            release/Msoft-2.2.1-win-x64.zip
+            release/Msoft-Setup-2.2.2.exe
+            release/Msoft-2.2.2-win-x64.zip
 
       - name: Publish GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
-          name: "msoft Restaurants v2.2.1 — Fix Sizes, Add-ons & Notes on Sales Invoices, Kitchen Tickets, Windows Thermal Printers & KDS + Built-in Cloudflare Tunnel"
+          name: "msoft Restaurants v2.2.2 — Inline Size Beside Item Name (Same Font) on Sales & Kitchen Receipts + Individual (Name/Phone/Address) & Company (Tax ID/National Address) Invoices"
           body: |
-            ## msoft Restaurants v2.2.1 (.NET 10 + SQL Server Schema v5)
-            - **🧾🔥 إصلاح ظهور المقاسات والإضافات والملاحظات في كل الفواتير والمطبخ:**
-              - إظهار **المقاس المختار (صغير / وسط / كبير / جامبو)** + **الإضافات الاختيارية** + **الملاحظات السريعة والملاحظات اليدوية** بوضوح في **فاتورة المبيعات 80mm/58mm** و**إيصال المطبخ** (معاينة الشاشة + طباعة المتصفح + **الطباعة الحرارية المباشرة على ويندوز**).
-              - إظهار المقاسات والإضافات والملاحظات على **شاشة المطبخ (KDS)**، وإرفاق **إيصالات المطبخ** أيضاً عند معاينة أو إعادة طباعة أي فاتورة من سجل الفواتير.
-            - **🌍 التشغيل والوصول عن بُعد عبر الإنترنت مدمج بالكامل (Cloudflare Tunnel):** رابط مجاني فوري (`*.trycloudflare.com`) أو دومين ثابت بـ Token مع باركود QR والتشغيل التلقائي.
-            - **✅ موافقة الكاشير لطلبات السيارة والمنيو + إرسال مباشر للموظفين للمطبخ + مقاسات بأسعار دقيقة + رصيد وردية 0 + تبويب العروض والولاء.**
+            ## msoft Restaurants v2.2.2 (.NET 10 + SQL Server Schema v5)
+            - **📏 الحجم بجانب اسم الصنف بنفس حجم الخط (فاتورة المبيعات + إيصال المطبخ + الطابعة الحرارية + KDS):** عند اختيار حجم مثل `شاورما دجاج - وسط` يظهر الحجم مباشرة بجانب اسم الصنف بنفس حجم الخط والوزن، وتظهر الإضافات والملاحظات بوضوح أسفله.
+            - **🏢👤 تطوير بيانات العميل في فاتورة المبيعات (فرد vs شركة):**
+              - **للعميل الفرد:** يظهر على الفاتورة **اسم العميل + رقم الهاتف + العنوان** (مع إمكانية إدخالها مباشرة في شاشة الدفع أو من ملف العميل).
+              - **للشركات (B2B):** يظهر على الفاتورة **اسم الشركة + الرقم الضريبي + العنوان الوطني للشركة** (في المعاينة والطباعة الحرارية المباشرة لويندوز).
+            - **🌍 التشغيل عن بُعد عبر الإنترنت مدمج بالكامل (Cloudflare Tunnel) + موافقة الكاشير لطلبات السيارة والمنيو + طباعة المطبخ المباشرة للموظفين.**
           files: |
-            release/Msoft-Setup-2.2.1.exe
-            release/Msoft-2.2.1-win-x64.zip
+            release/Msoft-Setup-2.2.2.exe
+            release/Msoft-2.2.2-win-x64.zip

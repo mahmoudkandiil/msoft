@@ -1,4 +1,4 @@
-// msoft Restaurants v2.2.1 — WhatsApp Share, Coupons & Combos, Loyalty Points, Customer Dual Display & Smart Alerts
+// msoft Restaurants v2.2.2 — WhatsApp Share, Coupons & Combos, Loyalty Points, Customer Dual Display & Smart Alerts
 (function () {
   const { state, pick, api, toast, esc, fmt, openModal, closeModal, confirmDialog, refreshCoreData, render } = window.MsoftApp;
   const isEn = () => state.lang === 'en';
@@ -38,7 +38,7 @@
       `${bi('التاريخ', 'Date')}: ${(order.paidAt || order.createdAt || '').replace('T', ' ').slice(0, 16)}`,
       '--------------------',
       ...(order.items || []).map(i => {
-        const nm = isEn() ? (i.itemNameEn || i.itemNameAr) : i.itemNameAr;
+        const nm = (isEn() ? (i.itemNameEn || i.itemNameAr) : i.itemNameAr) + (i.sizeName ? ` - ${i.sizeName}` : '');
         const mod = i.modifiersSummary ? ` (${i.modifiersSummary})` : '';
         return `• ${i.quantity}x ${nm}${mod} — ${Number(i.lineTotal || 0).toFixed(dec)} ${sym}`;
       }),
@@ -49,8 +49,10 @@
     if (order.taxEnabled && Number(order.taxAmount || 0) > 0) lines.push(`${bi('الضريبة', 'Tax')} (${order.taxRate}%): ${Number(order.taxAmount).toFixed(dec)} ${sym}`);
     lines.push(`*${bi('الإجمالي النهائي', 'Grand Total')}: ${Number(order.totalAmount || 0).toFixed(dec)} ${sym}*`);
     if (order.driverName) lines.push(`🛵 ${bi('السائق', 'Driver')}: ${order.driverName}${order.driverPhone ? ` (${order.driverPhone})` : ''}`);
-    if (order.isB2bInvoice && order.buyerCompanyName) {
-      lines.push(`🏢 ${order.buyerCompanyName}${order.buyerVatNumber ? ` | VAT: ${order.buyerVatNumber}` : ''}${order.buyerCrNumber ? ` | CR: ${order.buyerCrNumber}` : ''}`);
+    if (order.isB2bInvoice || order.customerType === 'company' || order.buyerCompanyName) {
+      lines.push(`🏢 ${order.buyerCompanyName || order.customerName}${order.buyerVatNumber ? ` | ${bi('الرقم الضريبي', 'VAT')}: ${order.buyerVatNumber}` : ''}${order.customerAddress ? ` | ${bi('العنوان الوطني', 'National Address')}: ${order.customerAddress}` : ''}`);
+    } else if (order.customerName || order.customerPhone || order.customerAddress) {
+      lines.push(`👤 ${[order.customerName, order.customerPhone, order.customerAddress].filter(Boolean).join(' | ')}`);
     }
     if (Number(order.loyaltyPointsEarned || 0) > 0) lines.push(`⭐ ${bi('نقاط الولاء المكتسبة', 'Loyalty Points Earned')}: +${order.loyaltyPointsEarned}`);
     lines.push(s.receiptFooterAr || 'شكراً لزيارتكم — msoft Restaurants');
@@ -70,7 +72,7 @@
       `📞 ${bi('الجوال', 'Phone')}: ${order.customerPhone || '—'}`,
       `📍 ${bi('العنوان', 'Address')}: ${order.customerAddress || '—'}`,
       '--------------------',
-      ...(order.items || []).map(i => `• ${i.quantity}x ${i.itemNameAr}${i.modifiersSummary ? ` (${i.modifiersSummary})` : ''}`),
+      ...(order.items || []).map(i => `• ${i.quantity}x ${i.itemNameAr}${i.sizeName ? ` - ${i.sizeName}` : ''}${i.modifiersSummary ? ` (${i.modifiersSummary})` : ''}`),
       '--------------------',
       isCod
         ? `💰 *${bi('المطلوب تحصيله من العميل', 'COLLECT FROM CUSTOMER')}: ${Number(order.driverCodAmount || order.totalAmount).toFixed(dec)} ${sym}*`
@@ -382,7 +384,7 @@
         const header = `
           <header class="public-header" style="padding:14px 24px">
             <div style="display:flex;align-items:center;gap:14px">
-              <img src="${st.businessLogoDataUrl || 'assets/logo.png?v=2.2.1'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
+              <img src="${st.businessLogoDataUrl || 'assets/logo.png?v=2.2.2'}" style="width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;padding:4px" onerror="this.style.display='none'" />
               <div>
                 <div style="font-size:1.5rem;font-weight:900">${esc(biz)}</div>
                 <div style="font-size:0.84rem;opacity:0.92;font-weight:700">🖥️ ${bi('أهلاً بكم — شاشة عرض طلب العميل', 'Welcome — Live Customer Order Display')}</div>
@@ -426,7 +428,7 @@
                     ${live.items.map(it => `
                       <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:var(--surface-alt);border:1px solid var(--border)">
                         <div>
-                          <div style="font-weight:900;font-size:1.08rem"><span style="color:var(--primary)">${it.quantity}×</span> ${esc(isEn() ? (it.nameEn || it.nameAr) : it.nameAr)}</div>
+                          <div style="font-weight:900;font-size:1.08rem"><span style="color:var(--primary)">${it.quantity}×</span> ${esc(isEn() ? (it.nameEn || it.nameAr) : it.nameAr)}${it.sizeName ? ` - ${esc(it.sizeName)}` : ''}</div>
                           ${it.modifiersSummary ? `<div style="font-size:0.84rem;color:var(--primary);font-weight:700">+ ${esc(it.modifiersSummary)}</div>` : ''}
                           ${it.notes ? `<div style="font-size:0.82rem;color:var(--text-muted)">📝 ${esc(it.notes)}</div>` : ''}
                         </div>

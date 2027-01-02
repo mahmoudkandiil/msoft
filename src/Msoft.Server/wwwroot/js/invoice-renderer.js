@@ -152,10 +152,11 @@
           <tbody>
             ${items.map(i => {
               const unitP = Number(i.unitPrice || (Number(i.quantity) > 0 ? Number(i.lineTotal || 0) / Number(i.quantity) : 0));
+              const sizePart = i.sizeName ? ` - ${esc(i.sizeName)}` : '';
               return `
                 <tr>
                   <td class="col-item">
-                    <div class="tr-item-name">${dual(i.itemNameAr, i.itemNameEn, invLang)}</div>
+                    <div class="tr-item-name">${dual(i.itemNameAr, i.itemNameEn, invLang)}${sizePart}</div>
                     ${i.modifiersSummary ? `<div class="tr-item-mod">↳ ${esc(i.modifiersSummary)}</div>` : ''}
                     ${i.notes ? `<div class="tr-item-note">📝 ${esc(i.notes)}</div>` : ''}
                   </td>
@@ -186,18 +187,26 @@
             <div class="inv-row"><span>${dual('الباقي للعميل', 'Change', invLang)}</span><span class="inv-num"><b>${fm(order.changeGiven)}</b></span></div>` : ''}
         </div>
 
-        <!-- BOTTOM: CUSTOMER & DELIVERY DRIVER DETAILS -->
-        ${(hasCustomerBlock || order.driverName || order.buyerCrNumber) ? `
+        <!-- BOTTOM: CUSTOMER (INDIVIDUAL vs COMPANY WITH NATIONAL ADDRESS) & DELIVERY DRIVER DETAILS -->
+        ${(hasCustomerBlock || order.driverName || order.buyerCrNumber) ? (() => {
+          const isCompany = order.customerType === 'company' || isB2b || !!order.buyerCompanyName || !!order.buyerVatNumber;
+          return `
           <div class="tr-customer">
-            <div class="tr-customer-title">${dual(order.customerType === 'company' || order.isB2bInvoice ? 'بيانات الشركة / العميل' : 'بيانات العميل', order.customerType === 'company' || order.isB2bInvoice ? 'Company / Customer Details' : 'Customer Details', invLang)}</div>
-            ${order.buyerCompanyName ? `<div>${dual('الشركة', 'Company', invLang)}: <b>${esc(order.buyerCompanyName)}</b></div>` : ''}
-            ${order.customerName && order.customerName !== order.buyerCompanyName ? `<div>${dual('الاسم', 'Name', invLang)}: <b>${esc(order.customerName)}</b></div>` : ''}
-            ${order.buyerVatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerVatNumber)}</b></div>` : ''}
-            ${order.buyerCrNumber ? `<div>${dual(regLabelAr, regLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerCrNumber)}</b></div>` : ''}
-            ${order.customerPhone ? `<div>${dual('الجوال', 'Phone', invLang)}: <b dir="ltr">${esc(order.customerPhone)}</b></div>` : ''}
-            ${order.customerAddress ? `<div>${dual('العنوان', 'Address', invLang)}: ${esc(order.customerAddress)}</div>` : ''}
+            <div class="tr-customer-title">${dual(isCompany ? 'بيانات الشركة' : 'بيانات العميل', isCompany ? 'Company Details' : 'Customer Details', invLang)}</div>
+            ${isCompany ? `
+              ${(order.buyerCompanyName || order.customerName) ? `<div>${dual('اسم الشركة', 'Company', invLang)}: <b>${esc(order.buyerCompanyName || order.customerName)}</b></div>` : ''}
+              ${order.buyerVatNumber ? `<div>${dual(taxIdLabelAr, taxIdLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerVatNumber)}</b></div>` : ''}
+              ${order.customerAddress ? `<div>${dual('العنوان الوطني', 'National Address', invLang)}: <b>${esc(order.customerAddress)}</b></div>` : ''}
+              ${order.buyerCrNumber ? `<div>${dual(regLabelAr, regLabelEn, invLang)}: <b dir="ltr">${esc(order.buyerCrNumber)}</b></div>` : ''}
+              ${order.customerPhone ? `<div>${dual('رقم الهاتف', 'Phone', invLang)}: <b dir="ltr">${esc(order.customerPhone)}</b></div>` : ''}
+            ` : `
+              ${order.customerName ? `<div>${dual('اسم العميل', 'Name', invLang)}: <b>${esc(order.customerName)}</b></div>` : ''}
+              ${order.customerPhone ? `<div>${dual('رقم الهاتف', 'Phone', invLang)}: <b dir="ltr">${esc(order.customerPhone)}</b></div>` : ''}
+              ${order.customerAddress ? `<div>${dual('العنوان', 'Address', invLang)}: <b>${esc(order.customerAddress)}</b></div>` : ''}
+            `}
             ${order.driverName ? `<div>🛵 ${dual('السائق', 'Driver', invLang)}: <b>${esc(order.driverName)}</b>${order.driverPhone ? ` (<span dir="ltr">${esc(order.driverPhone)}</span>)` : ''}</div>` : ''}
-          </div>` : ''}
+          </div>`;
+        })() : ''}
 
         ${(order.loyaltyPointsEarned > 0 || order.loyaltyPointsRedeemed > 0) ? `<div class="tr-customer" style="text-align:center">⭐ ${order.loyaltyPointsEarned > 0 ? `${dual('نقاط الولاء المكتسبة', 'Loyalty Points Earned', invLang)}: <b>+${order.loyaltyPointsEarned}</b>` : ''} ${order.loyaltyPointsRedeemed > 0 ? `• ${dual('مستبدلة', 'Redeemed', invLang)}: <b>-${order.loyaltyPointsRedeemed}</b>` : ''}</div>` : ''}
         <div class="tr-footer">
@@ -240,7 +249,7 @@
             <div class="ks-item-row">
               <span class="ks-qty">${i.quantity} ×</span>
               <div class="ks-name">
-                <b>${esc(i.itemNameAr || i.itemNameEn)}</b>
+                <b>${esc(i.itemNameAr || i.itemNameEn)}${i.sizeName ? ` - ${esc(i.sizeName)}` : ''}</b>
                 ${i.modifiersSummary ? `<div class="ks-mod">↳ ${esc(i.modifiersSummary)}</div>` : ''}
                 ${i.notes ? `<div class="ks-note">⚠️ ${esc(i.notes)}</div>` : ''}
               </div>

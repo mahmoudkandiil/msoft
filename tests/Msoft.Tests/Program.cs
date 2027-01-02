@@ -925,6 +925,24 @@ try
         && reloadedCf.CloudflareAutoStart,
         "Cloudflare Tunnel settings persist cleanly across store reloads");
 
+    // 27. v2.2.2: Dedicated SizeName on OrderItem + Individual/Company National Address on Orders
+    var sizeInlineOrd = store.Write(s => OrderService.CreateOrder(s, new CreateOrderRequest
+    {
+        OrderType = "takeaway", PayNow = true, PaymentMethod = "cash",
+        CustomerType = "individual", CustomerName = "أحمد الفرد", CustomerPhone = "0501122334", CustomerAddress = "جدة - حي الروضة",
+        Items = new()
+        {
+            new OrderItemRequest { MenuItemId = 4, Quantity = 1, OverrideUnitPrice = 15m, ExtraPrice = 3m, SizeName = "وسط", ModifiersSummary = "زيادة ثوم، جبن", Notes = "بدون مخلل" }
+        }
+    }, cashierId: 1), triggerAutoBackup: false).Order;
+    Assert(sizeInlineOrd.Items[0].SizeName == "وسط"
+        && sizeInlineOrd.Items[0].ModifiersSummary == "زيادة ثوم، جبن"
+        && sizeInlineOrd.Items[0].Notes == "بدون مخلل"
+        && sizeInlineOrd.CustomerName == "أحمد الفرد"
+        && sizeInlineOrd.CustomerPhone == "0501122334"
+        && sizeInlineOrd.CustomerAddress == "جدة - حي الروضة",
+        "OrderItem preserves SizeName separately from Add-ons/Notes and persists Individual Name, Phone & Address");
+
     Console.WriteLine($"\n=== RESULT: {passed} PASSED, {failed} FAILED ===");
     return failed == 0 ? 0 : 1;
 }

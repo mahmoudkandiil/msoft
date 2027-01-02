@@ -1093,7 +1093,7 @@
           `}
           <div class="grid-2">
             <div class="field"><label>${bi('رقم الهاتف / الجوال *', 'Phone Number *')}</label><input id="cu-phone" class="input" dir="ltr" value="${esc(existing?.phone || '')}" /></div>
-            <div class="field"><label>${bi(ctype === 'company' ? 'العنوان التجاري' : 'عنوان العميل', ctype === 'company' ? 'Commercial Address' : 'Customer Address')}</label><input id="cu-addr" class="input" value="${esc(existing?.address || '')}" /></div>
+            <div class="field"><label>${bi(ctype === 'company' ? 'العنوان الوطني للشركة' : 'عنوان العميل', ctype === 'company' ? 'Company National Address' : 'Customer Address')}</label><input id="cu-addr" class="input" value="${esc(existing?.address || '')}" placeholder="${bi(ctype === 'company' ? 'مثال: الرياض - حي العليا - الرمز المختصر RRRD2929' : 'الحي - الشارع - رقم المبنى', ctype === 'company' ? 'e.g. Riyadh - Short Code RRRD2929' : 'District, Street, Building')}" /></div>
           </div>
           <button type="button" class="btn btn-primary" id="cu-save" style="width:100%">💾 ${esc(t('save'))}</button>`);
 

@@ -9,6 +9,7 @@ public sealed class OrderItemRequest
     public int Quantity { get; set; } = 1;
     public decimal? OverrideUnitPrice { get; set; }
     public decimal ExtraPrice { get; set; }
+    public string SizeName { get; set; } = "";
     public string ModifiersSummary { get; set; } = "";
     public string Notes { get; set; } = "";
 }
@@ -58,6 +59,8 @@ public sealed class SettleOrderRequest
     public int? CustomerId { get; set; }
     public string CustomerPhone { get; set; } = "";
     public string CustomerName { get; set; } = "";
+    public string CustomerAddress { get; set; } = "";
+    public string CustomerType { get; set; } = "";
     public int RedeemLoyaltyPoints { get; set; }
     public bool IsB2bInvoice { get; set; }
     public string BuyerCompanyName { get; set; } = "";
@@ -90,7 +93,7 @@ public static class OrderService
         return new string(chars);
     }
 
-    public static Customer? ResolveOrCreateCustomerByPhone(DataSnapshot s, int? customerId, string? customerPhone, string? customerName = null)
+    public static Customer? ResolveOrCreateCustomerByPhone(DataSnapshot s, int? customerId, string? customerPhone, string? customerName = null, string? customerAddress = null)
     {
         if (customerId.HasValue)
         {
@@ -102,14 +105,20 @@ public static class OrderService
         if (digits.Length < 5) return null;
 
         var existing = s.Customers.FirstOrDefault(c => NormalizePhoneDigits(c.Phone) == digits);
-        if (existing is not null) return existing;
+        if (existing is not null)
+        {
+            if (string.IsNullOrWhiteSpace(existing.Address) && !string.IsNullOrWhiteSpace(customerAddress))
+                existing.Address = customerAddress.Trim();
+            return existing;
+        }
 
         var created = new Customer
         {
             Id = MsoftStore.NextId(s, "customer"),
             CustomerType = "individual",
             Name = !string.IsNullOrWhiteSpace(customerName) ? customerName.Trim() : $"عميل {rawPhone}",
-            Phone = rawPhone
+            Phone = rawPhone,
+            Address = (customerAddress ?? "").Trim()
         };
         s.Customers.Add(created);
         return created;
@@ -143,7 +152,7 @@ public static class OrderService
         var taxInclusive = req.OverrideTaxInclusive ?? s.Settings.TaxInclusive;
         var taxRate = req.OverrideTaxRate ?? s.Settings.TaxRate;
 
-        var selectedCustomer = ResolveOrCreateCustomerByPhone(s, req.CustomerId, req.CustomerPhone, req.CustomerName);
+        var selectedCustomer = ResolveOrCreateCustomerByPhone(s, req.CustomerId, req.CustomerPhone, req.CustomerName, req.CustomerAddress);
         if (selectedCustomer is not null)
             req.CustomerId = selectedCustomer.Id;
         var selectedDriver = req.DriverId.HasValue
@@ -455,13 +464,23 @@ public static class OrderService
         if (req.DiscountAmount.HasValue)
             order.DiscountAmount = AccountingService.Round2(Math.Max(0m, req.DiscountAmount.Value));
 
-        var resolvedCust = ResolveOrCreateCustomerByPhone(s, req.CustomerId ?? order.CustomerId, req.CustomerPhone, req.CustomerName);
+        var resolvedCust = ResolveOrCreateCustomerByPhone(s, req.CustomerId ?? order.CustomerId, req.CustomerPhone, req.CustomerName, req.CustomerAddress);
         if (resolvedCust is not null)
         {
             order.CustomerId = resolvedCust.Id;
-            if (string.IsNullOrWhiteSpace(order.CustomerName)) order.CustomerName = resolvedCust.Name;
-            if (string.IsNullOrWhiteSpace(order.CustomerPhone)) order.CustomerPhone = resolvedCust.Phone;
-            if (string.IsNullOrWhiteSpace(order.CustomerAddress)) order.CustomerAddress = resolvedCust.Address;
+            if (!string.IsNullOrWhiteSpace(req.CustomerName)) order.CustomerName = req.CustomerName.Trim();
+            else if (string.IsNullOrWhiteSpace(order.CustomerName)) order.CustomerName = resolvedCust.Name;
+            if (!string.IsNullOrWhiteSpace(req.CustomerPhone)) order.CustomerPhone = req.CustomerPhone.Trim();
+            else if (string.IsNullOrWhiteSpace(order.CustomerPhone)) order.CustomerPhone = resolvedCust.Phone;
+            if (!string.IsNullOrWhiteSpace(req.CustomerAddress)) order.CustomerAddress = req.CustomerAddress.Trim();
+            else if (string.IsNullOrWhiteSpace(order.CustomerAddress)) order.CustomerAddress = resolvedCust.Address;
+            if (string.IsNullOrWhiteSpace(order.CustomerType)) order.CustomerType = resolvedCust.CustomerType;
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(req.CustomerName)) order.CustomerName = req.CustomerName.Trim();
+            if (!string.IsNullOrWhiteSpace(req.CustomerPhone)) order.CustomerPhone = req.CustomerPhone.Trim();
+            if (!string.IsNullOrWhiteSpace(req.CustomerAddress)) order.CustomerAddress = req.CustomerAddress.Trim();
         }
 
         if (req.RedeemLoyaltyPoints > 0 && s.Settings.LoyaltyEnabled)
@@ -485,11 +504,16 @@ public static class OrderService
             resolvedCust.TotalPointsRedeemed += req.RedeemLoyaltyPoints;
         }
 
-        if (req.IsB2bInvoice)
+        var isCompanySettle = req.IsB2bInvoice || string.Equals(req.CustomerType, "company", StringComparison.OrdinalIgnoreCase) || resolvedCust?.CustomerType == "company";
+        if (isCompanySettle)
         {
             order.IsB2bInvoice = true;
-            order.BuyerCompanyName = req.BuyerCompanyName ?? "";
-            order.BuyerVatNumber = req.BuyerVatNumber ?? "";
+            order.CustomerType = "company";
+            order.BuyerCompanyName = !string.IsNullOrWhiteSpace(req.BuyerCompanyName)
+                ? req.BuyerCompanyName.Trim()
+                : (!string.IsNullOrWhiteSpace(resolvedCust?.CompanyName) ? resolvedCust!.CompanyName : (resolvedCust?.Name ?? order.BuyerCompanyName));
+            order.BuyerVatNumber = !string.IsNullOrWhiteSpace(req.BuyerVatNumber) ? req.BuyerVatNumber.Trim() : (resolvedCust?.TaxNumber ?? order.BuyerVatNumber);
+            order.BuyerCrNumber = !string.IsNullOrWhiteSpace(req.BuyerCrNumber) ? req.BuyerCrNumber.Trim() : (resolvedCust?.CrNumber ?? order.BuyerCrNumber);
             order.InvoiceTitleAr = s.Settings.B2bInvoiceTitleAr;
             order.InvoiceTitleEn = s.Settings.B2bInvoiceTitleEn;
         }
@@ -780,6 +804,7 @@ public static class OrderService
                 UnitPrice = effectiveUnitPrice,
                 UnitCost = unitCost,
                 LineTotal = lineTotal,
+                SizeName = reqItem.SizeName?.Trim() ?? "",
                 ModifiersSummary = reqItem.ModifiersSummary?.Trim() ?? "",
                 Notes = reqItem.Notes?.Trim() ?? "",
                 StationId = resolvedStationId,

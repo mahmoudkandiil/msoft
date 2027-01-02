@@ -296,19 +296,20 @@ public static class WindowsPrintService
             deliveryFee = order.DeliveryFee > 0 ? Fmt(order.DeliveryFee) : "",
             taxAmount = Fmt(order.TaxAmount),
             total = Fmt(order.TotalAmount),
+            isCompany = order.IsB2bInvoice || string.Equals(order.CustomerType, "company", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(order.BuyerCompanyName) || !string.IsNullOrWhiteSpace(order.BuyerVatNumber),
             customerName = order.CustomerName ?? "",
             customerPhone = order.CustomerPhone ?? "",
             customerAddress = order.CustomerAddress ?? "",
-            buyerCompany = order.IsB2bInvoice ? (order.BuyerCompanyName ?? "") : "",
-            buyerVat = order.IsB2bInvoice ? (order.BuyerVatNumber ?? "") : "",
-            buyerCr = order.IsB2bInvoice ? (order.BuyerCrNumber ?? "") : "",
+            buyerCompany = !string.IsNullOrWhiteSpace(order.BuyerCompanyName) ? order.BuyerCompanyName : (order.IsB2bInvoice || string.Equals(order.CustomerType, "company", StringComparison.OrdinalIgnoreCase) ? (order.CustomerName ?? "") : ""),
+            buyerVat = order.BuyerVatNumber ?? "",
+            buyerCr = order.BuyerCrNumber ?? "",
             driverName = order.DriverName ?? "",
             driverPhone = order.DriverPhone ?? "",
             orderNotes = order.Notes ?? "",
             footer = settings.ReceiptFooterAr ?? "شكراً لزيارتكم",
             items = order.Items.Select(i => new
             {
-                name = i.ItemNameAr,
+                name = string.IsNullOrWhiteSpace(i.SizeName) ? i.ItemNameAr : $"{i.ItemNameAr} - {i.SizeName}",
                 qty = i.Quantity.ToString(CultureInfo.InvariantCulture),
                 price = Fmt(i.UnitPrice),
                 total = Fmt(i.LineTotal),
@@ -343,7 +344,7 @@ public static class WindowsPrintService
             customerName = order.CustomerName ?? "",
             items = ticket.Items.Select(i => new
             {
-                name = i.ItemNameAr,
+                name = string.IsNullOrWhiteSpace(i.SizeName) ? i.ItemNameAr : $"{i.ItemNameAr} - {i.SizeName}",
                 qty = i.Quantity.ToString(CultureInfo.InvariantCulture),
                 modifiers = i.ModifiersSummary ?? "",
                 notes = i.Notes ?? ""
@@ -616,21 +617,21 @@ public static class WindowsPrintService
                     $g.DrawString("$($data.total) $($data.currency)", $fTotal, $brush, (New-Object System.Drawing.RectangleF($margin + 4, $script:y + 4, $usableW * 0.46, 22)), $sfLeft)
                     $script:y += 33
 
-                    if (-not [string]::IsNullOrWhiteSpace($data.buyerCompany) -or -not [string]::IsNullOrWhiteSpace($data.customerName) -or -not [string]::IsNullOrWhiteSpace($data.driverName)) {
+                    if ($data.isCompany -or -not [string]::IsNullOrWhiteSpace($data.buyerCompany) -or -not [string]::IsNullOrWhiteSpace($data.customerName) -or -not [string]::IsNullOrWhiteSpace($data.customerPhone) -or -not [string]::IsNullOrWhiteSpace($data.customerAddress) -or -not [string]::IsNullOrWhiteSpace($data.driverName)) {
                         DrawDash
-                        if (-not [string]::IsNullOrWhiteSpace($data.buyerCompany)) {
-                            DrawRow 'الشركة' ([string]$data.buyerCompany) $fSub 1
-                            if (-not [string]::IsNullOrWhiteSpace($data.buyerVat)) { DrawRow 'الرقم الضريبي' ([string]$data.buyerVat) $fSub 1 }
+                        if ($data.isCompany) {
+                            DrawCenter 'بيانات الشركة' $fBold 2
+                            if (-not [string]::IsNullOrWhiteSpace($data.buyerCompany)) { DrawRow 'اسم الشركة' ([string]$data.buyerCompany) $fSub 1 }
+                            if (-not [string]::IsNullOrWhiteSpace($data.buyerVat)) { DrawRow "$($data.taxIdLabel)" ([string]$data.buyerVat) $fSub 1 }
+                            if (-not [string]::IsNullOrWhiteSpace($data.customerAddress)) { DrawRow 'العنوان الوطني' ([string]$data.customerAddress) $fSub 1 }
                             if (-not [string]::IsNullOrWhiteSpace($data.buyerCr)) { DrawRow 'السجل التجاري' ([string]$data.buyerCr) $fSub 1 }
+                            if (-not [string]::IsNullOrWhiteSpace($data.customerPhone)) { DrawRow 'رقم الهاتف' ([string]$data.customerPhone) $fSub 1 }
                         }
-                        if (-not [string]::IsNullOrWhiteSpace($data.customerName)) {
-                            DrawRow 'العميل' ([string]$data.customerName) $fSub 1
-                        }
-                        if (-not [string]::IsNullOrWhiteSpace($data.customerPhone)) {
-                            DrawRow 'الجوال' ([string]$data.customerPhone) $fSub 1
-                        }
-                        if (-not [string]::IsNullOrWhiteSpace($data.customerAddress)) {
-                            DrawRow 'العنوان' ([string]$data.customerAddress) $fSub 1
+                        else {
+                            DrawCenter 'بيانات العميل' $fBold 2
+                            if (-not [string]::IsNullOrWhiteSpace($data.customerName)) { DrawRow 'اسم العميل' ([string]$data.customerName) $fSub 1 }
+                            if (-not [string]::IsNullOrWhiteSpace($data.customerPhone)) { DrawRow 'رقم الهاتف' ([string]$data.customerPhone) $fSub 1 }
+                            if (-not [string]::IsNullOrWhiteSpace($data.customerAddress)) { DrawRow 'العنوان' ([string]$data.customerAddress) $fSub 1 }
                         }
                         if (-not [string]::IsNullOrWhiteSpace($data.driverName)) {
                             DrawRow 'السائق' ("$($data.driverName) $($data.driverPhone)".Trim()) $fSub 1
